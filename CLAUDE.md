@@ -2481,15 +2481,39 @@ sat between the money and the payee list. Now:
    below `md` everything but name/commission/actions (phones get install +
    setter as a second line under the name).
    **Widths live in one `COL` object** shared by the heading row and every
-   deal row so the two can't drift apart. `COL.act` is 108px — wide enough for
-   "Approve" + "Paid" TOGETHER; at 52px the pair overflowed LEFT out of its
-   right-aligned box and printed on top of the status text. Deal/Setter/Closer GROW (`flex`)
+   deal row so the two can't drift apart. `COL.act` is 128px — wide enough for
+   "Approve" + "Paid" TOGETHER. The box is RIGHT-aligned, so anything that does
+   not fit overflows LEFT and paints over the status text: at 52px one button
+   did it, and at 108px the PAIR did it again (Keaton, Nov 30 2026 — "status no
+   longer fits on the payroll screen", with "Pending Instal" cut off exactly
+   where Approve began). **The root cause was a Tailwind class-order trap, not
+   the width.** The call sites passed `px-2 text-[12px]`, but `SecondaryButton`
+   hardcodes `px-3 text-[13px]` BEFORE `${className}` — and Tailwind resolves
+   equal-specificity conflicts by STYLESHEET order, not by the order of the
+   class attribute, so the caller's compact sizing silently LOST (measured:
+   computed padding 12px, font 13px, with both classes present). Approve
+   therefore rendered 79px against a column sized from a guess of ~57px.
+   `SecondaryButton` now takes a real **`compact`** prop (a variant, so the base
+   classes are never emitted) which keeps the 44px touch target on phones and
+   tightens only from `md` up; the pair measures 114px, and 128 leaves ~12%
+   slack. **Same trap as `uppercase` on a header button — a utility passed in
+   `className` does not reliably beat one baked into the component.** Deal/Setter/Closer GROW (`flex`)
    and share the spare width — the deal name was briefly the only flexible
    column, so on a wide screen every bit of slack piled into it while the
    rest of the table looked starved. **The Status column is MEASURED from
    the longest configured label** (`statusWidth(statusLabels)`, clamped
    92–190px): statuses are admin-editable, so a fixed width can't be right —
-   84px clipped "Pay Finalized" at every window size.
+   84px clipped "Pay Finalized" at every window size. It measures the REAL text
+   with `canvas.measureText` in the font the cell renders (13px, body family),
+   not a per-character constant: a constant is only ever right for the letters
+   it was calibrated on — 6.4px/char fits "Pending Install" (6.0/char) and is
+   1px short of "Change Order" (7.3/char), because capitals are wider. It was
+   also documented as 11px while the cell has rendered at 13px since the
+   redesign. Measuring TIGHTENS the column (120px → 108px) instead of padding
+   it for a worst case that usually isn't there. `STATUS_ICON` (20px) reserves
+   the gold verified check; with no DOM (tests) it falls back to the constant,
+   erring wide. Asserted: every configured label fits inside the cell with the
+   check present, worst case 4px spare.
    **Clicking anywhere on the row still expands it** (per Keaton) — only the
    NAME (opens the editor) and the action buttons stop propagation. The
    expanded card carries what the row can't: sale date, job price, rep pool,
