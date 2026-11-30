@@ -88,3 +88,16 @@ test('text names each job with install date, PM and balance; PDF builds', async 
   const pdf = await buildPdf(rows, '2026-11-23')
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-')
 })
+
+test('full-list text: every overdue job, the new ones marked, total over all', async () => {
+  const mk = (date, name, due) => ({ key: `${date}|${name}`, date, client: name, amount: due * 2, paid: due, due, days: 50, contact: { name, address: '1 Fake St', phone: '6025550100', pm: 'PM One' } })
+  const rows = [mk('2026-09-01', 'Old Customer', 1000), mk('2026-10-10', 'New Customer', 2500.5)]
+  const newKeys = new Set([rows[1].key])
+  const t = smsText(rows, '2026-11-30', { newKeys })
+  assert.match(t, /^2 jobs are 45\+ days past install with a balance due \(\$3,500\.50 total\) — 1 new today:/)
+  assert.match(t, /• Old Customer — installed/)            // the old one is still listed
+  assert.match(t, /• NEW: New Customer — installed/)       // the new one is marked
+  assert.doesNotMatch(t, /NEW: Old Customer/)
+  const pdf = await buildPdf(rows, '2026-11-30', { newKeys })
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-')
+})
