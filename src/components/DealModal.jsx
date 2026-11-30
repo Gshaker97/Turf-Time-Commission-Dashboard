@@ -7,7 +7,7 @@ import { calcDealCommissions, fmt, fmtPct, officeOverrideRate, managerDefaultRat
 import { payDateFromInstall } from '../utils/dateRanges'
 import { dealManagerId } from '../utils/team'
 import { useSettings } from '../contexts/SettingsContext'
-import { SURFACE, POPOVER, GOLD_WASH, FieldLabel, Input, Select, PrimaryButton, SecondaryButton, IconButton } from './ui'
+import { SURFACE, POPOVER, GOLD_WASH, FieldLabel, Input, Select, PrimaryButton, SecondaryButton, IconButton, DateField } from './ui'
 
 const Field = ({ label, children }) => (
   <div>
@@ -550,13 +550,13 @@ export default function DealModal({ deal, users = [], existingDeals = [], onSave
               </Sel>
             </Field>
             <Field label="Sale Date *">
-              <Inp required type="date" value={form.sale_date} onChange={e => set('sale_date', e.target.value)} />
+              <DateField value={form.sale_date} onChange={e => set('sale_date', e.target.value)} style={inputStyle} />
             </Field>
             <Field label="Install Date">
-              <Inp type="date" value={form.install_date} onChange={e => setInstallDate(e.target.value)} />
+              <DateField value={form.install_date} onChange={e => setInstallDate(e.target.value)} style={inputStyle} />
             </Field>
             <Field label="Pay Date">
-              <Inp type="date" value={form.pay_date} onChange={e => set('pay_date', e.target.value)} />
+              <DateField value={form.pay_date} onChange={e => set('pay_date', e.target.value)} style={inputStyle} />
             </Field>
             <Field label="Office">
               <Sel value={form.office} onChange={e => handleOfficeChange(e.target.value)}>

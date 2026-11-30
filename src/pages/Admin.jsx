@@ -19,7 +19,7 @@ import { leadFeedHealth } from '../utils/feedHealth'
 import SettingsPanel from '../components/SettingsPanel'
 import { useSettings } from '../contexts/SettingsContext'
 import { DEMO_MODE } from '../lib/supabase'
-import { SURFACE, Card, Eyebrow, Pill, PillGroup, SecondaryButton, IconButton, Input } from '../components/ui'
+import { SURFACE, Card, Eyebrow, Pill, PillGroup, SecondaryButton, IconButton, DateField } from '../components/ui'
 
 const TABS = ['People', 'Settings']
 
@@ -154,7 +154,7 @@ function LogRow({ c, users, teamChanges, editing, onStartEdit, onCancelEdit, onP
   return (
     <div className="group px-3 md:px-4 py-2 flex items-center gap-3 flex-wrap hover:bg-bank-raise transition-colors">
       {editing ? (
-        <Input type="date" autoFocus defaultValue={eff} aria-label="Effective date"
+        <DateField autoFocus defaultValue={eff} aria-label="Effective date" clearable={false}
           onChange={e => e.target.value && onPickDate(e.target.value)}
           onBlur={onCancelEdit}
           onKeyDown={e => { if (e.key === 'Escape') onCancelEdit() }}

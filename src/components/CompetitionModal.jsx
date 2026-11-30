@@ -3,7 +3,7 @@ import { X, Plus, Trash2 } from 'lucide-react'
 import { COMP_TYPES, COMP_METRICS, COMP_GOAL_MODES, COMP_CREDIT_MODES, teamAvgRoster } from '../utils/competition'
 import { headIdSet, teamLabel } from '../utils/team'
 import { weeksInRange } from '../utils/dateRanges'
-import { SURFACE, GOLD_WASH, FieldLabel, Input, Select, PrimaryButton, SecondaryButton, IconButton } from './ui'
+import { SURFACE, GOLD_WASH, FieldLabel, Input, Select, PrimaryButton, SecondaryButton, IconButton, DateField } from './ui'
 
 // Private Bank form controls (44px tall on phones). Styling only.
 const inputStyle = SURFACE.well
@@ -228,10 +228,10 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
               </Sel>
             </Field>
             <Field label="Start date">
-              <Inp type="date" value={form.start_date} onChange={e => set('start_date', e.target.value)} />
+              <DateField value={form.start_date} onChange={e => set('start_date', e.target.value)} style={inputStyle} />
             </Field>
             <Field label="End date">
-              <Inp type="date" value={form.end_date} onChange={e => set('end_date', e.target.value)} />
+              <DateField value={form.end_date} onChange={e => set('end_date', e.target.value)} style={inputStyle} />
             </Field>
           </div>
 
@@ -515,9 +515,9 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
                   <div key={r.id} className="p-2.5 grid grid-cols-2 md:grid-cols-[110px_1fr_1fr_1.4fr_44px] gap-1.5 items-center" style={PANEL}>
                     <input value={r.name} onChange={e => patchRound(r.id, { name: e.target.value })} placeholder="Round name" aria-label="Round name"
                       style={WELL_INPUT} className={`${smallIn} font-semibold`} />
-                    <input type="date" value={r.start} onChange={e => patchRound(r.id, { start: e.target.value })} aria-label="Round start"
+                    <DateField value={r.start} onChange={e => patchRound(r.id, { start: e.target.value })} aria-label="Round start"
                       style={WELL_INPUT} className={smallIn} />
-                    <input type="date" value={r.end} onChange={e => patchRound(r.id, { end: e.target.value })} aria-label="Round end"
+                    <DateField value={r.end} onChange={e => patchRound(r.id, { end: e.target.value })} aria-label="Round end"
                       style={WELL_INPUT} className={smallIn} />
                     <input value={r.prize} onChange={e => patchRound(r.id, { prize: e.target.value })} placeholder="Prize (e.g. $250)" aria-label="Round prize"
                       style={WELL_INPUT} className={`${smallIn} col-span-2 md:col-span-1`} />
