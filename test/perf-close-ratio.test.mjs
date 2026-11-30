@@ -1,7 +1,9 @@
 // Dashboard breakdown: Set and Close ratio (Garrison, Nov 14 2026).
 // Setter = deals owned ÷ appointments set. Closer = deals closed ÷ appointments
-// assigned (closer on the appointment, else the setter). `assigned` counts
-// every calendar appointment with a day and time, any outcome.
+// HELD (per Keaton, Nov 30 2026 — "If the appointment didnt run that doesnt
+// hurt the close rate"). `assigned` still counts every calendar appointment at
+// any outcome and still rides on the row as the show-rate context; it is just
+// no longer the denominator of the rate.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildPerformance } from '../src/utils/perfSummary.js'
@@ -40,6 +42,14 @@ test('assigned counts every appointment handed to the person, any outcome', () =
   assert.equal(rep('B').assigned, 1)
   assert.equal(perf.org.assigned, 5)
 })
+test('ran is the subset of assigned that actually happened', () => {
+  // THE WHOLE POINT: C was handed 3 but only sat 2 — L2 was a no-show and
+  // must not count against their closing. If these two were ever equal the
+  // rate test below could pass without the fix.
+  assert.equal(rep('C').ran, 2, 'L1 sold + L5 completed; the L2 no-show did not run')
+  assert.equal(rep('C').assigned, 3)
+  assert.equal(rep('S').ran, 0, 'L3 is still scheduled, so nothing of theirs has run')
+})
 test('closes go to the closer, or the owner when there is no distinct closer', () => {
   assert.equal(rep('C').closes, 1)
   assert.equal(rep('S').closes, 0)
@@ -48,10 +58,18 @@ test('closes go to the closer, or the owner when there is no distinct closer', (
 })
 test('the two close ratios', () => {
   assert.equal(Math.round(rep('S').setCloseRate), 33, 'setter: 1 owned deal of 3 sets')
-  assert.equal(Math.round(rep('C').closerCloseRate), 33, 'closer: 1 close of 3 assigned')
+  // 1 close of the 2 they actually SAT = 50%. Against `assigned` this was
+  // 1 of 3 = 33%, so the no-show was costing them 17 points of close rate.
+  assert.equal(Math.round(rep('C').closerCloseRate), 50, 'closer: 1 close of 2 HELD')
   assert.equal(rep('B').closerCloseRate, 100)
   assert.equal(rep('B').setCloseRate, 100)
   assert.equal(Math.round(perf.org.setCloseRate), 50, 'company: 2 deals of 4 sets')
+})
+test('a closer with nothing held reads BLANK, never 0%', () => {
+  // S was handed L3 and it is still scheduled. Under `assigned` this was
+  // 0 of 1 = a flat 0%, which reads as "they close nothing" when in fact
+  // they have not sat anything yet. A rate with no denominator is not 0.
+  assert.equal(rep('S').closerCloseRate, null)
 })
 test('revenue of the deals a person closed', () => {
   assert.equal(rep('C').closesRevenue, 1000)

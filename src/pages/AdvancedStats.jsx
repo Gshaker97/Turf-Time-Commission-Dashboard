@@ -24,7 +24,7 @@ import { SURFACE, GOLD_WASH, Card, Eyebrow, KpiFigure, SecondaryButton, LoadingB
 //
 // Setter view: revenue closed from their sets · doors · appointments set ·
 // how many of those sets closed. Closer view: revenue of the deals they
-// closed · appointments ran · closed · close rate (closed ÷ assigned) · avg
+// closed · appointments ran · closed · close rate (closed ÷ HELD) · avg
 // markup · commission. A person's page shows the group that fits their
 // sales role (both groups for "both" or unset), then every appointment
 // involving them with its status, disposition and notes, then their deals.
@@ -77,7 +77,7 @@ const CLOSER_COLS = [
   { key: 'closesRevenue', label: 'Revenue closed', value: r => fmt(r.closesRevenue ?? 0), sub: () => 'deals they closed' },
   { key: 'ran',           label: 'Appts ran',      value: r => String(r.ran ?? 0), sub: r => (r.assigned ?? 0) > 0 ? `of ${r.assigned} assigned` : null },
   { key: 'closes',        label: 'Closed',         value: r => String(r.closes ?? 0) },
-  { key: 'closeRate',     label: 'Close rate',     value: r => pct(r.closerCloseRate), sub: r => (r.assigned ?? 0) > 0 ? `${r.closes ?? 0} of ${r.assigned} assigned` : (r.closes ? `${r.closes} closed, none assigned` : 'nothing assigned') },
+  { key: 'closeRate',     label: 'Close rate',     value: r => pct(r.closerCloseRate), sub: r => (r.ran ?? 0) > 0 ? `${r.closes ?? 0} of ${r.ran} held` : (r.closes ? `${r.closes} closed, none held` : 'nothing held') },
   { key: 'markup',        label: 'Avg markup',     value: r => pct1(r.closeMarkupPct) },
   { key: 'commission',    label: 'Commission',     value: r => fmt(r.commission) },
 ]
@@ -282,7 +282,7 @@ export default function AdvancedStats() {
         <Card padded={false}>
           <div className="px-4 py-3 border-b border-bank-line">
             <h2 className="text-[15px] font-bold text-bank-tx">{title}</h2>
-            <p className="text-[13px] text-bank-mu">Revenue is the baseline of deals they closed. Close rate is closed ÷ every appointment assigned to them. Tap a name for their page.</p>
+            <p className="text-[13px] text-bank-mu">Revenue is the baseline of deals they closed. Close rate is closed ÷ the appointments that were actually held — a cancel or no-show does not count against it. Tap a name for their page.</p>
           </div>
           <StatTable rows={closers} cols={CLOSER_COLS} onOpen={openPerson} nameLabel="Closer" emptyText="No closers with activity in this range." />
         </Card>
@@ -313,7 +313,7 @@ export default function AdvancedStats() {
                       { key: 'deals', label: 'Deals', value: r => String(r.deals) },
                       SETTER_COLS[1], SETTER_COLS[2],
                       { key: 'ratio', label: 'Close ratio', value: r => isCloser(usersById[r.id]?.sales_role) && !isSetter(usersById[r.id]?.sales_role) ? pct(r.closerCloseRate) : pct(r.setCloseRate),
-                        sub: r => isCloser(usersById[r.id]?.sales_role) && !isSetter(usersById[r.id]?.sales_role) ? ((r.assigned ?? 0) > 0 ? `${r.closes ?? 0} of ${r.assigned} assigned` : 'nothing assigned') : (r.set ? `${r.deals} of ${r.set} set` : 'nothing set') },
+                        sub: r => isCloser(usersById[r.id]?.sales_role) && !isSetter(usersById[r.id]?.sales_role) ? ((r.ran ?? 0) > 0 ? `${r.closes ?? 0} of ${r.ran} held` : 'nothing held') : (r.set ? `${r.deals} of ${r.set} set` : 'nothing set') },
                       { key: 'commission', label: 'Commission', value: r => fmt(r.commission) },
                     ])}
                     onOpen={openPerson} nameLabel="Person" emptyText="Nobody on this team in this range." />
