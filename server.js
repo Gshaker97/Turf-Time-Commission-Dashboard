@@ -6226,8 +6226,9 @@ analystRoute('/api/analyst/eod', null, async (d, req) => {
 // Every morning at OVERDUE_ALERT_HOUR (Phoenix), read the office's "Turf Time
 // Check List" sheet and text Tanner — through GHL, as a PDF — every job that has
 // just reached OVERDUE_DAYS (45) days since install with money still due, with
-// the customer's address, phone, install date and PM. Each job is texted ONCE
-// (`overdue_alert_sent`); paying it off simply drops it. Rules live in
+// the customer's address, phone, install date and PM. A job TRIGGERS a text only
+// once (`overdue_alert_sent`), but each text carries the FULL list of jobs still
+// overdue with the new ones marked (Nov 30 2026); paying a job off drops it. Rules live in
 // lib/overdue-jobs.mjs. OVERDUE_ALERTS=0 switches the whole thing off.
 const OVERDUE_ALERTS_ON = process.env.OVERDUE_ALERTS !== '0'
 const OVERDUE_ALERT_HOUR = Number(process.env.OVERDUE_ALERT_HOUR || 8)
@@ -6287,9 +6288,12 @@ async function overdueRun({ mode = 'live' } = {}) {
     if (mode !== 'dry' && fresh.length) {
       if (mode === 'live') {
         if (!GHL_SMS_TOKEN || !OVERDUE_ALERT_CONTACTS.length) throw new Error('GHL_SMS_TOKEN or the recipient is not set')
-        const pdf = await overdue.buildPdf(fresh, day)
-        const url = await ghlUploadPdf(pdf, `Unpaid jobs ${overdue.OVERDUE_DAYS}+ days - ${day}.pdf`)
-        const text = overdue.smsText(fresh, day)
+        // A new job TRIGGERS the text, but the text carries the WHOLE list (every
+        // job still 45+ days unpaid, the new ones marked) — Garrison, Nov 30 2026.
+        const newKeys = new Set(fresh.map(r => r.key))
+        const pdf = await overdue.buildPdf(rows, day, { title: `All unpaid jobs: ${overdue.OVERDUE_DAYS}+ days since install`, newKeys })
+        const url = await ghlUploadPdf(pdf, `All unpaid jobs ${overdue.OVERDUE_DAYS}+ days - ${day}.pdf`)
+        const text = overdue.smsText(rows, day, { newKeys })
         for (const cid of OVERDUE_ALERT_CONTACTS) {
           try {
             const resp = await fetch(`${GHL_BASE}/conversations/messages`, { method: 'POST', headers: { ...ghlHeaders(GHL_SMS_TOKEN), 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'SMS', contactId: cid, message: text, attachments: [url] }) })
