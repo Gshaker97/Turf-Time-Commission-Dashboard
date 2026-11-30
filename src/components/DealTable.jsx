@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, Fragment } from 'react'
 import { createPortal } from 'react-dom'
 import { RepPickList } from './RepMultiSelect'
 import { ChevronUp, ChevronDown, ChevronsUpDown, Pencil, Trash2, Check, X, MessageSquare, BadgeCheck, AlertCircle, EyeOff, RefreshCw } from 'lucide-react'
-import { SURFACE, POPOVER, GOLD_WASH, IconButton, PrimaryButton, SecondaryButton, EmptyBlock, LoadingBlock } from './ui'
+import { SURFACE, POPOVER, GOLD_WASH, IconButton, PrimaryButton, SecondaryButton, EmptyBlock, LoadingBlock, DateField as DatePicker } from './ui'
 import { calcDealCommissions, fmt, fmtPct, isCanceled, isHidden, countsInTotals, officeOverrideRate, deductionBreakdown } from '../utils/commission'
 import { payDateFromInstall } from '../utils/dateRanges'
 import { useSettings } from '../contexts/SettingsContext'
@@ -264,17 +264,19 @@ function DateField({ label, value, field, dealId, canEdit, onUpdate, deriveExtra
       <span className={`text-[12px] uppercase tracking-wide w-9 flex-shrink-0 ${missing ? '' : 'text-bank-fa'}`} style={{ color: tone }}>{label}</span>
       {canEdit ? (
         <span className="flex items-center gap-0.5">
-          <input
+          <DatePicker
             key={value ?? 'empty'}
-            type="date"
+            bare icon={false}
+            clearable={false}
             aria-label={`${label} date`}
+            placeholder="—"
             defaultValue={value ?? ''}
             onChange={e => {
               const v = e.target.value || null
               onUpdate(dealId, { [field]: v, ...(deriveExtra ? deriveExtra(v) : null) })
             }}
             className={`text-[13px] border-0 outline-none cursor-pointer hover:text-bank-tx focus:text-bank-tx transition-colors w-[112px] min-h-[44px] lg:min-h-0 rounded px-1 ${missing ? '' : 'bg-transparent text-bank-mu'}`}
-            style={missing ? { colorScheme: 'dark', color: 'var(--warn)', background: 'rgba(210,160,116,0.12)' } : { colorScheme: 'dark' }}
+            style={missing ? { color: 'var(--warn)', background: 'rgba(210,160,116,0.12)' } : undefined}
           />
           {/* The slot is ALWAYS there, empty or not. Rendering the × only for a
               filled date made the Dates block's right edge jump row to row

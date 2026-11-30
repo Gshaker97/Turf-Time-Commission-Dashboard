@@ -229,3 +229,9 @@ export function IconButton({ className = '', tone, children, style, ...rest }) {
 }
 // Popover panel surface (header menus, pickers, tags).
 export const POPOVER = { ...SURFACE.card, borderRadius: 12 }
+
+// The site's one date picker. It lives in its own file (it is ~300 lines) and
+// re-exports here so every call site can keep `import { ... } from './ui'`.
+// The import cycle is safe: DateField only dereferences SURFACE/inputCls at
+// RENDER time, never while its module body evaluates.
+export { default as DateField, parseISO, formatISO, toISO } from './DateField.jsx'

@@ -10,7 +10,7 @@ import { useSettings } from '../contexts/SettingsContext'
 import { DEMO_MODE } from '../lib/supabase'
 import { fetchUsers } from '../lib/db'
 import { headIdSet, teamLabel } from '../utils/team'
-import { SURFACE, GOLD_WASH, Card, PrimaryButton, SecondaryButton, IconButton, inputCls as sharedInputCls } from '../components/ui'
+import { SURFACE, GOLD_WASH, Card, PrimaryButton, SecondaryButton, IconButton, inputCls as sharedInputCls, DateField } from '../components/ui'
 
 const inputStyle = SURFACE.well
 const inputCls = sharedInputCls
@@ -387,7 +387,7 @@ function DateSetting({ title, hint, settingKey, fallback }) {
         <h3 className={h3}>{title}</h3>
         {hint && <p className={HINT}>{hint}</p>}
       </div>
-      <input type="date" value={value} onChange={e => setValue(e.target.value)} aria-label={title}
+      <DateField value={value} onChange={e => setValue(e.target.value)} aria-label={title}
         style={{ ...inputStyle, colorScheme: 'dark' }} className={`${inputCls} max-w-[12rem]`} />
       <SaveBar dirty={dirty} saving={saving} saved={saved} error={error} onSave={onSave} />
     </Card>
@@ -459,8 +459,8 @@ function OverrideRatesEditor() {
             <div className="flex items-end gap-3 flex-wrap">
               <div>
                 <p className={sub}>Effective from</p>
-                <input type="date" value={r.effective || ''} onChange={e => setEra(i, { effective: e.target.value })} aria-label="Effective from"
-                  style={{ ...inputStyle, colorScheme: 'dark' }} className={`${inputCls} !w-40`} />
+                <DateField value={r.effective || ''} onChange={e => setEra(i, { effective: e.target.value })} aria-label="Effective from"
+                  style={inputStyle} className="!w-40" />
               </div>
               <div>
                 <p className={sub}>Manager %</p>

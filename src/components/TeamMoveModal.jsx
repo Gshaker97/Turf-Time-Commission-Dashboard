@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { X, Search, Check, CalendarClock, ArrowRight, Flag, AlertTriangle, Loader2 } from 'lucide-react'
-import { SURFACE, GOLD_WASH, Pill, PrimaryButton, SecondaryButton, IconButton, Input, Select, inputCls } from '../components/ui'
+import { SURFACE, GOLD_WASH, Pill, PrimaryButton, SecondaryButton, IconButton, Input, Select, inputCls, DateField } from '../components/ui'
 import { headIdSet, teamKeyFor, teamLabel } from '../utils/team'
 import {
   azToday, addDays, monthStart, nextMonthStart, fmtDay,
@@ -324,7 +324,7 @@ export default function TeamMoveModal({
           <Step n="3" label="Effective from"
             hint={`A deal only carries a DATE — the ArcSite sheet has never had a sale time — so a move changes over at midnight, never mid-afternoon. Deals closing on or after ${fmtDay(when)} count for ${destLabel}.`}>
             <div className="flex items-center gap-2 flex-wrap">
-              <Input type="date" value={when} onChange={e => setWhen(e.target.value || today)} aria-label="Effective date" className="!w-auto" style={SURFACE.well} />
+              <DateField clearable={false} value={when} onChange={e => setWhen(e.target.value || today)} aria-label="Effective date" className="!w-auto" style={SURFACE.well} />
               {datePill('Today', today)}
               {datePill('Tomorrow', addDays(today, 1))}
               {datePill('1st of this month', monthStart(today))}

@@ -15,7 +15,7 @@ import { confirmDialog } from '../lib/dialog'
 import { useSettings } from '../contexts/SettingsContext'
 import { leadFeedHealth } from '../utils/feedHealth'
 import { apptDay } from '../utils/estimates'
-import { SURFACE, GOLD_WASH, Card, KpiFigure, Pill, PillGroup, Input, Select, PrimaryButton, SecondaryButton, IconButton, LoadingBlock, EmptyBlock } from '../components/ui'
+import { SURFACE, GOLD_WASH, Card, KpiFigure, Pill, PillGroup, Input, Select, PrimaryButton, SecondaryButton, IconButton, LoadingBlock, EmptyBlock, DateField } from '../components/ui'
 
 // The lifecycle the site reasons about (migration 041). RUN = the appointment
 // actually happened, which is what counts as an estimate.
@@ -660,9 +660,9 @@ export default function Leads() {
           ))}
         </PillGroup>
         <span className="flex items-center gap-1.5">
-          <Input type="date" value={dateFrom} onChange={e => { setDateFrom(e.target.value); setPreset('custom') }} aria-label="From date" className={`${selW} !w-[150px]`} />
+          <DateField value={dateFrom} onChange={e => { setDateFrom(e.target.value); setPreset('custom') }} max={dateTo || undefined} aria-label="From date" placeholder="From" className={`${selW} !w-[150px]`} />
           <span className="text-bank-fa text-[13px]">to</span>
-          <Input type="date" value={dateTo} onChange={e => { setDateTo(e.target.value); setPreset('custom') }} aria-label="To date" className={`${selW} !w-[150px]`} />
+          <DateField value={dateTo} onChange={e => { setDateTo(e.target.value); setPreset('custom') }} min={dateFrom || undefined} aria-label="To date" placeholder="To" className={`${selW} !w-[150px]`} />
         </span>
         <span className="text-[13px] text-bank-mu">{filtered.length} appointments</span>
         <div className="relative">

@@ -558,6 +558,63 @@ there are none left.
 - Keep using `toast.*` for things that need no answer. Dialogs are for
   questions.
 
+## Date pickers — never a native `<input type="date">`
+
+**`src/components/ui/DateField.jsx` is the ONE date control.** All 17 native
+date inputs across 9 files were converted; there are none left.
+
+Per Keaton: "the calendar selection tool is pretty old school and has poor
+function. When i click to a month for example, it then defaults to a date and i
+have to reopen it to select the date."
+
+That is Chrome's built-in picker: its month/year header is a `<select>`, so
+choosing from it **commits a date and closes the popup**. Picking a month was
+indistinguishable from picking a day, and you had to reopen to do the thing you
+actually meant.
+
+- **NAVIGATING IS NOT CHOOSING.** Only a day cell commits a value, and only a
+  day cell closes the popover. The arrows, the month grid and the year grid all
+  move the view and leave it open. **Do not wire any of them to `onChange`** —
+  that is the entire bug this replaced. Day → month → year is one header button
+  pressed repeatedly; picking a year drops to that year's months, picking a
+  month drops to that month's days, so you always land one step closer rather
+  than being thrown out.
+- **It is a DROP-IN.** It emits `{ target: { value } }`, so the existing
+  `onChange={e => set('sale_date', e.target.value)}` call sites were unchanged,
+  and it takes `value` / `defaultValue` (two call sites are uncontrolled) /
+  `min` / `max` / `disabled` / `className` / `style` / `aria-label` /
+  `autoFocus` / `onBlur` / `onKeyDown`.
+- **DATES ARE PARSED FROM THE STRING, never `new Date(iso)`** — that parses as
+  UTC midnight and renders as the day BEFORE west of Greenwich (see the
+  timestamps section). Every Date built here uses the local `(y, m, d)`
+  constructor, which carries no timezone. `parseISO` also rejects a well-formed
+  but impossible date (`2026-02-31`), because `new Date(2026, 1, 31)` rolls
+  forward to March 3 rather than failing — the round-trip is the check.
+- **`bare` and `icon` are REAL VARIANTS, not className overrides.** The Deals
+  table's inline cell needs its own 112px amber box; `bare` emits no base
+  classes at all rather than making the caller fight Tailwind's stylesheet
+  order with `!` utilities — the trap that made the Payroll buttons overflow.
+- **The panel is portalled to `document.body` and CLAMPED into the viewport.**
+  Positioning purely relative to the trigger put the whole calendar off-screen
+  when the trigger sat below the fold (measured: top 1719 in a 1050px viewport,
+  on the Settings page). It flips above when there is no room below, re-places
+  on scroll/resize, and fits at 320px wide.
+- **`onBlur` is suppressed when focus moves INTO the popover.** Two inline
+  editors (Admin's team-change-log date, the Deals cells) cancel on blur, and
+  without the guard opening the calendar cancelled the edit out from under
+  itself.
+- The day grid takes focus ONCE per open, in an effect — a `ref` callback fires
+  on every render and kept stealing focus back from the Today / Clear buttons.
+- Keyboard: Enter/Space/↓ opens, arrows move by day, PageUp/PageDown by month
+  (+Shift by year), Home/End, Enter picks, Esc closes and returns focus.
+- `min`/`max` disable out-of-range days, so a range's To field cannot be set
+  before its From (asserted: with From = Nov 20, the 19th is the last blocked
+  day and the 20th the first selectable one).
+- Verified in the browser at 320/360/390/430/1500/1600px: the reported
+  month-click bug, the Deals table's documented 112px alignment surviving
+  intact, every panel landing fully on screen across the Deal / Competition /
+  Settings modals, keyboard-only selection, and the range guard.
+
 ## Moving people between teams (migration 058)
 
 Per Keaton: "I am shifting some teams around. The process we currently have

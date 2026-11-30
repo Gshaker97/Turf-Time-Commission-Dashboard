@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { X } from 'lucide-react'
 import { userAdmin, userAdminConfigured } from '../lib/db'
-import { SURFACE, GOLD_WASH, FieldLabel, Input, Select, PrimaryButton, SecondaryButton, IconButton } from '../components/ui'
+import { SURFACE, GOLD_WASH, FieldLabel, Input, Select, PrimaryButton, SecondaryButton, IconButton, DateField } from '../components/ui'
 
 const ROLES = ['rep', 'manager', 'director', 'vp', 'admin']
 
@@ -172,7 +172,7 @@ export default function UserModal({ user, allUsers = [], teamChanges = [], onSav
             </Field>
             {form.roster_status === 'away' && (
               <Field label="Back on">
-                <Inp type="date" value={form.away_until} onChange={e => set('away_until', e.target.value)} />
+                <DateField value={form.away_until} onChange={e => set('away_until', e.target.value)} style={SURFACE.well} />
                 <p className="text-[13px] text-bank-fa mt-1">Optional — leave blank if you don’t know yet. Admin → People lists anyone due back.</p>
               </Field>
             )}

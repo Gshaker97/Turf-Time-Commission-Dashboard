@@ -1,5 +1,5 @@
-import { Calendar } from 'lucide-react'
 import { PRESETS, matchPreset, rangeMatches } from '../utils/dateRanges'
+import { DateField } from './ui'
 
 // Reusable date-range filter: a row of preset pills plus optional custom
 // from/to inputs. Controlled via `from`/`to`; reports changes through
@@ -8,7 +8,6 @@ import { PRESETS, matchPreset, rangeMatches } from '../utils/dateRanges'
 //
 // Private Bank tokens. On phones every pill and input is at least 44px tall
 // and the preset row wraps instead of scrolling sideways.
-const dateInputCls   = 'h-11 md:h-8 rounded-lg text-[13px] text-bank-tx focus:outline-none transition-colors'
 const dateInputStyle = { background: 'var(--raise)', border: '1px solid var(--line)' }
 const ACTIVE = { background: 'var(--raise)', border: '1px solid var(--line)' }
 
@@ -75,25 +74,24 @@ export default function DateRangeFilter({
       {/* Custom from → to */}
       {showCustom && (
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative">
-            <Calendar size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-bank-fa pointer-events-none" />
-            <input
-              type="date"
-              value={from || ''}
-              onChange={e => onChange({ from: e.target.value, to, preset: 'custom' })}
-              style={dateInputStyle}
-              aria-label="From date"
-              className={`${dateInputCls} pl-8 pr-2 w-[150px]`}
-            />
-          </div>
+          <DateField
+            value={from || ''}
+            onChange={e => onChange({ from: e.target.value, to, preset: 'custom' })}
+            max={to || undefined}
+            style={dateInputStyle}
+            aria-label="From date"
+            placeholder="From"
+            className="!w-[150px]"
+          />
           <span className="text-bank-fa text-xs" aria-hidden="true">→</span>
-          <input
-            type="date"
+          <DateField
             value={to || ''}
             onChange={e => onChange({ from, to: e.target.value, preset: 'custom' })}
+            min={from || undefined}
             style={dateInputStyle}
             aria-label="To date"
-            className={`${dateInputCls} px-2.5 w-[150px]`}
+            placeholder="To"
+            className="!w-[150px]"
           />
           {(from || to) && (
             <button
