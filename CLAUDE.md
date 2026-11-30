@@ -1514,11 +1514,39 @@ in range, a rep who left) falls back to company rather than rendering empty.
   `Set` = every RepCard calendar appointment with a day and time, booked in
   range, any outcome. `Close ratio` depends on `profiles.sales_role`: a SETTER
   reads deals owned ÷ sets (`setCloseRate`); a CLOSER or BOTH reads deals they
-  closed ÷ appointments assigned to them (`closes` / `assigned`, new in
-  perfSummary — assigned = closer on the appointment, else the setter, any
-  status); unset falls back to the setter view if they set anything. Teams,
-  offices and the company always read deals ÷ sets. The sub-line always names
-  the denominator ("4 of 6 set", "1 of 2 assigned"). Avg deal left the table;
+  closed ÷ **appointments that were actually HELD** (`closes` / `ran`); unset
+  falls back to the setter view if they set anything. Teams, offices and the
+  company always read deals ÷ sets. The sub-line always names the denominator
+  ("4 of 6 set", "1 of 2 held").
+  **THE CLOSER DENOMINATOR IS `ran`, NOT `assigned`** (per Keaton, Nov 30
+  2026: "the close rate should be based on appointments that were actually
+  held, not just assigned to them. If the appointment didnt run that doesnt
+  hurt the close rate"). It shipped as `assigned` — every calendar
+  appointment handed to them at ANY outcome — which halved the figure for
+  anyone carrying no-shows: Jordan Bagwell read **19 of 86 assigned (22%)**
+  having sat 44, a true rate of **43%**. A cancel or a no-show is a SETTING
+  and confirmation problem, not a closing one. `ran` credits the same person
+  as `assigned` (closer on the appointment, else the setter) and is simply
+  the subset that happened, so this narrows one population rather than
+  swapping in another. **`assigned` STAYS on the row** — it is the show-rate
+  context under Appts ran ("44 · of 86 assigned"), which is where the
+  no-shows belong, and the `closers` list still uses it to decide who had
+  anything handed to them at all.
+  Two consequences, both correct and both deliberate:
+  - **The rate can now exceed 100% and BLANK**, because `closes` are DEALS
+    from the site while `ran` are APPOINTMENTS from the CRM and a rep can
+    close with no appointment logged — the same cross-source rule as
+    `dealCloseRate`. Against `assigned` that was rare; against `ran` it is
+    not. Never cap it at 100%.
+  - **A closer with nothing held reads "—", never 0%.** `rateOrNull` returns
+    null on a zero denominator, so someone whose only appointments are still
+    scheduled no longer reads as closing nothing.
+  It also fixed a second fault for free: `assigned` counted appointments
+  still in the FUTURE inside the range, so on **All Time** (the one preset
+  whose end is unbounded) every booking not yet sat counted against the
+  closer. `ran` cannot include one.
+  Mutation-checked: reverting the denominator alone turns the pinned closer
+  from 50% back to 33% and the blank back into 0%, failing two named tests. Avg deal left the table;
   the Avg Deal Size KPI tile stays. Pinned by test/perf-close-ratio.test.mjs.
   Demo mode now carries 12 appointments (`DEMO_LEADS`) so the columns show.
 - **`profiles.sales_role`** (migration 061, Nov 14 2026): `setter` | `closer` |

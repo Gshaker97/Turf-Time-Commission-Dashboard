@@ -131,13 +131,18 @@ export function RepDealsInline({ deals, repId }) {
 
 // Close ratio (Garrison, Nov 14 2026). A SETTER is judged on their sets: deals
 // they own ÷ appointments they set. A CLOSER (or both) is judged on what was
-// handed to them: deals they closed ÷ appointments assigned to them. Teams,
+// handed to them AND ACTUALLY HELD: deals they closed ÷ appointments that
+// ran (per Keaton — an appointment that never ran must not hurt a close
+// rate; the show rate is its own number). Teams,
 // offices and the company read as a setting unit: deals ÷ sets. A person with
 // no sales role set gets the setter view if they set anything, else the
 // closer view. Same >100% blank rule as every other cross-source rate here.
 function closeRatio(st, { isPerson = false, role = null } = {}) {
   const asSetter = { pct: st.setCloseRate, sub: (st.set ?? 0) > 0 ? `${st.deals ?? 0} of ${st.set} set` : 'nothing set' }
-  const asCloser = { pct: st.closerCloseRate, sub: (st.assigned ?? 0) > 0 ? `${st.closes ?? 0} of ${st.assigned} assigned` : 'nothing assigned' }
+  // The sub-line names the DENOMINATOR the rate actually uses — `ran`. It
+  // said "of N assigned" while dividing by assigned; saying that now would
+  // describe a rule the engine no longer follows.
+  const asCloser = { pct: st.closerCloseRate, sub: (st.ran ?? 0) > 0 ? `${st.closes ?? 0} of ${st.ran} held` : 'nothing held' }
   if (!isPerson) return asSetter
   if (role === 'closer' || role === 'both') return asCloser
   if (role === 'setter') return asSetter

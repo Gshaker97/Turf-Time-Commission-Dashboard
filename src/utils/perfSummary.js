@@ -102,15 +102,31 @@ function finish(s) {
     // the others: a rep can close without ever logging an appointment.
     dealCloseRate: rateOrNull(s.deals, s.ran),
     setCloseRate:  rateOrNull(s.deals, s.set),
-    // CLOSER'S VIEW (per Garrison, Nov 14 2026): of every appointment handed
-    // to this person — the closer on the appointment, or the setter when
-    // nobody else was — how many became a deal THEY closed. `assigned` counts
-    // every calendar appointment with a day and time regardless of outcome,
-    // so a no-show counts against the closer the way an unsold run does.
+    // CLOSER'S VIEW: of the appointments handed to this person that WERE
+    // ACTUALLY HELD, how many became a deal they closed.
+    // **THE DENOMINATOR IS `ran`, NOT `assigned`** (per Keaton, Nov 30 2026:
+    // "the close rate should be based on appointments that were actually
+    // held, not just assigned to them. If the appointment didnt run that
+    // doesnt hurt the close rate"). It was `assigned` — every calendar
+    // appointment at any outcome — which read as half the real figure the
+    // moment a closer carried no-shows: Jordan Bagwell showed 19 of 86
+    // assigned (22%) when he had sat 44, a true rate of 43%. A cancel is a
+    // SETTING / confirmation problem, not a closing one, and the show rate is
+    // still on screen as the "of N assigned" sub-line under Appts ran.
+    // `ran` credits the same person as `assigned` (closer on the appointment,
+    // else the setter) and is simply the subset that happened, so this is the
+    // same population narrowed — never a different one.
+    // It also fixes a second fault for free: `assigned` counted appointments
+    // still in the FUTURE inside the range, so on All Time every booking not
+    // yet sat counted against the closer. `ran` cannot include one.
+    // `assigned` STAYS on the row — it is the show-rate context, not a rate.
     // The Dashboard picks this for closers/both and `setCloseRate` for
     // setters (profiles.sales_role); groups always read as a setting unit.
     assigned: s.assigned, closes: s.closes,
-    closerCloseRate: rateOrNull(s.closes, s.assigned),
+    // NOTE this can exceed 100% and will BLANK: closes are DEALS from the
+    // site, ran are APPOINTMENTS from the CRM, and a rep can close without
+    // an appointment logged. Same cross-source rule as `dealCloseRate`.
+    closerCloseRate: rateOrNull(s.closes, s.ran),
     // Baseline and markup of the deals this person CLOSED (Advanced stats).
     closesRevenue: s.closesRevenue,
     closeMarkupPct: s.closesRevenue > 0 ? ((s.closesJob - s.closesRevenue) / s.closesRevenue) * 100 : null,
