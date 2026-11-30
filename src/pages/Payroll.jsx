@@ -149,19 +149,38 @@ const COL = {
   deal:   { flex: '2 1 0%', minWidth: 168 },
   person: { flex: '1 1 0%', minWidth: 96 },
   status: { flex: '0 0 auto' },   // width is measured per run — see statusColW
-  // Wide enough for the WORST CASE — "Approve" (~57px) + "Paid" (~39px) + the
-  // gap between them. It was 52px, which fits one button; with both showing,
-  // the pair overflowed LEFT out of a right-aligned box and printed on top of
-  // the status text ("Pending Install" with Approve across it).
-  act:    { flex: '0 0 auto', width: 108 },
+  // Wide enough for the WORST CASE — "Approve" + "Paid" showing together.
+  // The box is right-aligned, so anything that does not fit overflows LEFT and
+  // paints over the status text; at 52px one button did it, and at 108px the
+  // PAIR did it again ("Pending Install" with Approve across the end of it).
+  // MEASURED, not estimated: the pair renders 114px (67 + 4 gap + 43) once the
+  // buttons use the real `compact` variant — the earlier 108 came from a guess
+  // of ~57 + ~39 that was never true, because the caller's `px-2 text-[12px]`
+  // was losing to SecondaryButton's own `px-3 text-[13px]`. 128 keeps ~12%
+  // slack so a different font or a rounding change cannot put it back.
+  act:    { flex: '0 0 auto', width: 128 },
 }
 
 // Enough room for the longest status label plus the gold verified check.
-// ~6.4px per character at 11px in the app's system stack; clamped so one
-// absurd label can't eat the table.
+// MEASURE the real text rather than guessing a per-character constant: the
+// labels are admin-editable, and a constant is only ever right for the letters
+// it was calibrated on — 6.4px/char fits "Pending Install" (6.0/char) and is
+// 1px short of "Change Order" (7.3/char), because capitals are wider. Measuring
+// also TIGHTENS the column instead of padding it for a worst case that usually
+// isn't there. The old constant was documented as 11px while the cell has
+// rendered at 13px since the redesign, which is how it drifted.
+const STATUS_ICON = 20   // BadgeCheck (12) + gap-1 (4) + 4px so it never kisses
 function statusWidth(labels = []) {
-  const longest = labels.reduce((m, l) => Math.max(m, String(l || '').length), 4)
-  return Math.min(190, Math.max(92, Math.round(longest * 6.4) + 24))
+  let text = 0
+  try {
+    const ctx = (statusWidth._ctx ||= document.createElement('canvas').getContext('2d'))
+    // Same font the cell renders in — text-[13px], inheriting the body family.
+    ctx.font = `13px ${getComputedStyle(document.body).fontFamily || 'sans-serif'}`
+    for (const l of labels) text = Math.max(text, ctx.measureText(String(l || '')).width)
+  } catch { text = 0 }
+  // No DOM (tests, SSR) — fall back to the constant, erring wide.
+  if (!text) text = labels.reduce((m, l) => Math.max(m, String(l || '').length), 4) * 7.4
+  return Math.min(190, Math.max(92, Math.ceil(text) + STATUS_ICON))
 }
 
 // "Who gets paid" column widths, shared by the heading row, every payee row
@@ -1752,14 +1771,14 @@ export default function Payroll() {
                     <div style={COL.act} className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
                       {dealLocked && <Lock size={13} className="text-bank-fa" title={`The ${fmtDay(d.pay_date)} pay run is locked`} />}
                       {canApprove && !dealLocked && !isPaid && d.status !== APPROVED && (
-                        <SecondaryButton onClick={() => approveAndCollapse(d.id)} title={`Move to ${APPROVED}`} className="px-2 md:py-1 text-[12px]">
+                        <SecondaryButton compact onClick={() => approveAndCollapse(d.id)} title={`Move to ${APPROVED}`}>
                           Approve
                         </SecondaryButton>
                       )}
                       {canPay && (isPaid ? (
                         <span className="flex items-center px-1" style={{ color: POS }} title="Paid"><CheckCircle2 size={14} /><span className="sr-only">Paid</span></span>
                       ) : (!dealLocked || d.status === APPROVED) && (
-                        <SecondaryButton onClick={() => approveAndCollapse(d.id, PAID)} title="Mark paid" active className="px-2 md:py-1 text-[12px]">
+                        <SecondaryButton compact onClick={() => approveAndCollapse(d.id, PAID)} title="Mark paid" active>
                           Paid
                         </SecondaryButton>
                       ))}

@@ -140,9 +140,20 @@ export function PrimaryButton({ className = '', children, ...rest }) {
     </button>
   )
 }
-export function SecondaryButton({ className = '', active = false, children, style, ...rest }) {
+// `compact` is a REAL VARIANT, never a className override. Tailwind resolves a
+// conflict like px-3 vs px-2 by STYLESHEET order, not by the order of the class
+// attribute, so a caller passing `px-2 text-[12px]` silently LOST to the base
+// `px-3 text-[13px]` — measured: computed padding 12px and font 13px, with both
+// classes present. That is what made the Payroll row's Approve button 79px when
+// its column was sized for ~57px, so the pair overflowed its box and painted
+// over the status text. Same trap as `uppercase` on a header button.
+// It keeps the 44px touch target on phones and only tightens from `md` up.
+export function SecondaryButton({ className = '', active = false, compact = false, children, style, ...rest }) {
+  const size = compact
+    ? 'gap-1 px-2 py-2 min-h-[44px] md:min-h-0 md:py-1 text-[12px]'
+    : 'gap-1.5 px-3 py-2 min-h-[44px] md:min-h-0 md:py-1.5 text-[13px]'
   return (
-    <button className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] md:min-h-0 md:py-1.5 rounded-lg text-[13px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+    <button className={`inline-flex items-center justify-center ${size} rounded-lg font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
       active ? 'text-bank-gold-tx' : 'text-bank-mu hover:text-bank-tx'} ${className}`}
       style={{ ...(active ? GOLD_WASH : SURFACE.raise), ...style }} {...rest}>
       {children}
