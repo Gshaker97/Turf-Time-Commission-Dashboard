@@ -433,11 +433,50 @@ export default function Commissions() {
   const ledger     = useMemo(() => buildLedger(adjustments), [adjustments])
   const ledgerById = useMemo(() => Object.fromEntries(ledger.map(d => [d.id, d])), [ledger])
   const myDebts    = useMemo(() => openDebts(ledger).filter(d => d.payee_id === id), [ledger, id])
-  const myOwed     = useMemo(() => myDebts.reduce((s, d) => s + d.remaining, 0), [myDebts])
   const dealName   = useMemo(() => {
     const m = Object.fromEntries(allDeals.map(d => [d.id, d.deal_name]))
     return (dealId) => (dealId ? m[dealId] : null)
   }, [allDeals])
+
+  // EVERY deduction this person carries, HELD OR DATED, in one list.
+  //
+  // Per Keaton (Dec 1 2026): "I added deductions to this weeks payroll and its
+  // not showing up in the reps commission section." Only HELD debts (pay_date
+  // null) were ever listed here, so the moment a deduction was attached to a
+  // run it fell out of this card — and the run's own paycheck card only lists
+  // adjustments dated ON OR AFTER today. The Payroll page can sit on a PAST
+  // run (`nextRun` falls back to the most recent date), so a deduction logged
+  // there was invisible to the rep EVERYWHERE: not a debt, not a future
+  // paycheck. That is the bug; the two states just need one list.
+  //
+  // No double-counting: `buildLedger` already subtracts a recovery from its
+  // debt's `remaining`, so a held row shows only what is LEFT while the
+  // recovery itself shows on the run it comes off.
+  const myDeductions = useMemo(() => {
+    const today = todayISO()
+    const held = myDebts.map(d => ({
+      key: `debt-${d.id}`, amount: d.remaining, date: null,
+      job: dealName(d.deal_id), note: d.note,
+      taken: d.recovered > 0 ? `${fmt(d.recovered)} of ${fmt(d.owed)} already taken` : null,
+    }))
+    // A dated NEGATIVE adjustment is money leaving a specific cheque — a
+    // recovery against a held debt, or a deduction taken straight onto a run.
+    const dated = adjustments
+      .filter(a => a.payee_id === id && a.pay_date && num(a.amount) < 0)
+      .map(a => ({
+        key: `adj-${a.id}`, amount: Math.abs(num(a.amount)), date: a.pay_date,
+        job: dealName(a.deal_id) || (a.parent_id ? dealName(ledgerById[a.parent_id]?.deal_id) : null),
+        note: a.note, taken: null, past: a.pay_date < today,
+      }))
+    // Soonest first, held last — a date you can act on outranks one you can't.
+    dated.sort((x, y) => x.date.localeCompare(y.date))
+    const rows = [...dated, ...held]
+    // The HEADLINE only promises what has not come out yet. Counting a past
+    // run in it would claim money the rep has already lost from a cheque.
+    const toCome = rows.filter(r => !r.date || !r.past).reduce((s, r) => s + r.amount, 0)
+    const already = rows.filter(r => r.date && r.past).reduce((s, r) => s + r.amount, 0)
+    return { rows, toCome, already }
+  }, [adjustments, id, myDebts, dealName, ledgerById])
 
   const payIdx = Math.min(paydayIdx, Math.max(paydays.length - 1, 0))
   const selPayday = paydays[payIdx] || null
@@ -707,13 +746,19 @@ export default function Commissions() {
                   {selPayday.adjustments.map(adj => {
                     const debt = adj.parent_id ? ledgerById[adj.parent_id] : null
                     const line = debt ? recoveryLine(adj, debt) : null
+                    // NAME THE JOB whenever `deal_id` resolves, not only for a
+                    // RECOVERY. A deduction taken straight onto a run — the
+                    // common path out of "Log a deduction" — has a deal_id and
+                    // NO parent, so it read "Manual adjustment" with the job
+                    // dropped and the word "deduction" nowhere on the page.
+                    // Same fault, same fix, as the pay statement's `adjSummary`.
+                    const adjJob = dealName(adj.deal_id) || (debt ? dealName(debt.deal_id) : null)
+                    const adjWhat = adj.note || (num(adj.amount) < 0 ? 'Deduction' : 'Payroll adjustment')
                     return (
                     <div key={adj.id} className="flex items-center justify-between gap-3 px-4 py-3 border-b border-bank-line last:border-0">
                       <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-semibold text-bank-tx">
-                          {debt ? (dealName(adj.deal_id) || 'Deduction') : 'Manual adjustment'}
-                        </p>
-                        <p className="text-[13px] text-bank-mu mt-0.5">{adj.note || (debt ? 'Deduction' : 'Payroll adjustment')}</p>
+                        <p className="text-[13px] font-semibold text-bank-tx">{adjJob || adjWhat}</p>
+                        {adjJob && <p className="text-[13px] text-bank-mu mt-0.5">{adjWhat}</p>}
                         {line?.detail && <p className="text-[13px] mt-0.5" style={{ color: 'var(--warn)' }}>{line.detail}</p>}
                       </div>
                       <span className="text-[14px] font-bold whitespace-nowrap tabular-nums" style={{ color: num(adj.amount) < 0 ? 'var(--neg)' : 'var(--pos)' }}>
@@ -761,25 +806,36 @@ export default function Commissions() {
           {/* What you still owe (deduction ledger, migration 050). Shown to the
               rep themselves (per Keaton). A deduction logged against a job
               that already paid out comes off a FUTURE cheque. */}
-          {myDebts.length > 0 && (
+          {myDeductions.rows.length > 0 && (
             <section className="rounded-2xl overflow-hidden" style={{ ...CARD, borderColor: WARN_BORDER }}>
-              <Expandable tone="var(--warn)"
-                title={<span className="inline-flex items-center gap-2"><AlertTriangle size={13} aria-hidden="true" />{fmt(myOwed)} in deductions still to come out</span>}
-                meta={`${plural(myDebts.length, 'item')} · tap for the list`}>
-                {myDebts.map(d => (
-                  <div key={d.id} className="flex items-start justify-between gap-3 px-4 py-2.5 border-t border-bank-line" style={{ background: 'var(--bg)' }}>
+              {/* Open when money is still coming out — that is the thing a rep
+                  must not miss, and "not showing up" was the whole complaint.
+                  All-history collapses, so old takes never crowd the page. */}
+              <Expandable tone="var(--warn)" defaultOpen={myDeductions.toCome > 0}
+                title={<span className="inline-flex items-center gap-2"><AlertTriangle size={13} aria-hidden="true" />
+                  {myDeductions.toCome > 0
+                    ? `${fmt(myDeductions.toCome)} in deductions still to come out`
+                    : `${fmt(myDeductions.already)} in deductions`}</span>}
+                meta={`${plural(myDeductions.rows.length, 'item')}${myDeductions.toCome > 0 && myDeductions.already > 0 ? ` · ${fmt(myDeductions.already)} already taken` : ''}`}>
+                {myDeductions.rows.map(r => (
+                  <div key={r.key} className="flex items-start justify-between gap-3 px-4 py-2.5 border-t border-bank-line" style={{ background: 'var(--bg)' }}>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[13px] text-bank-tx truncate">{dealName(d.deal_id) || 'No job'}</p>
-                      {d.note && <p className="text-[13px] text-bank-mu mt-0.5 truncate">{d.note}</p>}
-                      {d.recovered > 0 && (
-                        <p className="text-[13px] text-bank-fa mt-0.5 tabular-nums">{fmt(d.recovered)} of {fmt(d.owed)} already taken</p>
-                      )}
+                      <p className="text-[13px] text-bank-tx truncate">{r.job || r.note || 'Deduction'}</p>
+                      {r.job && r.note && <p className="text-[13px] text-bank-mu mt-0.5 truncate">{r.note}</p>}
+                      {/* WHEN is the whole point of the row — a date you can
+                          check against a cheque, or an honest "not scheduled". */}
+                      <p className="text-[13px] mt-0.5" style={{ color: r.date && !r.past ? 'var(--warn)' : 'var(--fa)' }}>
+                        {!r.date ? 'Not scheduled yet'
+                          : r.past ? `Came off your ${fmtDay(r.date)} paycheck`
+                          : `Comes off your ${fmtDay(r.date)} paycheck`}
+                      </p>
+                      {r.taken && <p className="text-[13px] text-bank-fa mt-0.5 tabular-nums">{r.taken}</p>}
                     </div>
-                    <span className="text-[13px] font-bold whitespace-nowrap tabular-nums" style={{ color: 'var(--neg)' }}>{fmt(d.remaining)}</span>
+                    <span className="text-[13px] font-bold whitespace-nowrap tabular-nums" style={{ color: 'var(--neg)' }}>−{fmt(r.amount)}</span>
                   </div>
                 ))}
                 <p className="px-4 py-2 text-[13px] text-bank-mu border-t border-bank-line" style={{ background: 'var(--bg)' }}>
-                  It comes off a future paycheck — the run it lands on is set by leadership, not automatically.
+                  Anything not scheduled comes off a future paycheck — the run it lands on is set by leadership, not automatically.
                 </p>
               </Expandable>
             </section>

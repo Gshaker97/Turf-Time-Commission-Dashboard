@@ -2732,6 +2732,41 @@ missing concept is a **balance owed**, not another adjustment. It all lives in
   a rep who left never has another run, so it would nag on every run forever.
   Stamped, never deleted. A debt with recoveries can't be deleted at all (it
   would erase money already paid); the UI says to write it off instead.
+- **THE REP'S COMMISSIONS CARD SHOWS HELD *AND* DATED DEDUCTIONS — one list.**
+  Per Keaton (Dec 1 2026): "I added deductions to this weeks payroll and its
+  not showing up in the reps commission section." The card was built from
+  `openDebts(ledger)`, which is **held debts only** (`pay_date` null), so the
+  moment a deduction was attached to a run it fell OUT of the card — and the
+  paycheck card it fell into lists only adjustments dated **on or after
+  today**. The Payroll page can sit on a PAST run (`nextRun` falls back to
+  `payDates[payDates.length - 1]`), so a deduction logged there was invisible
+  to the rep **everywhere**: not a debt, not a future paycheck. Reproduced in
+  the browser across all three "when" choices before changing anything.
+  - `myDeductions` merges the two: each held debt's `remaining`, plus every
+    DATED negative adjustment for that person (a recovery, or a deduction
+    taken straight onto a run). **No double-counting** — `buildLedger` already
+    subtracts a recovery from its debt's `remaining`, so a held row shows only
+    what is LEFT while the recovery shows on the run it comes off.
+  - **Every row names WHEN**: "Comes off your Fri, Dec 4 paycheck" / "Came off
+    your Thu, Sep 24 paycheck" / "Not scheduled yet". The date is the thing a
+    rep can check a cheque against, and it is what the old card never had.
+  - **The HEADLINE only promises what has not come out yet** (held + dated on
+    or after today); anything already taken rides in the meta line as
+    "· $X already taken". Counting a past run in the headline would claim
+    money the rep has already lost from a cheque.
+  - Past-dated rows are KEPT, not filtered — "why was my cheque short" is
+    exactly what this card is for. The card opens by DEFAULT only when
+    something is still to come, so old takes never crowd the page.
+  - **The paycheck row names the job, not "Manual adjustment".** It read
+    `debt ? dealName : 'Manual adjustment'`, and `debt` needs a `parent_id` —
+    so a deduction taken straight onto a run (deal_id, no parent: the common
+    path out of "Log a deduction") lost its job AND the word "deduction".
+    **This is the SAME fault, in a second place, as the pay statement's
+    `adjSummary` fix** — name the job whenever `deal_id` resolves, regardless
+    of `parent_id`. When a deduction is logged, check BOTH surfaces.
+  - 8 browser assertions, mutation-checked: 6 fail against the unfixed page
+    (headline $300 not $450, the past-dated row absent, no dates on any row,
+    the paycheck row reading "Manual adjustment").
 - Surfaces: a **"Log a deduction" button in the Payroll page header**, always
   there on the Pay run tab for admins (per Keaton) — the tray's copy was
   removed because the tray only renders once something is owed, so logging the
