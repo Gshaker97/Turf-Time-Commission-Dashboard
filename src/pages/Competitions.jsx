@@ -51,6 +51,74 @@ const WELL = { ...SURFACE.well, borderRadius: 12 }
 const initialsOf = (name) => String(name || '').trim().split(/\s+/).slice(0, 2)
   .map(w => w[0] || '').join('').toUpperCase() || '?'
 
+// ── The two figures at the end of a standings row ─────────────────────────
+// ONE rule, used by the renderer AND by the width measurement below, so the
+// column can never be sized from a string the row does not print.
+function scoreParts(e, comp) {
+  const perRep = perRepComp(comp)
+  const primary = fmtScore(e.score, comp.metric, perRep)
+  let sub = ''
+  if (perRep) {
+    if (!e.manual) sub = `${fmtScore(e.total, comp.metric)} ÷ ${e.count} rep${e.count === 1 ? '' : 's'}`
+  } else if (comp.metric === 'deals' && e.revenue > 0) {
+    sub = fmt(e.revenue)
+  }
+  return { primary, sub }
+}
+
+// THE TRAILING FIGURES ARE COLUMNS, not whatever width each row's own text
+// happens to need (per Keaton: "I like symmetry… i want those to be in
+// line"). Laid out by content, "1 deal · $6,768.88" and "0.5 deals ·
+// $1,997.68" start at different x on every row, so nothing down the board
+// lines up.
+//
+// Widths are MEASURED from the real strings in THIS card, because a
+// per-character constant is only ever right for the characters it was
+// calibrated on and these cells mix digits with words ("deals", "÷ 4 reps").
+//
+// MEASURED THROUGH THE REAL LAYOUT, not `canvas.measureText` — which is what
+// Payroll's status column uses and is wrong here. Canvas has no
+// `font-variant-numeric`, so it reports PROPORTIONAL digit widths while these
+// cells render `tabular-nums`, whose digits are wider: "· $10,400.00" measured
+// 79px and rendered 82, clipping the last glyph at every window size. A hidden
+// probe span carrying the cell's own classes cannot drift from the cell.
+let _probe = null
+function probeWidth(text, className, style) {
+  if (typeof document === 'undefined' || !document.body) return String(text).length * 8  // tests: err wide
+  if (!_probe) {
+    _probe = document.createElement('span')
+    _probe.setAttribute('aria-hidden', 'true')
+    Object.assign(_probe.style, {
+      position: 'absolute', left: '-9999px', top: '0',
+      visibility: 'hidden', whiteSpace: 'nowrap', pointerEvents: 'none',
+    })
+    document.body.appendChild(_probe)
+  }
+  _probe.className = className || ''
+  _probe.style.fontSize = style?.fontSize ?? ''
+  _probe.style.fontWeight = style?.fontWeight ?? ''
+  _probe.textContent = String(text)
+  const w = _probe.getBoundingClientRect().width
+  _probe.textContent = ''   // leave no stray text in the document
+  return w
+}
+const LIVE_SCORE = { className: 'text-[13px] font-bold tabular-nums' }
+const LIVE_SUB   = { className: 'text-[13px] tabular-nums' }
+// Returned as a MINIMUM, never a fixed width. If a web font lands after the
+// measurement, or a value turns out a pixel wider than probed, the cell grows
+// and that one row sits slightly out of line — which is recoverable. A fixed
+// width would clip the figure instead, and a truncated number is worse than
+// no number.
+function scoreCols(standings, comp, scoreDesc = LIVE_SCORE, subDesc = LIVE_SUB) {
+  let score = 0, sub = 0
+  for (const e of standings) {
+    const p = scoreParts(e, comp)
+    score = Math.max(score, probeWidth(p.primary, scoreDesc.className, scoreDesc.style))
+    if (p.sub) sub = Math.max(sub, probeWidth(`· ${p.sub}`, subDesc.className, subDesc.style))
+  }
+  return { score: Math.ceil(score) + 1, sub: sub ? Math.ceil(sub) + 1 : 0 }
+}
+
 // ── Movement: places gained or lost since last week ───────────────────────
 // The arrow is what makes a board read as a race instead of a table. The
 // engine only returns an entry when the comparison is honest, so "no arrow"
@@ -265,7 +333,7 @@ function PrizeLadder({ comp, standings, myEntry }) {
   )
 }
 
-function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleComp, move = null, pace = null, startOpen = false, bar = 0 }) {
+function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleComp, move = null, pace = null, startOpen = false, bar = 0, cols = null, showBar = false, showMove = false }) {
   const metric = comp.metric
   // Team Average: the score is an AVERAGE (total ÷ rep count), so the row
   // shows the math under it instead of the deals-type revenue sub-line.
@@ -284,6 +352,8 @@ function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleCom
   // Deals that actually scored — canceled, hidden and contest-excluded ones
   // are listed but worth 0, so none of them belongs in this count.
   const counted = entryDeals.filter(x => !x.canceled && !x.excluded && !x.hidden).length
+  // Same helper the column widths were measured from, so the two agree.
+  const parts = scoreParts(e, comp)
 
   return (
     <div className="rounded-xl" style={mine ? GOLD_WASH : undefined}>
@@ -294,27 +364,41 @@ function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleCom
           {e.rank <= 3 ? ['🥇', '🥈', '🥉'][e.rank - 1] : e.rank}
         </span>
         <span className="flex-1 min-w-0 truncate text-[13px] text-bank-tx">{e.name}{mine && <span className="text-bank-gold-tx text-[13px]"> · you</span>}</span>
-        {/* How far they are behind the leader, at a glance. Only drawn on the
-            full-width card, where there is room for it to mean anything. */}
-        {bar > 0 && (
-          <span className="hidden md:block w-20 h-[5px] rounded-full flex-shrink-0 overflow-hidden" style={{ background: 'var(--raise)' }} aria-hidden="true">
-            <span className="block h-full rounded-full" style={{ width: `${Math.round(bar * 100)}%`, background: mine ? 'var(--gold)' : 'var(--mu)' }} />
-          </span>
-        )}
-        {move && <span className="w-7 text-right flex-shrink-0"><Movement move={move} /></span>}
-        {e.manual && <span className="text-[12px] uppercase text-bank-fa tracking-wide">manual</span>}
+        {/* BADGES SIT BEFORE THE COLUMNS, inside the flexible space. They are
+            variable-width and only on some rows, so anything after them
+            would be pushed a different distance on every row — which is the
+            raggedness the fixed columns below exist to remove. */}
+        {e.manual && <span className="text-[12px] uppercase text-bank-fa tracking-wide flex-shrink-0">manual</span>}
         {e.earned && (
-          <span className="text-[12px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full"
+          <span className="text-[12px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full flex-shrink-0"
             style={{ color: POS, border: '1px solid rgba(169,196,178,0.45)' }}>🎉 Earned</span>
         )}
+        {/* ── Fixed columns from here down. Every slot is ALWAYS rendered
+            once its card uses it, empty where a row has nothing, so the
+            figures line up down the whole board. ── */}
+        {/* How far they are behind the leader. Full-width card only. */}
+        {showBar && (
+          <span className="hidden md:block w-20 h-[5px] rounded-full flex-shrink-0 overflow-hidden" style={{ background: 'var(--raise)' }} aria-hidden="true">
+            <span className="block h-full rounded-full" style={{ width: `${Math.round(Math.max(0, bar) * 100)}%`, background: mine ? 'var(--gold)' : 'var(--mu)' }} />
+          </span>
+        )}
+        {showMove && <span className="w-7 text-right flex-shrink-0"><Movement move={move} /></span>}
         {/* The viewer's own score is the one gold number on this page. */}
-        <span className="text-[13px] font-bold whitespace-nowrap tabular-nums" style={{ color: mine ? 'var(--gold-tx)' : 'var(--tx)' }}>
-          {fmtScore(e.score, metric, perRep)}
-          {perRep
-            ? (!e.manual && <span className="text-bank-mu font-normal text-[13px]"> · {fmtScore(e.total, metric)} ÷ {e.count} rep{e.count === 1 ? '' : 's'}</span>)
-            : (metric === 'deals' && e.revenue > 0 && <span className="text-bank-mu font-normal text-[13px]"> · {fmt(e.revenue)}</span>)}
+        <span className="text-[13px] font-bold whitespace-nowrap tabular-nums text-right flex-shrink-0"
+          style={{ color: mine ? 'var(--gold-tx)' : 'var(--tx)', minWidth: cols?.score }}>
+          {parts.primary}
         </span>
-        {clickable && <ChevronDown size={12} className={`text-bank-fa flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />}
+        {cols?.sub > 0 && (
+          <span className="text-[13px] text-bank-mu whitespace-nowrap tabular-nums text-right flex-shrink-0" style={{ minWidth: cols.sub }}>
+            {parts.sub ? `· ${parts.sub}` : ''}
+          </span>
+        )}
+        {/* Always a slot, never a conditional icon: a manual row has no
+            drill-down, and without the spacer its figures would sit 12px
+            right of everyone else's. */}
+        <span className="w-3 flex-shrink-0">
+          {clickable && <ChevronDown size={12} className={`text-bank-fa transition-transform ${open ? 'rotate-180' : ''}`} />}
+        </span>
       </div>
       {hasTarget && (
         <div className="px-3 pb-2 -mt-0.5 flex items-center gap-2">
@@ -497,7 +581,15 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
     () => (!selRound && myEntry ? compPace(comp, myEntry.score, todayISO()) : null),
     [comp, selRound, myEntry])
   const leader = standings[0]
-  const shareOf = (e) => (wide && leader && leader.score > 0 ? Math.max(0, e.score / leader.score) : 0)
+  const shareOf = (e) => (leader && leader.score > 0 ? Math.max(0, e.score / leader.score) : 0)
+  // Measured once per card, from the strings these rows will actually print,
+  // so every figure lines up in a column down the whole board.
+  const cols = useMemo(() => scoreCols(standings, dispComp), [standings, dispComp])
+  // A slot is reserved only when the card uses it at all — an empty 28px
+  // movement column on a contest with no arrows anywhere is just a gap.
+  const showBar = wide && !!leader && leader.score > 0
+  const showMove = movement.size > 0
+  const rowCols = { cols, showBar, showMove }
 
   // A podium needs three: two entrants on a podium reads as a bug. Only the
   // full-width card has the room, and only when the whole board is showing.
@@ -542,17 +634,22 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
           </div>
           <div className="flex items-start gap-3 flex-shrink-0">
             {wide && <Countdown comp={comp} big />}
-            <div className="flex flex-col gap-1.5 items-end">
+            <div className="flex items-center gap-0.5 -mr-1">
               {/* PRESENT — a live board on a TV or a shared screen. Everyone
-                  gets it: a rep showing their own team is the same need. */}
+                  gets it: a rep showing their own team is the same need.
+                  The expand arrows alone, in with the other row actions (per
+                  Keaton: "more subtle but still available and obvious") — a
+                  labelled button sat above the icon row and was the loudest
+                  thing in the header after the contest's own name. */}
               {onPresent && standings.length > 0 && (
-                <SecondaryButton onClick={() => onPresent(comp)} compact
-                  title="Show this board full screen for a meeting">
-                  <Maximize2 size={14} /> Present
-                </SecondaryButton>
+                <IconButton onClick={() => onPresent(comp)}
+                  title="Present — full screen for a meeting"
+                  aria-label="Present this board full screen">
+                  <Maximize2 size={14} />
+                </IconButton>
               )}
               {canManage && (
-                <div className="flex items-center gap-0.5 -mr-1">
+                <>
                   {canFeature && (
                     <IconButton onClick={() => onFeature(featured ? null : comp.id)}
                       tone={featured ? 'var(--gold-tx)' : undefined}
@@ -565,7 +662,7 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
                   <IconButton onClick={() => onExport(comp)} disabled={exporting} title="Download standings as an image (PNG)" aria-label="Download standings image"><Download size={14} /></IconButton>
                   <IconButton onClick={() => onEdit(comp)} title="Edit" aria-label="Edit competition"><Pencil size={14} /></IconButton>
                   <IconButton onClick={() => onDelete(comp)} title="Delete" aria-label="Delete competition" className="hover:!text-bank-neg"><Trash2 size={14} /></IconButton>
-                </div>
+                </>
               )}
             </div>
           </div>
@@ -646,7 +743,7 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
               {podium.map(e => (
                 <StandRow key={e.id} e={e} comp={dispComp} deals={deals} users={users} canManage={canManage}
                   mine={isMine(e)} teamCtx={teamCtx} onToggleComp={onToggleComp}
-                  move={movement.get(e.id)} pace={myPace} />
+                  move={movement.get(e.id)} pace={myPace} bar={shareOf(e)} {...rowCols} showBar={false} />
               ))}
             </div>
           </>
@@ -655,7 +752,7 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
           <div className="mt-2">
             <StandRow key={drillEntry.id} e={drillEntry} comp={dispComp} deals={deals} users={users}
               canManage={canManage} mine={isMine(drillEntry)} teamCtx={teamCtx} onToggleComp={onToggleComp}
-              move={movement.get(drillEntry.id)} pace={myPace} startOpen />
+              move={movement.get(drillEntry.id)} pace={myPace} startOpen bar={shareOf(drillEntry)} {...rowCols} />
           </div>
         )}
 
@@ -669,7 +766,7 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
             top.map(e => (
               <StandRow key={e.id} e={e} comp={dispComp} deals={deals} users={users} canManage={canManage}
                 mine={isMine(e)} teamCtx={teamCtx} onToggleComp={onToggleComp}
-                move={movement.get(e.id)} pace={myPace} bar={shareOf(e)} />
+                move={movement.get(e.id)} pace={myPace} bar={shareOf(e)} {...rowCols} />
             ))
           )}
           {/* If the viewer is outside the visible top and not shown, pin their row */}
@@ -677,7 +774,7 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
             <>
               <p className="text-center text-bank-fa text-[13px]">···</p>
               <StandRow e={myEntry} comp={dispComp} deals={deals} users={users} canManage={canManage} mine teamCtx={teamCtx}
-                onToggleComp={onToggleComp} move={movement.get(myEntry.id)} pace={myPace} />
+                onToggleComp={onToggleComp} move={movement.get(myEntry.id)} pace={myPace} bar={shareOf(myEntry)} {...rowCols} />
             </>
           )}
         </div>
@@ -711,6 +808,11 @@ function CompetitionExportCard({ comp, deals, users, ghostIds, teamCtx }) {
   // Hide ghost names (this image is a team-facing artifact, like what non-admins see).
   const standings = competitionStandings(comp, deals, users, { hiddenIds: ghostIds, teamCtx })
   const perRep = perRepComp(comp)
+  // This card renders at its own sizes (14px bold / 12px), so it measures
+  // with its own fonts rather than borrowing the live card's numbers.
+  const exCols = scoreCols(standings, comp,
+    { style: { fontSize: '14px', fontWeight: 700 } },
+    { style: { fontSize: '12px', fontWeight: 400 } })
   const status = competitionStatus(comp, todayISO())
   const st = STATUS[status]
   return (
@@ -747,12 +849,17 @@ function CompetitionExportCard({ comp, deals, users, ghostIds, teamCtx }) {
                   </span>
                   <span style={{ flex: 1, fontSize: 14, color: '#ede7da', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.name}</span>
                   {e.earned && <span style={{ fontSize: 11, fontWeight: 700, color: '#a9c4b2', border: '1px solid #a9c4b2', borderRadius: 999, padding: '2px 8px' }}>🎉 Earned</span>}
-                  <span style={{ fontSize: 14, fontWeight: 700, color: '#ede7da', whiteSpace: 'nowrap' }}>
-                    {fmtScore(e.score, comp.metric, perRep)}
-                    {perRep
-                      ? (!e.manual && <span style={{ color: '#a19e97', fontWeight: 400, fontSize: 12 }}> · {fmtScore(e.total, comp.metric)} ÷ {e.count} rep{e.count === 1 ? '' : 's'}</span>)
-                      : (comp.metric === 'deals' && e.revenue > 0 && <span style={{ color: '#a19e97', fontWeight: 400, fontSize: 12 }}> · {fmt(e.revenue)}</span>)}
+                  {/* Same measured columns as the live card — this is the
+                      image that gets pasted into a slide, so it is the one
+                      that most needs the figures to line up. */}
+                  <span style={{ minWidth: exCols.score, textAlign: 'right', fontSize: 14, fontWeight: 700, color: '#ede7da', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                    {scoreParts(e, comp).primary}
                   </span>
+                  {exCols.sub > 0 && (
+                    <span style={{ minWidth: exCols.sub, textAlign: 'right', fontSize: 12, color: '#a19e97', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                      {scoreParts(e, comp).sub ? `· ${scoreParts(e, comp).sub}` : ''}
+                    </span>
+                  )}
                 </div>
                 {hasTarget && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px 6px' }}>
