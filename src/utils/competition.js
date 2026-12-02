@@ -33,7 +33,52 @@ export const COMP_METRICS = [
 export const COMP_GOAL_MODES = [
   { key: 'race',   label: 'Race — highest score wins' },
   { key: 'target', label: 'Target — reach a number to earn it' },
+  { key: 'locker', label: 'Prize locker — a ladder of prizes' },
 ]
+
+// ── PRIZE LOCKER (goal_mode 'locker', migration 063) ──────────────────────
+// Per Keaton: "a prize locker with tiers… 15 prizes, each prize earned once
+// they hit a certain revenue or sale count."
+//
+// IT IS A GOAL MODE, NOT A TYPE. 'race' is highest-wins, 'target' is one
+// number, and a locker is simply MANY targets — which is what lets it work
+// with every entrant type (individual / team / squads / team_avg) and inherit
+// rounds, exclusions, the drill-down and the Record Book untouched.
+export const isLocker = (comp) => comp?.goal_mode === 'locker'
+
+// The ladder, lowest rung first. Sorted HERE rather than trusted from the
+// column, so a hand-edited row or a generated ladder can arrive any order.
+// A tier with no usable number can never be unlocked, so it is not a rung.
+export function compTiers(comp) {
+  return (Array.isArray(comp?.tiers) ? comp.tiers : [])
+    .map(t => ({ ...t, at: Number(t?.at) }))
+    .filter(t => Number.isFinite(t.at) && t.at > 0)
+    .sort((a, b) => a.at - b.at)
+}
+
+// What a score has unlocked.
+// **EVERY TIER PASSED COUNTS** — per Keaton, "they earn every prize they hit,
+// not just the one they end on" — so this is a COUNT of the rungs below the
+// score, never the index of the highest one. Nothing is taken back if someone
+// overtakes them: the locker only fills.
+export function lockerProgress(score, tiers = []) {
+  const s = Number(score) || 0
+  const unlocked = tiers.filter(t => s >= t.at).length
+  const next = tiers[unlocked] || null            // null once the top is cleared
+  // Progress runs from the rung BELOW to the next one, so the bar measures the
+  // climb in front of them. Against the whole ladder it would barely move near
+  // the top, which is exactly where the prizes are worth chasing.
+  const from = unlocked > 0 ? tiers[unlocked - 1].at : 0
+  const span = next ? next.at - from : 0
+  return {
+    unlocked,
+    total: tiers.length,
+    next,
+    toGo: next ? Math.max(0, next.at - s) : 0,
+    pct: next ? (span > 0 ? Math.min(Math.max((s - from) / span, 0), 1) : 1) : 1,
+    complete: tiers.length > 0 && unlocked >= tiers.length,
+  }
+}
 export const COMP_CREDIT_MODES = [
   { key: 'both',     label: 'Setter & closer — both get full credit' },
   { key: 'setter',   label: 'Setter only — the rep who generated the lead' },
@@ -439,6 +484,7 @@ export function competitionStandings(comp, deals = [], users = [], opts = {}) {
 
   const manual = comp.manual_scores || {}
   const target = comp.goal_mode === 'target' ? (Number(comp.goal_target) || 0) : 0
+  const tiers = isLocker(comp) ? compTiers(comp) : []
   return entrants
     .map(e => {
       const override = manual[e.id]
@@ -457,11 +503,19 @@ export function competitionStandings(comp, deals = [], users = [], opts = {}) {
                total: computed.total, count: computed.count }
     })
     .sort((a, b) => b.score - a.score)
-    .map((e, i) => ({
-      ...e,
-      rank: i + 1,
-      target,
-      earned: target > 0 && e.score >= target,
-      progress: target > 0 ? Math.min(e.score / target, 1) : null,
-    }))
+    .map((e, i) => {
+      // A locker entry carries its whole ladder position, so the row, the
+      // ladder panel and any export all read one object and cannot disagree.
+      const locker = tiers.length ? lockerProgress(e.score, tiers) : null
+      return {
+        ...e,
+        rank: i + 1,
+        target,
+        // On a locker, "earned" means the WHOLE ladder is cleared — the same
+        // 🎉 chip, kept honest: on a target it means the one number is met.
+        earned: target > 0 ? e.score >= target : !!locker?.complete,
+        progress: target > 0 ? Math.min(e.score / target, 1) : null,
+        locker,
+      }
+    })
 }

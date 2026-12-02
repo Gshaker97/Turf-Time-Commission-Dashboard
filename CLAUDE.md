@@ -350,6 +350,9 @@ setup + deploy steps.
   param would have created an overload PostgREST cannot choose between), so
   moving a TEAM LEAD dissolves their team in the same action;
   see "Moving people between teams" below;
+  `063` adds `competitions.tiers` (jsonb
+  `[{ id, at, prize }]`) + the `locker` goal mode — a ladder of prizes, see
+  "Prize locker" below;
   `062` adds `profiles.roster_status`
   (`counted` | `flex` | `away`) + `away_until` — a rep can be ON the team
   without being IN its headcount; see "Roster status" below;
@@ -943,6 +946,85 @@ deal counts everywhere the money is and nowhere a trophy is.
   and same reasoning as 039's change_alert allowance. A contest flag is not a
   payout, and without it a deal excluded before payout could never be let
   back in once its run locked.
+
+## Prize locker — a ladder of prizes (`goal_mode: 'locker'`, migration 063)
+
+Per Keaton: "a prize locker with tiers. For example: For Q1, it can have 15
+prizes, each prize earned once they hit a certain revenue or sale count."
+Mocked and approved before building.
+
+**IT IS A GOAL MODE, NOT A TYPE — that one decision is why it cost one
+column.** `type` answers WHO competes (individual / team / squads / team_avg /
+company / matchup); `goal_mode` answers HOW winning works — `race` (highest
+score wins) or `target` (one number). **A locker is simply MANY targets**, so
+it is a third `goal_mode`, and it therefore composes with every entrant type
+for free and inherits rounds, `excluded_ids`, `deals.comp_excluded`, the
+standings drill-down, the image/table exports and the Record Book **without
+one of them being touched**. A team locker ("the team unlocks a dinner at
+$400k") is the same feature with the entrant set to Team. Do not re-model it
+as a seventh `COMP_TYPES` entry.
+
+- **THE CREDIT RULE KEATON ASKED FOR ALREADY EXISTED.** "Self-gens & set leads
+  count as full revenue for the person but closed leads count as 1/2 or a
+  different amount" is `credit_mode: 'lead_bonus'` + `credit_split_pct` (015):
+  setter keeps a FULL credit, the closer of someone else's lead earns the part
+  share ON TOP. **It already multiplies REVENUE, not just deal counts** —
+  `personScore` does `dealValue(d, metric) * credit` — so no engine change was
+  needed for the money case. Check `COMP_CREDIT_MODES` before building a
+  credit rule; the one being asked for is usually in there.
+- **`competitions.tiers`** = jsonb `[{ id, at, prize }]`, shaped exactly like
+  `rounds` (038) and edited as a list the same way. `at` is in the
+  competition's **own metric** — per Keaton, "It'll be one metric per ladder",
+  so the engine never converts between dollars and deals (asserted: a $25k
+  rung is not met by a count of 2).
+- **`compTiers(comp)` sorts by `at` and drops unreachable rungs** (no number,
+  0, junk). Order is never trusted from the column, so a hand-edited row or a
+  regenerated ladder can arrive in any order.
+- **`lockerProgress(score, tiers)` is the ONE rule**, and `unlocked` is a
+  **COUNT of rungs below the score, never the index of the highest** — per
+  Keaton, "they earn every prize they hit, not just the one they end on". The
+  locker only fills; nothing is taken back when somebody overtakes them.
+  Mutation-checked: making it "only the highest" fails 5 named tests.
+  - `pct` measures the climb **from the rung below to the next one**, not
+    across the whole ladder — against the full ladder the bar barely moves
+    near the top, which is exactly where the prizes worth chasing are.
+  - A threshold is met with `>=`: hitting the number is hitting it.
+  - An empty ladder is never `complete` — a contest with no prizes set up has
+    not been won.
+- **NO LIMITED STOCK** (per Keaton: "No, no first come"). Everyone who reaches
+  a tier earns it; four reps at $310k is four prizes. There is deliberately no
+  `claimed_by` column — adding scarcity later needs that AND a tie rule, so it
+  is not stubbed speculatively. The ladder shows "N ✓" per rung, which is a
+  COUNT of who has reached it, never a claim.
+- **`earned` keeps one meaning per mode**: on a target it is "the one number is
+  met"; on a locker it is `complete` — the WHOLE ladder cleared. Same 🎉 chip,
+  honest in both. A race or target contest carries `locker: null`, asserted, so
+  nothing else on the page changes.
+- **Surfaces.** Each standings row gains pips + "N / 15" + what they are
+  chasing ("$22,600 to Scottsdale golf weekend") — the prize is NAMED, because
+  "$22,600 to go" means nothing without it. The card carries a collapsed
+  **`PrizeLadder`** listing the rungs biggest-first (a ladder is read as
+  something to climb, and the top prize is what the contest is selling);
+  collapsed by default because 15 rungs above the board would push every name
+  off screen.
+- **The editor GENERATES the ladder** (first / last / how many / even or
+  steepening) and then lets you edit any rung — typing fifteen thresholds by
+  hand is how a feature like this gets abandoned. Numbers round to what a
+  person would write on a whiteboard (5k steps over 100k, down to 1s), except
+  a **deals** ladder, which stays small integers. Regenerating KEEPS prize
+  names already typed, matched by position, so fixing a typo in the range does
+  not wipe the list.
+- 11 engine assertions (`test/prizeLocker.test.mjs`) plus a browser pass that
+  builds one end to end: the Goal dropdown offers it, the generator produces 15
+  strictly-increasing rounded rungs from 25k to 460k, named prizes render, and
+  a rep row draws 15 pips with "1 / 15" and the gap to the next prize.
+
+**The page revamp was proposed alongside this and NOT built** — the locker
+shipped first so a 1,000-line page rewrite could not hold it up. The approved
+mockup is https://claude.ai/artifact/1XzqehnJQaDW4UHZADMwFQ; its three
+proposals are a personal "your spot" strip above the boards, Live/Past/Records
+as tabs (the Record Book is about half this page's code sitting under every
+contest), and a denser card header. Standings listing everyone stays.
 
 ## Competition standings list EVERYONE
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Trophy, Plus, Pencil, Trash2, ChevronDown, Download, Copy, Check, Ban, Image as ImageIcon } from 'lucide-react'
+import { Trophy, Plus, Pencil, Trash2, ChevronDown, Download, Copy, Check, Ban, Gift, Image as ImageIcon } from 'lucide-react'
 import { format } from 'date-fns'
 import { toPng, toBlob } from 'html-to-image'
 import { useAuth } from '../contexts/AuthContext'
@@ -9,6 +9,7 @@ import {
   competitionStandings, competitionStatus, competitionEntryDeals,
   compRounds, roundStatus, roundStandings, roundWinner,
   typeLabel, metricLabel, creditLabel, fmtScore, perRepComp,
+  isLocker, compTiers,
 } from '../utils/competition'
 import { headIdSet, teamKeyFor, buildChangesByProfile } from '../utils/team'
 import { fmt } from '../utils/commission'
@@ -40,6 +41,80 @@ const RANK_COLOR = { 1: '#ede7da', 2: '#a19e97', 3: '#a19e97' }
 const POS = 'var(--pos)', WARN = 'var(--warn)', NEG = 'var(--neg)'
 const WELL = { ...SURFACE.well, borderRadius: 12 }
 
+// The prize ladder for a locker competition (goal_mode 'locker').
+// Rungs read TOP-DOWN, biggest prize first — a ladder is read as something to
+// climb, and the headline prize is what the contest is actually selling.
+function PrizeLadder({ comp, standings, myEntry }) {
+  const [open, setOpen] = useState(false)
+  const tiers = useMemo(() => compTiers(comp), [comp])
+  if (!tiers.length) {
+    return (
+      <p className="mt-3 text-[13px] text-bank-mu px-3 py-2 rounded-xl" style={WELL}>
+        No prizes set up yet — edit the competition to add the ladder.
+      </p>
+    )
+  }
+  const perRep = perRepComp(comp)
+  const mine = myEntry?.locker || null
+  // How many people have already cleared each rung. On a locker everyone who
+  // reaches a tier earns it (per Keaton, no first-come), so this is a count,
+  // never a claim — nothing is ever shown as "gone".
+  const reachedBy = (at) => standings.filter(e => (e.score || 0) >= at).length
+
+  return (
+    <div className="mt-3 rounded-xl overflow-hidden" style={WELL}>
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
+        className="w-full flex items-center gap-2 px-3 py-2 min-h-[44px] md:min-h-0 text-left hover:bg-bank-raise transition-colors">
+        <Gift size={13} className="text-bank-gold-tx flex-shrink-0" />
+        <span className="text-[13px] font-semibold text-bank-tx">
+          {tiers.length} prize{tiers.length === 1 ? '' : 's'}
+        </span>
+        <span className="text-[13px] text-bank-fa min-w-0 truncate">
+          {fmtScore(tiers[0].at, comp.metric, perRep)} → {fmtScore(tiers[tiers.length - 1].at, comp.metric, perRep)}
+        </span>
+        {mine && <span className="ml-auto text-[13px] font-semibold" style={{ color: 'var(--gold-tx)' }}>
+          you: {mine.unlocked} / {mine.total}
+        </span>}
+        <ChevronDown size={12} className={`text-bank-fa flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''} ${mine ? '' : 'ml-auto'}`} />
+      </button>
+      {open && (
+        <div className="border-t border-bank-line">
+          {[...tiers].reverse().map((t, i) => {
+            const idx = tiers.length - 1 - i            // rung number, 0-based from the bottom
+            const got = mine ? mine.unlocked > idx : false
+            const isNext = mine ? mine.unlocked === idx : false
+            const n = reachedBy(t.at)
+            return (
+              <div key={t.id || idx}
+                className="flex items-center gap-2.5 px-3 py-1.5 border-t border-bank-line first:border-t-0"
+                style={got ? { background: 'color-mix(in srgb, var(--gold) 8%, transparent)' }
+                  : isNext ? { background: 'color-mix(in srgb, var(--warn) 9%, transparent)', boxShadow: 'inset 3px 0 0 var(--warn)' }
+                  : undefined}>
+                <span className="w-[62px] flex-shrink-0 text-right text-[13px] font-semibold tabular-nums"
+                  style={{ color: got ? 'var(--gold-tx)' : 'var(--fa)' }}>
+                  {fmtScore(t.at, comp.metric, perRep)}
+                </span>
+                <span className={`flex-1 min-w-0 truncate text-[13px] ${got || isNext ? 'text-bank-tx font-semibold' : 'text-bank-mu'}`}>
+                  {t.prize || <span className="text-bank-fa italic">unnamed prize</span>}
+                </span>
+                {isNext && mine?.toGo > 0 && (
+                  <span className="text-[13px] font-semibold whitespace-nowrap" style={{ color: WARN }}>
+                    {fmtScore(mine.toGo, comp.metric, perRep)} to go
+                  </span>
+                )}
+                <span className="text-[13px] text-bank-fa whitespace-nowrap flex-shrink-0 tabular-nums"
+                  title={`${n} ${n === 1 ? 'person has' : 'people have'} reached this`}>
+                  {n > 0 ? `${n} ✓` : '—'}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleComp }) {
   const metric = comp.metric
   // Team Average: the score is an AVERAGE (total ÷ rep count), so the row
@@ -48,6 +123,7 @@ function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleCom
   const [open, setOpen] = useState(false)
   const rc = RANK_COLOR[e.rank]
   const hasTarget = e.target > 0
+  const lock = e.locker
   // Admins can drill into a (computed, non-manual) entry to verify its deals.
   const clickable = canManage && !e.manual
   const entryDeals = useMemo(
@@ -90,6 +166,32 @@ function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleCom
               style={{ width: `${(e.progress || 0) * 100}%`, background: e.earned ? POS : 'var(--tx)' }} />
           </div>
           <span className="text-[13px] text-bank-mu whitespace-nowrap">of {fmtScore(e.target, metric, perRep)}</span>
+        </div>
+      )}
+      {/* PRIZE LOCKER: pips for what they have, and the ONE thing they are
+          chasing. The bar measures the climb to the NEXT rung, not across the
+          whole ladder, or it would barely move near the top where the good
+          prizes are. Named, because "3 to go" means nothing without the prize. */}
+      {lock && lock.total > 0 && (
+        <div className="px-3 pb-2 -mt-0.5 flex items-center gap-2 flex-wrap">
+          <span className="w-6 flex-shrink-0" />
+          <span className="flex items-center gap-[2px] flex-shrink-0" aria-hidden="true"
+            title={`${lock.unlocked} of ${lock.total} prizes`}>
+            {Array.from({ length: lock.total }, (_, i) => (
+              <span key={i} className="w-[9px] h-[9px] rounded-[2px]"
+                style={{ background: i < lock.unlocked ? 'var(--gold)' : 'var(--raise)' }} />
+            ))}
+          </span>
+          <span className="text-[13px] font-semibold whitespace-nowrap" style={{ color: 'var(--gold-tx)' }}>
+            {lock.unlocked}<span className="text-bank-fa font-normal"> / {lock.total}</span>
+          </span>
+          {lock.next ? (
+            <span className="text-[13px] text-bank-mu min-w-0 truncate">
+              {fmtScore(lock.toGo, metric, perRep)} to {lock.next.prize || 'the next prize'}
+            </span>
+          ) : (
+            <span className="text-[13px]" style={{ color: POS }}>Every prize taken</span>
+          )}
         </div>
       )}
       {open && (
@@ -298,6 +400,13 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
             )}
           </div>
         )}
+
+        {/* THE LADDER — what the prizes actually are. The standings rows say
+            how far along each person is; this says what they are climbing
+            toward, which is the whole point of a locker and the one thing a
+            rank cannot tell you. Collapsed by default: 15 rungs above the
+            board would push every name off the screen. */}
+        {isLocker(comp) && <PrizeLadder comp={comp} standings={standings} myEntry={myEntry} />}
 
         {/* Standings */}
         <div className="mt-3 space-y-0.5">
