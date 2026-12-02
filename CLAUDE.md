@@ -1110,6 +1110,46 @@ making selections."
   the same board still updating while you talk over it. Everyone gets it, not
   just admins. It always shows the contest's OVERALL board, never whichever
   round a card was left on.
+  **It is the expand-arrows ICON in the row actions, not a labelled button**
+  (per Keaton: "more subtle but still available and obvious"). It shipped as
+  a `SecondaryButton` reading "Present" stacked above the icon row, which made
+  it the loudest thing in the header after the contest's own name. Non-admins
+  get the icon row too, holding only this one.
+- **THE TRAILING FIGURES ARE MEASURED COLUMNS** (per Keaton: "I like symmetry…
+  the stats on the right hand side arent in alignment… i want those to be in
+  line"). Laid out by content, "1 deal · $6,768.88" and "0.5 deals ·
+  $1,997.68" start at a different x on every row, so nothing down the board
+  lines up. Three separate causes, all fixed together:
+  - the score span was auto-width, so its LEFT edge moved with its own text;
+  - the bar, the movement arrow and the drill chevron were each rendered
+    CONDITIONALLY, so a row missing one shifted everything after it. Every
+    slot is now always rendered once its card uses it at all (`showBar` /
+    `showMove` are decided per card, not per row), empty where a row has
+    nothing;
+  - the `manual` and `🎉 Earned` badges are variable-width and only on some
+    rows, so they moved ABOVE the columns, into the flexible name area.
+  `scoreParts(e, comp)` is the ONE rule for the two figures and feeds both the
+  renderer and the measurement, so a column can never be sized from a string
+  the row does not print. The export card (the image that goes into Canva)
+  uses the same helpers at its own sizes.
+- **MEASURE A TABULAR-NUMS CELL THROUGH THE REAL LAYOUT, NOT
+  `canvas.measureText`.** This is a genuine exception to the Payroll status
+  column's approach, and it bit: canvas has no `font-variant-numeric`, so it
+  reports PROPORTIONAL digit widths while these cells render `tabular-nums`,
+  whose digits are wider. `· $10,400.00` measured 79px, rendered 82, and
+  clipped the last glyph at every window size — caught by the overflow pass,
+  not by eye. `probeWidth` uses a hidden span carrying the cell's own classes,
+  which cannot drift from the cell; it clears its own text after measuring so
+  nothing stray sits in the document. Payroll's canvas measurement is still
+  fine there because status labels are WORDS, not digits.
+- **The widths are a `minWidth`, never a fixed `width`.** If a web font lands
+  after the measurement, or a value turns out a pixel wider than probed, the
+  cell grows and that one row sits slightly out of line — recoverable. A fixed
+  width would clip the figure instead, and a truncated number is worse than no
+  number. Asserted in the browser: on every live card each score column starts
+  AND ends at a single x, the second figure is its own column, the bars start
+  at one x, and nothing is clipped. Mutation-checked — reverting the score to
+  auto width fails the test on two cards.
 - **The builder (`CompetitionModal`):**
   - **DEACTIVATED PEOPLE ARE NO LONGER OFFERED.** The three pick lists filtered
     on role and the ghost rule and never looked at `active`, so every new
