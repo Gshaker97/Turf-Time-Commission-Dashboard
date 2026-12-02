@@ -239,7 +239,7 @@ export const DEMO_COMPETITIONS = (() => {
       name: 'Top Closer — Revenue',
       description: 'Most baseline revenue this month.',
       rules: 'Counts deals you set or closed during the month. Highest revenue wins a steak dinner.',
-      type: 'individual', metric: 'revenue',
+      type: 'individual', metric: 'revenue', prize: 'Steak dinner',
       start_date: start, end_date: end,
       participant_ids: ['u-mattj', 'u-johnk', 'u-bryan', 'u-jeremy', 'u-charlieh', 'u-stephen'],
       manual_scores: {}, active: true, created_by: 'u-keaton',
@@ -249,9 +249,35 @@ export const DEMO_COMPETITIONS = (() => {
       name: 'Team Deal Race',
       description: 'Which team closes the most deals this month.',
       rules: 'Every deal a team member sets or closes counts. Winning team gets a half-day Friday.',
-      type: 'team', metric: 'deals',
+      type: 'team', metric: 'deals', prize: 'Half-day Friday',
       start_date: start, end_date: end,
       participant_ids: ['u-jared', 'u-jordan', 'u-conner', 'u-colt', 'u-danny'],
+      manual_scores: {}, active: true, created_by: 'u-keaton',
+    },
+    // A PRIZE LOCKER (063) so demo mode can actually show the ladder, the
+    // pips and the per-rung progress. Nothing else in demo exercised it.
+    {
+      id: 'comp-locker',
+      name: 'Quarter Prize Locker',
+      description: 'Every prize you reach is yours to keep.',
+      rules: 'Self-gens and set leads count in full; closing someone else’s lead counts half on top.',
+      type: 'individual', metric: 'revenue', prize: 'Scottsdale golf weekend',
+      goal_mode: 'locker', credit_mode: 'lead_bonus', credit_split_pct: 0.5,
+      tiers: [
+        { id: 'tl1', at: 25000,  prize: 'Turf Time hoodie' },
+        { id: 'tl2', at: 50000,  prize: 'Yeti cooler' },
+        { id: 'tl3', at: 80000,  prize: 'AirPods Pro' },
+        { id: 'tl4', at: 115000, prize: 'Traeger grill' },
+        { id: 'tl5', at: 155000, prize: '$500 cash' },
+        { id: 'tl6', at: 200000, prize: 'Two Suns tickets' },
+        { id: 'tl7', at: 250000, prize: 'Apple Watch' },
+        { id: 'tl8', at: 310000, prize: 'Scottsdale golf weekend' },
+      ],
+      // Starts six weeks back so the board has a LAST WEEK to compare
+      // against — the movement arrows and the pace line are both suppressed
+      // inside the first seven days of a window, by design.
+      start_date: format(subWeeks(now, 6), 'yyyy-MM-dd'), end_date: end,
+      participant_ids: ['u-mattj', 'u-johnk', 'u-bryan', 'u-jeremy', 'u-charlieh', 'u-stephen', 'u-jc', 'u-ricky'],
       manual_scores: {}, active: true, created_by: 'u-keaton',
     },
     {
@@ -259,7 +285,7 @@ export const DEMO_COMPETITIONS = (() => {
       name: 'Company Leaderboard',
       description: 'Everyone, ranked by revenue this month.',
       rules: 'Company-wide standings — automatically includes all reps and managers.',
-      type: 'company', metric: 'revenue',
+      type: 'company', metric: 'revenue', prize: 'Bragging rights',
       start_date: start, end_date: end,
       participant_ids: [], manual_scores: {}, active: true, created_by: 'u-keaton',
     },

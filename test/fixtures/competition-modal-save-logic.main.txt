@@ -1,5 +1,5 @@
 const BLANK = {
-  name: '', description: '', rules: '',
+  name: '', description: '', rules: '', prize: '',
   type: 'individual', metric: 'revenue',
   goal_mode: 'race', goal_target: '', tiers: [],
   credit_mode: 'both', credit_split_pct: 0.5,
@@ -23,6 +23,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
       setForm({
         ...BLANK, ...competition,
         description: competition.description ?? '', rules: competition.rules ?? '',
+        prize: competition.prize ?? '',
         goal_mode: competition.goal_mode ?? 'race',
         goal_target: competition.goal_target ?? '',
         tiers: (competition.tiers ?? []).map(t => ({ ...t, at: t.at ?? '', prize: t.prize ?? '' })),
@@ -53,7 +54,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
   const needsPicks = form.type !== 'company' && !isSquads
   // Team Average picks from every team head (incl. a director with directs,
   // same rule as the People chart); the older 'team' type keeps managers only.
-  const pickList = isTeamAvg ? teamHeads : form.type === 'team' ? managers : sellers
+  const pickBase = isTeamAvg ? teamHeads : form.type === 'team' ? managers : sellers
   const picked = new Set(form.participant_ids)
   // Team Average: who would count toward each picked team — the engine's own
   // roster rule (active members as of the window end ∪ anyone who earned
@@ -77,8 +78,75 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
   const rosterIds = new Set(pickedHeads.flatMap(h => rosterOf(h).map(u => u.id)))
   const strayExcluded = (form.excluded_ids || []).filter(id => !rosterIds.has(id))
 
+  // ── Who is in: searchable, grouped by team, deactivated people dropped ──
+  // DEACTIVATED PEOPLE ARE NO LONGER OFFERED (Dec 2026). The three pick lists
+  // filtered on role and the ghost rule and never looked at `active`, so every
+  // new contest listed everyone who had ever been on the roster — Jack Darrah
+  // and Axcel Fragoso among them, both long gone and both already named in
+  // `feed_non_reps` for the same reason.
+  //
+  // Two deliberate exceptions, because the flag is about who can be ADDED:
+  //   • someone ALREADY PICKED stays listed whatever their account says. They
+  //     competed; dropping them from the editor would rewrite a finished
+  //     standing the next time anyone saved the contest.
+  //   • `showGone` lists them on request — for a contest being entered late,
+  //     or to put back someone removed by accident.
+  // FLEX and AWAY reps (062) are untouched and stay selectable: they still
+  // sell, so they are a real choice. The rows tag them rather than hide them.
+  const [showGone, setShowGone] = useState(false)
+  const [pickQuery, setPickQuery] = useState('')
+  const heads = useMemo(() => teamCtx?.heads ?? headIdSet(users), [teamCtx, users])
+  const goneHidden = pickBase.filter(u => u.active === false && !picked.has(u.id)).length
+  // Grouped by CURRENT team — the picker is choosing people, and
+  // date-effective team history belongs to scoring, not to a roster list.
+  // Team and Team-Average contests pick TEAMS, which need no second grouping.
+  const grouped = !isTeamPick
+  const pickGroups = useMemo(() => {
+    const q = pickQuery.trim().toLowerCase()
+    const chosen = new Set(form.participant_ids)
+    const out = new Map()
+    for (const u of pickBase) {
+      if (u.active === false && !showGone && !chosen.has(u.id)) continue
+      const key = grouped ? teamKeyFor(u, heads) : '_all'
+      const head = key === '_all' || key === 'unassigned' ? null : usersById[key]
+      const label = !grouped ? 'All' : head ? teamLabel(head) : 'No team'
+      if (q && !`${u.name || ''} ${isTeamPick ? teamLabel(u) : label}`.toLowerCase().includes(q)) continue
+      if (!out.has(key)) out.set(key, { key, label, people: [] })
+      out.get(key).people.push(u)
+    }
+    for (const g of out.values()) {
+      // The head sits at the top of their own column, as on the People chart.
+      g.people.sort((a, b) => a.id === g.key ? -1 : b.id === g.key ? 1
+        : String(a.name || '').localeCompare(String(b.name || '')))
+    }
+    return [...out.values()].sort((a, b) => a.key === 'unassigned' ? 1 : b.key === 'unassigned' ? -1
+      : String(a.label).localeCompare(String(b.label)))
+  }, [pickBase, pickQuery, showGone, form.participant_ids, grouped, isTeamPick, heads, usersById])
+  const shownCount = pickGroups.reduce((n, g) => n + g.people.length, 0)
+
   function togglePick(id) {
     set('participant_ids', picked.has(id) ? form.participant_ids.filter(x => x !== id) : [...form.participant_ids, id])
+  }
+  // One click for a whole team — the reason the list is grouped at all.
+  function toggleGroup(g) {
+    const ids = g.people.map(u => u.id)
+    const allIn = ids.every(id => picked.has(id))
+    set('participant_ids', allIn
+      ? form.participant_ids.filter(id => !ids.includes(id))
+      : [...new Set([...form.participant_ids, ...ids])])
+  }
+  // What a picked id is called, whether it is a person or a team.
+  const pickLabel = (id) => {
+    const u = usersById[id]
+    if (!u) return '—'
+    return isTeamPick ? teamLabel(u) : (u.name || '—')
+  }
+  // The tag on a row: why this person is unusual, if they are.
+  const rowTag = (u) => {
+    if (u.active === false) return { text: 'deactivated', color: 'var(--neg)' }
+    if (isAway(u)) return { text: 'away', color: 'var(--mu)' }
+    if (isFlex(u)) return { text: 'flex', color: 'var(--warn)' }
+    return null
   }
   // Switching type swaps the pick list (reps ↔ managers ↔ all heads); keep only
   // picks that exist in the new list so a rep id can't linger as a "team".
@@ -167,6 +235,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
       name: form.name.trim(),
       description: form.description.trim() || null,
       rules: form.rules.trim() || null,
+      prize: form.prize.trim() || null,
       type: form.type,
       metric: form.metric,
       goal_mode: form.goal_mode,

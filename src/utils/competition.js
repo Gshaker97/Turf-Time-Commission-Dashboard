@@ -117,6 +117,51 @@ const inWindow = (deal, comp) => {
   return true
 }
 
+// ── Calendar-day arithmetic on the plain `date` strings ───────────────────
+// Competition windows are DATE columns, so every date here is parsed FROM THE
+// STRING with the local (y, m, d) constructor. `new Date('2027-03-31')` is UTC
+// midnight and renders as the 30th west of Greenwich — the bug class the
+// timestamps section of CLAUDE.md exists for. Nothing below ever builds a Date
+// from an ISO string.
+const parseDay = (iso) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ''))
+  if (!m) return null
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  // Reject a well-formed but impossible date (2027-02-31 rolls into March).
+  return d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]) ? d : null
+}
+// Whole days from a to b (b later = positive). Math.round, because a DST
+// boundary between the two local midnights makes the span 23 or 25 hours.
+export function dayDiff(aISO, bISO) {
+  const a = parseDay(aISO), b = parseDay(bISO)
+  if (!a || !b) return null
+  return Math.round((b - a) / 86400000)
+}
+export function shiftDay(iso, days) {
+  const d = parseDay(iso)
+  if (!d) return null
+  d.setDate(d.getDate() + (Number(days) || 0))
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+// How long is left, as a count of calendar days — the thing a date range cannot
+// tell you. `days: 0` is the LAST DAY, not "over": a contest ending today is
+// still running, which is why `competitionStatus` only ends it past `end_date`.
+// Returns null when there is nothing to count down to (no end date, already
+// over, or switched off).
+export function compCountdown(comp, todayISO) {
+  if (!comp || !todayISO) return null
+  if (comp.active === false) return null
+  if (comp.start_date && todayISO < comp.start_date) {
+    const d = dayDiff(todayISO, comp.start_date)
+    return d == null ? null : { kind: 'until', days: d }
+  }
+  if (!comp.end_date || todayISO > comp.end_date) return null
+  const d = dayDiff(todayISO, comp.end_date)
+  return d == null ? null : { kind: 'left', days: d }
+}
+
 // Pulled out of CONTEST SCORING only (migration 056) — a real deal that pays
 // commission and sits in revenue, but should not win a trophy (finance docs
 // unsigned, etc.). Deliberately NOT part of countsInTotals(): no payout, KPI,
@@ -518,4 +563,107 @@ export function competitionStandings(comp, deals = [], users = [], opts = {}) {
         locker,
       }
     })
+}
+
+// ── Movement: where each entrant stood a week ago ─────────────────────────
+// The arrows are what make a board read as a live race rather than a table,
+// and they need NO new data — the same engine is re-run with the window ended
+// `days` ago and the two rank orders are diffed.
+//
+// RANKS ARE TIE-AWARE HERE, unlike `competitionStandings`, which numbers rows
+// 1..n for display. Equal scores must share a place or the arrows are
+// fiction: a contest where eight people are still on $0 sorts them by
+// `participant_ids` order, so a strict 1..n snapshot would invent a rank
+// nobody held and report movement for people who have done nothing.
+function rankWithTies(entries) {
+  const out = new Map()
+  let place = 0, seen = 0, last = null
+  for (const e of [...entries].sort((a, b) => b.score - a.score)) {
+    seen++
+    if (last === null || e.score !== last) { place = seen; last = e.score }
+    out.set(e.id, place)
+  }
+  return out
+}
+
+// Map of entrant id → { delta, prevRank, rank }. `delta` is places GAINED, so
+// positive is up the board. An entrant missing from the map gets no arrow.
+// Pass the DISPLAYED comp (a round carries its own window), and `days` is how
+// far back to look.
+export function standingsMovement(comp, deals = [], users = [], opts = {}, todayISO = null, days = 7) {
+  const out = new Map()
+  if (!comp || !todayISO) return out
+  const prevEnd = shiftDay(todayISO, -Math.abs(Number(days) || 7))
+  if (!prevEnd) return out
+  // Nothing had happened yet a week ago, so there is no "before" to compare.
+  if (comp.start_date && prevEnd < comp.start_date) return out
+  // The contest was already over by then — its final board is not "movement".
+  if (comp.end_date && prevEnd >= comp.end_date) return out
+  // Manual overrides are a statement about NOW, not about last week, so the
+  // prior snapshot is computed; entrants carrying one are skipped below.
+  const prev = competitionStandings({ ...comp, end_date: prevEnd, manual_scores: {} }, deals, users, opts)
+  if (!prev.some(e => e.score > 0)) return out    // the race hadn't started moving
+  const cur = competitionStandings(comp, deals, users, opts)
+  const pr = rankWithTies(prev), cr = rankWithTies(cur)
+  for (const e of cur) {
+    if (e.manual) continue
+    const p = pr.get(e.id), c = cr.get(e.id)
+    if (p == null || c == null) continue
+    out.set(e.id, { delta: p - c, prevRank: p, rank: c })
+  }
+  return out
+}
+
+// ── Pace: what this score becomes if the rest of the contest goes like the
+// part already run. For a locker it answers the question a ladder provokes —
+// "how many will I actually get?" — and for a target, whether they are ahead.
+// Null when there is nothing to project: no window, not started, or finished
+// (a projection on the last day is just the score).
+export function compPace(comp, score, todayISO) {
+  if (!comp || !todayISO) return null
+  const { start_date: s, end_date: e } = comp
+  if (!s || !e || todayISO < s) return null
+  const total = dayDiff(s, e)
+  const gone = dayDiff(s, todayISO)
+  if (total == null || gone == null) return null
+  const totalDays = total + 1, elapsed = gone + 1       // both ends inclusive
+  if (!(elapsed > 0) || elapsed >= totalDays) return null
+  const projected = ((Number(score) || 0) / elapsed) * totalDays
+  const out = { projected, elapsed, totalDays, fraction: elapsed / totalDays }
+  if (isLocker(comp)) {
+    const tiers = compTiers(comp)
+    out.tiers = tiers.length
+    out.paceUnlocked = lockerProgress(projected, tiers).unlocked
+  }
+  const target = comp.goal_mode === 'target' ? (Number(comp.goal_target) || 0) : 0
+  if (target > 0) out.onPace = projected >= target
+  return out
+}
+
+// ── Whose row is mine ─────────────────────────────────────────────────────
+// THE ONE RULE for "does this standings row belong to the viewer", because a
+// row can be a person, a team, a squad side or a team average and each matches
+// differently. It existed in three places — the competition card, My Card's
+// "contests you're in", and the page's own strip — and the copies had already
+// drifted: My Card's never matched a SQUAD side, so a rep in a grouped-teams
+// contest was told they weren't in it.
+//
+// `myTeamKey` is the viewer's RESOLVED team key (`teamKeyFor`), never raw
+// manager_id — a rep under a demoted ex-manager lands on the absorbing team.
+// The legacy 'team' type scores by raw manager_id, so it is matched that way.
+export function myEntryMatcher(comp, profileId, myTeamKey = null, managerId = null) {
+  if (!comp || !profileId) return () => false
+  const left = new Set(comp.excluded_ids || [])
+  const sides = comp.sides || []
+  return (entry) => {
+    if (!entry) return false
+    if (entry.id === profileId) return true
+    if (comp.type === 'team') return managerId != null && entry.id === managerId
+    if (comp.type === 'team_avg') return entry.id === myTeamKey && !left.has(profileId)
+    if (comp.type === 'squads') {
+      return sides.some(sd => sd.id === entry.id &&
+        ((sd.rep_ids || []).includes(profileId) || (sd.team_ids || []).includes(myTeamKey)))
+    }
+    return false
+  }
 }

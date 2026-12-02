@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Trophy, Plus, Pencil, Trash2, ChevronDown, Download, Copy, Check, Ban, Gift, Image as ImageIcon } from 'lucide-react'
+import {
+  Trophy, Plus, Pencil, Trash2, ChevronDown, Download, Copy, Check, Ban, Gift,
+  Image as ImageIcon, Maximize2, X, Pin, PinOff, ArrowUp, ArrowDown, Clock,
+  BookOpen, History,
+} from 'lucide-react'
 import { format } from 'date-fns'
 import { toPng, toBlob } from 'html-to-image'
 import { useAuth } from '../contexts/AuthContext'
@@ -9,7 +13,7 @@ import {
   competitionStandings, competitionStatus, competitionEntryDeals,
   compRounds, roundStatus, roundStandings, roundWinner,
   typeLabel, metricLabel, creditLabel, fmtScore, perRepComp,
-  isLocker, compTiers,
+  isLocker, compTiers, compCountdown, standingsMovement, compPace, myEntryMatcher,
 } from '../utils/competition'
 import { headIdSet, teamKeyFor, buildChangesByProfile } from '../utils/team'
 import { fmt } from '../utils/commission'
@@ -24,6 +28,9 @@ import { SURFACE, GOLD_WASH, Card, Pill, PillGroup, PrimaryButton, SecondaryButt
 // LOCAL date, never UTC — .toISOString() flips to tomorrow at 5pm Arizona,
 // which ended rounds/comps 7 hours early.
 const todayISO = () => format(new Date(), 'yyyy-MM-dd')
+// A plain date column rendered as a day. NOON, not midnight: `new Date('2027-
+// 03-31')` is UTC midnight and prints as the 30th in Arizona.
+const fmtDay = (d) => d ? format(new Date(d + 'T12:00:00'), 'MMM d') : '—'
 const fmtRange = (a, b) => {
   const f = (d) => d ? format(new Date(d + 'T12:00:00'), 'MMM d') : null
   if (!a && !b) return 'No date range'
@@ -40,6 +47,149 @@ const STATUS = {
 const RANK_COLOR = { 1: '#ede7da', 2: '#a19e97', 3: '#a19e97' }
 const POS = 'var(--pos)', WARN = 'var(--warn)', NEG = 'var(--neg)'
 const WELL = { ...SURFACE.well, borderRadius: 12 }
+
+const initialsOf = (name) => String(name || '').trim().split(/\s+/).slice(0, 2)
+  .map(w => w[0] || '').join('').toUpperCase() || '?'
+
+// ── Movement: places gained or lost since last week ───────────────────────
+// The arrow is what makes a board read as a race instead of a table. The
+// engine only returns an entry when the comparison is honest, so "no arrow"
+// and "flat" are different things and look different.
+function Movement({ move, size = 12 }) {
+  if (!move) return null
+  const { delta } = move
+  if (!delta) {
+    return <span className="text-bank-fa tabular-nums" style={{ fontSize: size }} title="Same place as last week">—</span>
+  }
+  const up = delta > 0
+  const Icon = up ? ArrowUp : ArrowDown
+  const n = Math.abs(delta)
+  return (
+    <span className="inline-flex items-center gap-[1px] font-bold tabular-nums whitespace-nowrap"
+      style={{ fontSize: size, color: up ? POS : NEG }}
+      title={`${up ? 'Up' : 'Down'} ${n} ${n === 1 ? 'place' : 'places'} since last week — was #${move.prevRank}`}>
+      <Icon size={size - 1} strokeWidth={3} />{n}
+    </span>
+  )
+}
+
+// ── Countdown ─────────────────────────────────────────────────────────────
+// A date range says when a contest ends; it does not say how long is left,
+// which is the thing that makes anyone move. `days: 0` is the LAST DAY — the
+// most urgent state of all, so it must never render as "over".
+function Countdown({ comp, big = false }) {
+  const c = compCountdown(comp, todayISO())
+  if (!c) return null
+  const last = c.kind === 'left' && c.days === 0
+  const label = c.kind === 'until'
+    ? (c.days === 0 ? 'starts today' : c.days === 1 ? 'day to go' : 'days to go')
+    : last ? 'last day' : c.days === 1 ? 'day left' : 'days left'
+  const tone = last ? WARN : 'var(--gold-tx)'
+  if (!big) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold whitespace-nowrap" style={{ color: tone }}>
+        <Clock size={12} />{last ? 'Last day' : `${c.days} ${label}`}
+      </span>
+    )
+  }
+  return (
+    <div className="px-4 py-2 rounded-xl text-center flex-shrink-0" style={{ ...SURFACE.raise, minWidth: 104 }}>
+      {last ? (
+        <div className="text-[19px] font-extrabold leading-tight" style={{ color: tone }}>Last day</div>
+      ) : (
+        <>
+          <div className="text-[30px] font-extrabold leading-none tabular-nums" style={{ color: tone }}>{c.days}</div>
+          <div className="text-[12px] font-semibold uppercase tracking-wide text-bank-mu mt-0.5">{label}</div>
+        </>
+      )}
+      <div className="text-[12px] text-bank-fa mt-0.5">
+        {c.kind === 'until' ? `Starts ${fmtDay(comp.start_date)}` : `Ends ${fmtDay(comp.end_date)}`}
+      </div>
+    </div>
+  )
+}
+
+// ── The stake, stated once and loud (migration 064) ───────────────────────
+// Before this column a plain race's prize lived inside the Rules paragraph,
+// so nothing could read it out and no contest said what it was for.
+function StakeBand({ comp }) {
+  const prize = String(comp.prize || '').trim()
+  const tiers = isLocker(comp) ? compTiers(comp) : []
+  const perRep = perRepComp(comp)
+  const target = comp.goal_mode === 'target' ? Number(comp.goal_target) || 0 : 0
+  if (!prize && !tiers.length) return null
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 rounded-xl"
+      style={{ background: 'color-mix(in srgb, var(--gold) 10%, transparent)',
+               border: '1px solid color-mix(in srgb, var(--gold) 35%, transparent)' }}>
+      <Gift size={14} className="text-bank-gold-tx flex-shrink-0" />
+      {prize
+        ? <span className="text-[14px] font-bold text-bank-tx min-w-0">{prize}</span>
+        : <span className="text-[14px] font-bold text-bank-tx min-w-0">{tiers.length} prizes to win</span>}
+      {prize && tiers.length > 0 && (
+        <span className="text-[13px] text-bank-mu">
+          top of {tiers.length} prizes · first at {fmtScore(tiers[0].at, comp.metric, perRep)}
+        </span>
+      )}
+      {target > 0 && <span className="text-[13px] text-bank-mu">at {fmtScore(target, comp.metric, perRep)}</span>}
+    </div>
+  )
+}
+
+// ── Podium: the top three as an event, not as the first three table rows ──
+// Only drawn when there ARE three — a two-horse race on a podium looks like a
+// mistake. An admin can still drill into these entrants: a tile opens that
+// entrant's full row beneath, so nothing the list offers is lost up here.
+function Podium({ top3, comp, isMineFn, movement, onDrill, drillable }) {
+  const perRep = perRepComp(comp)
+  const order = [top3[1], top3[0], top3[2]]      // 2nd · 1st · 3rd
+  const MEDAL = { 1: '🥇', 2: '🥈', 3: '🥉' }
+  return (
+    <div className="mt-3 grid grid-cols-3 gap-2.5 items-end">
+      {order.map(e => {
+        const mine = isMineFn(e)
+        const first = e.rank === 1
+        const lock = e.locker
+        return (
+          <button key={e.id} type="button" disabled={!drillable}
+            onClick={drillable ? () => onDrill(e.id) : undefined}
+            className={`rounded-xl p-3 text-center ${first ? '' : 'mt-5'} ${drillable ? 'cursor-pointer hover:bg-bank-raise' : 'cursor-default'} transition-colors`}
+            style={first || mine
+              ? { background: 'color-mix(in srgb, var(--gold) 12%, transparent)', border: '1px solid color-mix(in srgb, var(--gold) 45%, transparent)' }
+              : { ...SURFACE.raise }}
+            title={drillable ? 'Click to verify the deals counted' : undefined}>
+            <div className="text-[20px] leading-none">{MEDAL[e.rank]}</div>
+            <div className="mx-auto mt-2 w-10 h-10 rounded-full flex items-center justify-center text-[13px] font-bold"
+              style={{ background: 'var(--card)', border: '1px solid var(--line)', color: first || mine ? 'var(--gold-tx)' : 'var(--mu)' }}>
+              {initialsOf(e.name)}
+            </div>
+            <div className="mt-2 text-[14px] font-bold text-bank-tx truncate">{e.name}</div>
+            {mine && <div className="text-[12px] text-bank-gold-tx">you</div>}
+            <div className={`mt-1.5 font-extrabold tabular-nums ${first ? 'text-[22px]' : 'text-[18px]'}`}
+              style={{ color: first || mine ? 'var(--gold-tx)' : 'var(--tx)' }}>
+              {fmtScore(e.score, comp.metric, perRep)}
+            </div>
+            <div className="mt-1 flex items-center justify-center gap-2">
+              {lock && lock.total > 0 && (
+                <span className="text-[12px] font-semibold text-bank-mu tabular-nums">{lock.unlocked} / {lock.total}</span>
+              )}
+              {e.earned && <span className="text-[12px]" style={{ color: POS }}>🎉</span>}
+              <Movement move={movement.get(e.id)} />
+            </div>
+            {lock && lock.total > 0 && (
+              <div className="mt-1.5 flex justify-center gap-[2px]" aria-hidden="true">
+                {Array.from({ length: lock.total }, (_, i) => (
+                  <span key={i} className="w-[7px] h-[7px] rounded-[2px]"
+                    style={{ background: i < lock.unlocked ? 'var(--gold)' : 'var(--line)' }} />
+                ))}
+              </div>
+            )}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
 
 // The prize ladder for a locker competition (goal_mode 'locker').
 // Rungs read TOP-DOWN, biggest prize first — a ladder is read as something to
@@ -115,12 +265,12 @@ function PrizeLadder({ comp, standings, myEntry }) {
   )
 }
 
-function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleComp }) {
+function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleComp, move = null, pace = null, startOpen = false, bar = 0 }) {
   const metric = comp.metric
   // Team Average: the score is an AVERAGE (total ÷ rep count), so the row
   // shows the math under it instead of the deals-type revenue sub-line.
   const perRep = perRepComp(comp)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(startOpen)
   const rc = RANK_COLOR[e.rank]
   const hasTarget = e.target > 0
   const lock = e.locker
@@ -144,6 +294,14 @@ function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleCom
           {e.rank <= 3 ? ['🥇', '🥈', '🥉'][e.rank - 1] : e.rank}
         </span>
         <span className="flex-1 min-w-0 truncate text-[13px] text-bank-tx">{e.name}{mine && <span className="text-bank-gold-tx text-[13px]"> · you</span>}</span>
+        {/* How far they are behind the leader, at a glance. Only drawn on the
+            full-width card, where there is room for it to mean anything. */}
+        {bar > 0 && (
+          <span className="hidden md:block w-20 h-[5px] rounded-full flex-shrink-0 overflow-hidden" style={{ background: 'var(--raise)' }} aria-hidden="true">
+            <span className="block h-full rounded-full" style={{ width: `${Math.round(bar * 100)}%`, background: mine ? 'var(--gold)' : 'var(--mu)' }} />
+          </span>
+        )}
+        {move && <span className="w-7 text-right flex-shrink-0"><Movement move={move} /></span>}
         {e.manual && <span className="text-[12px] uppercase text-bank-fa tracking-wide">manual</span>}
         {e.earned && (
           <span className="text-[12px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full"
@@ -192,6 +350,24 @@ function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleCom
           ) : (
             <span className="text-[13px]" style={{ color: POS }}>Every prize taken</span>
           )}
+        </div>
+      )}
+      {/* PACE — only on the viewer's own row. "How many will I actually get?"
+          is the question a ladder provokes, and the gap to the next rung does
+          not answer it. Projected from the part of the window already run. */}
+      {pace && mine && (
+        <div className="px-3 pb-2 -mt-0.5 flex items-center gap-2">
+          <span className="w-6 flex-shrink-0" />
+          <span className="text-[13px] text-bank-mu">
+            {lock && lock.total > 0 ? (
+              <>At this pace you finish on <span className="font-semibold text-bank-tx">{pace.paceUnlocked} of {pace.tiers} prizes</span></>
+            ) : pace.onPace != null ? (
+              <>At this pace you finish at <span className="font-semibold text-bank-tx">{fmtScore(pace.projected, metric, perRep)}</span>
+                {' · '}<span style={{ color: pace.onPace ? POS : WARN }}>{pace.onPace ? 'ahead of the goal' : 'short of the goal'}</span></>
+            ) : (
+              <>At this pace you finish at <span className="font-semibold text-bank-tx">{fmtScore(pace.projected, metric, perRep)}</span></>
+            )}
+          </span>
         </div>
       )}
       {open && (
@@ -270,7 +446,7 @@ function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleCom
 
 const ROUND_ST = { active: '#a9c4b2', upcoming: '#d2a074', ended: '#8c8a84' }
 
-function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, teamCtx, onEdit, onDelete, onExport, onCopy, onRoundWinner, onToggleComp, copied, exporting }) {
+function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, teamCtx, onEdit, onDelete, onExport, onCopy, onRoundWinner, onToggleComp, copied, exporting, wide = false, canFeature = false, featured = false, onFeature, onPresent }) {
   // EVERY entrant is listed by default (per Keaton: "show me everyone's scores
   // for the competition, not just the people that earned it"). It used to show
   // the top 5 behind a "Show all N" link — and on a TARGET contest the top of
@@ -295,24 +471,42 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
       : competitionStandings(comp, deals, users, opts),
     [comp, selRound, deals, users, opts]
   )
-  // The comp used for drill-downs must carry the displayed window.
-  const dispComp = selRound ? { ...comp, start_date: selRound.start, end_date: selRound.end, manual_scores: {} } : comp
+  // The comp used for drill-downs must carry the displayed window. Memoized:
+  // a fresh object every render would re-run the movement comparison (two full
+  // standings passes) on every keystroke anywhere on the page.
+  const dispComp = useMemo(
+    () => (selRound ? { ...comp, start_date: selRound.start, end_date: selRound.end, manual_scores: {} } : comp),
+    [comp, selRound])
   const status = competitionStatus(comp, todayISO())
   const st = STATUS[status]
   const me = users.find(u => u.id === profileId)
   const myTeamKey = me ? teamKeyFor(me, teamCtx?.heads ?? new Set()) : null
-  // Team rows are "mine" by the viewer's resolved team key (same grouping the
-  // engine scores by — a rep under a demoted ex-manager still lands on the
-  // absorbing team), never raw manager_id. A rep LEFT OUT of a Team Average
-  // contest isn't in it, so their team's row isn't highlighted for them.
-  const isMine = (e) =>
-    e.id === profileId ||
-    (comp.type === 'team' && me?.manager_id === e.id) ||   // 'team' scores by raw manager_id — match it
-    (comp.type === 'team_avg' && e.id === myTeamKey && !(comp.excluded_ids || []).includes(profileId)) ||
-    (comp.type === 'squads' && (comp.sides || []).some(s => s.id === e.id &&
-      ((s.rep_ids || []).includes(profileId) || (s.team_ids || []).includes(myTeamKey))))
+  // One shared rule for "is this row mine" (myEntryMatcher) — it was three
+  // copies, and My Card's had drifted: it never matched a squad side.
+  const isMine = useMemo(
+    () => myEntryMatcher(comp, profileId, myTeamKey, me?.manager_id ?? null),
+    [comp, profileId, myTeamKey, me?.manager_id])
   const myEntry = standings.find(isMine)
-  const top = open ? standings : standings.slice(0, 5)
+  // Movement against the DISPLAYED window, so a round compares within itself.
+  const movement = useMemo(
+    () => standingsMovement(dispComp, deals, users, opts, todayISO()),
+    [dispComp, deals, users, opts])
+  // Pace is only ever shown on the viewer's own row, and only for the whole
+  // contest — a round is too short a sample to project anything from.
+  const myPace = useMemo(
+    () => (!selRound && myEntry ? compPace(comp, myEntry.score, todayISO()) : null),
+    [comp, selRound, myEntry])
+  const leader = standings[0]
+  const shareOf = (e) => (wide && leader && leader.score > 0 ? Math.max(0, e.score / leader.score) : 0)
+
+  // A podium needs three: two entrants on a podium reads as a bug. Only the
+  // full-width card has the room, and only when the whole board is showing.
+  const podium = wide && open && standings.length >= 3 ? standings.slice(0, 3) : null
+  // Drilling into a podium entrant opens that entrant's real row below it, so
+  // the top three keep the verification the list rows have always had.
+  const [drillId, setDrillId] = useState(null)
+  const drillEntry = drillId ? standings.find(e => e.id === drillId) : null
+  const top = open ? (podium ? standings.slice(3) : standings) : standings.slice(0, 5)
   const selWinner = selRound && roundStatus(selRound, todayISO()) === 'ended'
     ? roundWinner(comp, selRound, deals, users, opts) : null
 
@@ -323,8 +517,14 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-2 md:gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-[15px] font-bold text-bank-tx truncate">{comp.name}</h3>
+              <h3 className={`font-bold text-bank-tx truncate ${wide ? 'text-[26px] md:text-[30px] tracking-[-0.02em]' : 'text-[15px]'}`}>{comp.name}</h3>
               <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap" style={{ color: st.color, border: `1px solid ${st.color}66` }}>{st.label}</span>
+              {isLocker(comp) && (
+                <span className="text-[12px] font-semibold uppercase tracking-wide text-bank-fa whitespace-nowrap">Prize locker</span>
+              )}
+              {/* On a compact card the clock rides beside the title; the wide
+                  card gives it its own block on the right. */}
+              {!wide && <Countdown comp={comp} />}
             </div>
             <p className="text-[13px] text-bank-mu mt-0.5">
               {typeLabel(comp.type)} · {metricLabel(comp.metric)} · {fmtRange(comp.start_date, comp.end_date)}
@@ -340,15 +540,39 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
             </p>
             {comp.description && <p className="text-[13px] text-bank-mu mt-1.5">{comp.description}</p>}
           </div>
-          {canManage && (
-            <div className="flex items-center gap-0.5 flex-shrink-0 -ml-2 md:ml-0">
-              <IconButton onClick={() => onCopy(comp)} disabled={exporting} tone={copied ? POS : undefined} title="Copy standings image to clipboard (paste into Canva)" aria-label="Copy standings image">{copied ? <Check size={14} /> : <Copy size={14} />}</IconButton>
-              <IconButton onClick={() => onExport(comp)} disabled={exporting} title="Download standings as an image (PNG)" aria-label="Download standings image"><Download size={14} /></IconButton>
-              <IconButton onClick={() => onEdit(comp)} title="Edit" aria-label="Edit competition"><Pencil size={14} /></IconButton>
-              <IconButton onClick={() => onDelete(comp)} title="Delete" aria-label="Delete competition" className="hover:!text-bank-neg"><Trash2 size={14} /></IconButton>
+          <div className="flex items-start gap-3 flex-shrink-0">
+            {wide && <Countdown comp={comp} big />}
+            <div className="flex flex-col gap-1.5 items-end">
+              {/* PRESENT — a live board on a TV or a shared screen. Everyone
+                  gets it: a rep showing their own team is the same need. */}
+              {onPresent && standings.length > 0 && (
+                <SecondaryButton onClick={() => onPresent(comp)} compact
+                  title="Show this board full screen for a meeting">
+                  <Maximize2 size={14} /> Present
+                </SecondaryButton>
+              )}
+              {canManage && (
+                <div className="flex items-center gap-0.5 -mr-1">
+                  {canFeature && (
+                    <IconButton onClick={() => onFeature(featured ? null : comp.id)}
+                      tone={featured ? 'var(--gold-tx)' : undefined}
+                      title={featured ? 'Unpin — put it back in the grid' : 'Pin to the top, full width'}
+                      aria-label={featured ? 'Unpin this competition' : 'Pin this competition to the top'}>
+                      {featured ? <PinOff size={14} /> : <Pin size={14} />}
+                    </IconButton>
+                  )}
+                  <IconButton onClick={() => onCopy(comp)} disabled={exporting} tone={copied ? POS : undefined} title="Copy standings image to clipboard (paste into Canva)" aria-label="Copy standings image">{copied ? <Check size={14} /> : <Copy size={14} />}</IconButton>
+                  <IconButton onClick={() => onExport(comp)} disabled={exporting} title="Download standings as an image (PNG)" aria-label="Download standings image"><Download size={14} /></IconButton>
+                  <IconButton onClick={() => onEdit(comp)} title="Edit" aria-label="Edit competition"><Pencil size={14} /></IconButton>
+                  <IconButton onClick={() => onDelete(comp)} title="Delete" aria-label="Delete competition" className="hover:!text-bank-neg"><Trash2 size={14} /></IconButton>
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
+
+        {/* What they are playing for. */}
+        <StakeBand comp={comp} />
 
         {/* Rounds strip — pick which round's race to view (fresh scores each) */}
         {rounds.length > 0 && (
@@ -406,20 +630,54 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
             toward, which is the whole point of a locker and the one thing a
             rank cannot tell you. Collapsed by default: 15 rungs above the
             board would push every name off the screen. */}
+        {/* The top three as an event. Full-width card only — and only from
+            `sm` up: MEASURED at 320–430px, three tiles across leave ~90px for
+            money and clip "$27,700.00" (needs 126px) to a smaller, wrong-
+            looking figure. A truncated number is worse than no number, so on
+            a phone the top three stay ordinary rows and the podium is a
+            wide-screen flourish. Either way all three are on screen. */}
+        {podium && (
+          <>
+            <div className="hidden sm:block">
+              <Podium top3={podium} comp={dispComp} isMineFn={isMine} movement={movement}
+                drillable={canManage} onDrill={(id) => setDrillId(d => (d === id ? null : id))} />
+            </div>
+            <div className="sm:hidden mt-3 space-y-0.5">
+              {podium.map(e => (
+                <StandRow key={e.id} e={e} comp={dispComp} deals={deals} users={users} canManage={canManage}
+                  mine={isMine(e)} teamCtx={teamCtx} onToggleComp={onToggleComp}
+                  move={movement.get(e.id)} pace={myPace} />
+              ))}
+            </div>
+          </>
+        )}
+        {podium && drillEntry && (
+          <div className="mt-2">
+            <StandRow key={drillEntry.id} e={drillEntry} comp={dispComp} deals={deals} users={users}
+              canManage={canManage} mine={isMine(drillEntry)} teamCtx={teamCtx} onToggleComp={onToggleComp}
+              move={movement.get(drillEntry.id)} pace={myPace} startOpen />
+          </div>
+        )}
+
         {isLocker(comp) && <PrizeLadder comp={comp} standings={standings} myEntry={myEntry} />}
 
-        {/* Standings */}
+        {/* Standings — EVERY entrant, still. */}
         <div className="mt-3 space-y-0.5">
           {standings.length === 0 ? (
             <p className="text-[13px] text-bank-mu px-3 py-2">No participants yet.</p>
           ) : (
-            top.map(e => <StandRow key={e.id} e={e} comp={dispComp} deals={deals} users={users} canManage={canManage} mine={isMine(e)} teamCtx={teamCtx} onToggleComp={onToggleComp} />)
+            top.map(e => (
+              <StandRow key={e.id} e={e} comp={dispComp} deals={deals} users={users} canManage={canManage}
+                mine={isMine(e)} teamCtx={teamCtx} onToggleComp={onToggleComp}
+                move={movement.get(e.id)} pace={myPace} bar={shareOf(e)} />
+            ))
           )}
           {/* If the viewer is outside the visible top and not shown, pin their row */}
           {!open && myEntry && myEntry.rank > 5 && (
             <>
               <p className="text-center text-bank-fa text-[13px]">···</p>
-              <StandRow e={myEntry} comp={dispComp} deals={deals} users={users} canManage={canManage} mine teamCtx={teamCtx} onToggleComp={onToggleComp} />
+              <StandRow e={myEntry} comp={dispComp} deals={deals} users={users} canManage={canManage} mine teamCtx={teamCtx}
+                onToggleComp={onToggleComp} move={movement.get(myEntry.id)} pace={myPace} />
             </>
           )}
         </div>
@@ -515,6 +773,175 @@ function CompetitionExportCard({ comp, deals, users, ghostIds, teamCtx }) {
           <span style={{ fontSize: 11, fontWeight: 700, color: '#bfa46c', letterSpacing: 0.5 }}>TURF TIME</span>
           <span style={{ fontSize: 11, color: exHeadCol }}>{format(new Date(), 'MMM d, yyyy')}</span>
         </div>
+      </div>
+    </div>
+  )
+}
+
+// ── PRESENT MODE ──────────────────────────────────────────────────────────
+// A live board for a meeting, at a size a room can read, with nothing else on
+// screen. The copy-image button already existed for pasting standings into
+// Canva; a PNG is a snapshot of a moment, and this is the same board still
+// updating while you talk over it.
+function PresentOverlay({ comp, standings, movement, onClose }) {
+  useEffect(() => {
+    const onKey = (ev) => { if (ev.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev }
+  }, [onClose])
+  const perRep = perRepComp(comp)
+  const prize = String(comp.prize || '').trim()
+  // The type scales to the size of the field, so a twenty-person board still
+  // lands on one screen instead of scrolling out of sight mid-meeting.
+  const dense = standings.length > 12
+  const MEDAL = { 1: '🥇', 2: '🥈', 3: '🥉' }
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto" style={{ background: 'var(--bg)' }}
+      role="dialog" aria-modal="true" aria-label={`${comp.name} standings`}>
+      <div className="max-w-[1100px] mx-auto px-6 md:px-10 py-8 md:py-10">
+        <div className="flex items-start justify-between gap-6">
+          <div className="min-w-0">
+            <h2 className="text-[34px] md:text-[44px] font-extrabold text-bank-tx leading-none tracking-[-0.02em]">{comp.name}</h2>
+            <p className="text-[15px] md:text-[17px] text-bank-mu mt-2">
+              {typeLabel(comp.type)} · {metricLabel(comp.metric)} · {fmtRange(comp.start_date, comp.end_date)}
+            </p>
+            {prize && (
+              <p className="text-[17px] md:text-[20px] font-bold mt-2 flex items-center gap-2" style={{ color: 'var(--gold-tx)' }}>
+                <Gift size={18} /> {prize}
+              </p>
+            )}
+          </div>
+          <div className="flex items-start gap-3 flex-shrink-0">
+            <Countdown comp={comp} big />
+            <IconButton onClick={onClose} title="Close (Esc)" aria-label="Close present mode"><X size={16} /></IconButton>
+          </div>
+        </div>
+
+        <div className="mt-7 md:mt-9">
+          {standings.map(e => {
+            const lock = e.locker
+            return (
+              <div key={e.id} className={`flex items-center gap-4 border-b border-bank-line ${dense ? 'py-2' : 'py-3'}`}>
+                <span className={`flex-shrink-0 text-center font-bold tabular-nums ${dense ? 'text-[20px] w-10' : 'text-[26px] w-12'}`}
+                  style={{ color: RANK_COLOR[e.rank] || 'var(--mu)' }}>
+                  {e.rank <= 3 ? MEDAL[e.rank] : e.rank}
+                </span>
+                <span className={`flex-1 min-w-0 truncate font-semibold text-bank-tx ${dense ? 'text-[19px]' : 'text-[24px]'}`}>{e.name}</span>
+                {lock && lock.total > 0 && (
+                  <span className="hidden md:flex items-center gap-[3px] flex-shrink-0" aria-hidden="true">
+                    {Array.from({ length: lock.total }, (_, i) => (
+                      <span key={i} className={dense ? 'w-[9px] h-[9px]' : 'w-[11px] h-[11px]'} style={{ borderRadius: 3, background: i < lock.unlocked ? 'var(--gold)' : 'var(--line)' }} />
+                    ))}
+                  </span>
+                )}
+                {lock && lock.total > 0 && (
+                  <span className={`flex-shrink-0 font-semibold tabular-nums text-bank-mu ${dense ? 'text-[16px]' : 'text-[19px]'}`}>
+                    {lock.unlocked}/{lock.total}
+                  </span>
+                )}
+                {e.earned && <span className={dense ? 'text-[16px]' : 'text-[19px]'} style={{ color: POS }}>🎉</span>}
+                <span className="flex-shrink-0 w-10 text-right"><Movement move={movement.get(e.id)} size={dense ? 14 : 17} /></span>
+                <span className={`flex-shrink-0 text-right font-extrabold tabular-nums text-bank-tx ${dense ? 'text-[20px]' : 'text-[26px]'}`}>
+                  {fmtScore(e.score, comp.metric, perRep)}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+        <p className="mt-6 text-[13px] text-bank-fa">Esc to close · arrows show places gained since last week</p>
+      </div>
+    </div>
+  )
+}
+
+// ── YOUR SPOT ─────────────────────────────────────────────────────────────
+// A rep opens this page to ask one thing: where am I. Before this they had to
+// hunt for their own name on every board, and on a target contest the top of
+// the board is the people who have already won, so they were scrolling.
+// One row per LIVE contest they are actually in; nothing when that is none.
+function YourSpot({ comps, deals, users, profile, teamCtx, isAdmin, ghostIds }) {
+  const rows = useMemo(() => {
+    if (!profile?.id) return []
+    const hiddenIds = isAdmin ? null : ghostIds
+    const opts = { hiddenIds, teamCtx }
+    const me = users.find(u => u.id === profile.id)
+    const myTeamKey = me ? teamKeyFor(me, teamCtx?.heads ?? new Set()) : null
+    const out = []
+    for (const c of comps) {
+      const standings = competitionStandings(c, deals, users, opts)
+      const mine = standings.find(myEntryMatcher(c, profile.id, myTeamKey, me?.manager_id ?? null))
+      if (!mine) continue
+      const ahead = mine.rank > 1 ? standings[mine.rank - 2] : null
+      out.push({
+        comp: c, mine, count: standings.length, ahead,
+        gap: ahead ? ahead.score - mine.score : 0,
+        move: standingsMovement(c, deals, users, opts, todayISO()).get(mine.id) || null,
+        pace: compPace(c, mine.score, todayISO()),
+      })
+    }
+    return out
+  }, [comps, deals, users, profile, teamCtx, isAdmin, ghostIds])
+
+  if (!rows.length) return null
+  const me = users.find(u => u.id === profile?.id)
+  return (
+    <div className="mb-3 rounded-2xl overflow-hidden"
+      style={{ background: 'color-mix(in srgb, var(--gold) 7%, var(--card))',
+               border: '1px solid color-mix(in srgb, var(--gold) 32%, transparent)' }}>
+      <div className="flex items-center gap-3 px-4 pt-3.5 pb-2">
+        <span className="w-9 h-9 rounded-full flex items-center justify-center text-[13px] font-bold flex-shrink-0"
+          style={{ background: 'var(--card)', border: '1px solid color-mix(in srgb, var(--gold) 45%, transparent)', color: 'var(--gold-tx)' }}>
+          {initialsOf(me?.name)}
+        </span>
+        <div className="min-w-0">
+          <p className="text-[12px] font-semibold uppercase tracking-wide text-bank-fa">Your spot</p>
+          <p className="text-[14px] font-bold text-bank-tx truncate">{me?.name || 'You'}</p>
+        </div>
+      </div>
+      <div className="px-4 pb-3.5">
+        {rows.map(({ comp, mine, count, ahead, gap, move, pace }) => {
+          const perRep = perRepComp(comp)
+          const lock = mine.locker
+          return (
+            <div key={comp.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 border-t border-bank-line first:border-t-0">
+              <span className="text-[13px] font-semibold text-bank-tx min-w-0 flex-1 truncate">{comp.name}</span>
+              <span className="flex items-center gap-2 whitespace-nowrap">
+                <span className="text-[15px] font-extrabold tabular-nums" style={{ color: 'var(--gold-tx)' }}>#{mine.rank}</span>
+                <span className="text-[13px] text-bank-fa tabular-nums">of {count}</span>
+                <Movement move={move} size={13} />
+              </span>
+              <span className="text-[14px] font-bold text-bank-tx whitespace-nowrap tabular-nums">
+                {fmtScore(mine.score, comp.metric, perRep)}
+              </span>
+              {lock && lock.total > 0 && (
+                <span className="text-[13px] font-semibold whitespace-nowrap tabular-nums" style={{ color: 'var(--gold-tx)' }}>
+                  {lock.unlocked}<span className="text-bank-fa font-normal"> / {lock.total} prizes</span>
+                </span>
+              )}
+              {mine.earned
+                ? <span className="text-[13px] whitespace-nowrap" style={{ color: POS }}>🎉 all of it</span>
+                : lock?.next
+                  ? <span className="text-[13px] text-bank-mu min-w-0 truncate">{fmtScore(lock.toGo, comp.metric, perRep)} to {lock.next.prize || 'the next prize'}</span>
+                  : ahead
+                    // A zero gap is a TIE, not "$0.00 behind" — which is what
+                    // it read as for every rep on a board where nobody has
+                    // scored yet, i.e. the first week of every contest.
+                    ? gap > 0
+                      ? <span className="text-[13px] text-bank-mu min-w-0 truncate">{fmtScore(gap, comp.metric, perRep)} behind {ahead.name}</span>
+                      : <span className="text-[13px] text-bank-mu min-w-0 truncate">level with {ahead.name}</span>
+                    : <span className="text-[13px] whitespace-nowrap" style={{ color: POS }}>out in front</span>}
+              {pace && (
+                <span className="text-[13px] text-bank-fa whitespace-nowrap">
+                  {lock && lock.total > 0
+                    ? `pace: ${pace.paceUnlocked} of ${pace.tiers}`
+                    : `pace: ${fmtScore(pace.projected, comp.metric, perRep)}`}
+                </span>
+              )}
+            </div>
+          )
+        })}
       </div>
     </div>
   )
@@ -886,8 +1313,36 @@ export default function Competitions() {
   const [deals, setDeals] = useState([])
   const [users, setUsers] = useState([])
   const [teamChanges, setTeamChanges] = useState([])
-  const [showPast, setShowPast] = useState(false)
   const [loading, setLoading] = useState(true)
+  // ── Tabs (Live / Past / Records) ──────────────────────────────────────
+  // The Record Book is about half this page and used to sit UNDER every
+  // contest, three screens down. Remembered per browser the same way the
+  // Deals page remembers its page size — reads and writes both try/caught, so
+  // the page renders correctly with no storage at all.
+  const [tab, setTab] = useState(() => {
+    try {
+      const v = localStorage.getItem('tt_comps_tab')
+      return v === 'past' || v === 'records' ? v : 'live'
+    } catch { return 'live' }
+  })
+  const pickTab = (t) => {
+    setTab(t)
+    try { localStorage.setItem('tt_comps_tab', t) } catch { /* private window */ }
+  }
+  // Which live contest takes the whole row. Display-only, per browser: one
+  // live contest always goes full width, and this is how you choose when
+  // there are several.
+  const [featuredId, setFeaturedId] = useState(() => {
+    try { return localStorage.getItem('tt_comps_featured') || '' } catch { return '' }
+  })
+  const feature = (id) => {
+    setFeaturedId(id || '')
+    try {
+      if (id) localStorage.setItem('tt_comps_featured', id)
+      else localStorage.removeItem('tt_comps_featured')
+    } catch { /* private window */ }
+  }
+  const [presentComp, setPresentComp] = useState(null)
   const [modal, setModal] = useState(false)
   const [editComp, setEditComp] = useState(null)
   const [exportComp, setExportComp] = useState(null)   // comp currently being captured
@@ -980,12 +1435,32 @@ export default function Competitions() {
     changesByProfile: buildChangesByProfile(teamChanges),
   }), [users, teamChanges])
 
-  // Finished comps auto-collapse into the Past section; live ones show full.
+  // Live contests get their own tab; finished ones theirs.
   const liveComps = useMemo(() => sorted.filter(c => competitionStatus(c, todayISO()) !== 'ended'), [sorted])
   const pastComps = useMemo(() => {
     return sorted.filter(c => competitionStatus(c, todayISO()) === 'ended')
       .sort((a, b) => String(b.end_date ?? '').localeCompare(String(a.end_date ?? '')))
   }, [sorted])
+
+  // Which live contest gets the full row: the pinned one, or the only one.
+  const featured = useMemo(() => {
+    if (liveComps.length === 1) return liveComps[0]
+    return liveComps.find(c => c.id === featuredId) || null
+  }, [liveComps, featuredId])
+  const gridComps = useMemo(
+    () => liveComps.filter(c => c.id !== featured?.id),
+    [liveComps, featured])
+
+  // Present mode shows the contest's OVERALL board — a meeting wants the
+  // whole race, not whichever round a card happened to be left on.
+  const presentData = useMemo(() => {
+    if (!presentComp) return null
+    const opts = { hiddenIds: isAdmin ? null : ghostIds, teamCtx }
+    return {
+      standings: competitionStandings(presentComp, deals, users, opts),
+      movement: standingsMovement(presentComp, deals, users, opts, todayISO()),
+    }
+  }, [presentComp, deals, users, isAdmin, ghostIds, teamCtx])
 
   // Pull one deal out of CONTEST SCORING, or put it back (migration 056). The
   // deal keeps its revenue, commission and payroll — this only stops it
@@ -1082,54 +1557,97 @@ export default function Competitions() {
         )}
       </div>
 
+      {/* TABS. Live contests, finished ones, and the Record Book — which was
+          half this page, under every card, three screens down. */}
+      {!loading && (
+        <div className="flex gap-0.5 mb-4 border-b border-bank-line" role="tablist" aria-label="Competitions sections">
+          {[
+            { key: 'live',    label: 'Live',    n: liveComps.length, Icon: Trophy },
+            { key: 'past',    label: 'Past',    n: pastComps.length, Icon: History },
+            { key: 'records', label: 'Records', n: null,             Icon: BookOpen },
+          ].map(({ key, label, n, Icon }) => {
+            const on = tab === key
+            return (
+              <button key={key} role="tab" aria-selected={on} onClick={() => pickTab(key)}
+                className={`inline-flex items-center gap-2 px-3.5 h-11 -mb-px text-[13px] font-bold transition-colors ${on ? 'text-bank-gold-tx' : 'text-bank-mu hover:text-bank-tx'}`}
+                style={{ borderBottom: `2px solid ${on ? 'var(--gold)' : 'transparent'}` }}>
+                <Icon size={14} />{label}
+                {n != null && <span className="text-[12px] font-semibold text-bank-fa tabular-nums">{n}</span>}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
       {loading ? (
         <LoadingBlock text="Loading competitions…" />
-      ) : sorted.length === 0 ? (
-        <Card padded={false}><EmptyBlock className="py-10">No competitions yet.{canManage ? ' Click “New” to start one.' : ' Check back soon!'}</EmptyBlock></Card>
+      ) : tab === 'records' ? (
+        <RecordBook deals={deals} users={users} isAdmin={isAdmin} dataStartDate={dataStartDate} teamCtx={teamCtx} />
+      ) : tab === 'past' ? (
+        pastComps.length === 0 ? (
+          <Card padded={false}><EmptyBlock className="py-10">No finished competitions yet.</EmptyBlock></Card>
+        ) : (
+          <div className="space-y-2">
+            {pastComps.map(comp => (
+              <PastCompRow key={comp.id} comp={comp} deals={deals} users={users}
+                profileId={profile?.id} canManage={canManage} isAdmin={isAdmin} teamCtx={teamCtx}
+                onEdit={(c) => { setEditComp(c); setModal(true) }} onDelete={handleDelete}
+                onExport={exportOne} onCopy={copyOne} onRoundWinner={handleRoundWinner}
+                onToggleComp={canManage ? handleToggleComp : null}
+                copied={copiedId === comp.id} exporting={exporting} />
+            ))}
+          </div>
+        )
+      ) : liveComps.length === 0 ? (
+        <Card padded={false}><EmptyBlock className="py-10">
+          {sorted.length === 0
+            ? <>No competitions yet.{canManage ? ' Click “New” to start one.' : ' Check back soon!'}</>
+            : <>No live competitions right now.{canManage ? ' Click “New” to start one.' : ''}</>}
+        </EmptyBlock></Card>
       ) : (
         <>
-          {liveComps.length === 0 ? (
-            <Card padded={false}><EmptyBlock>No active competitions right now.{canManage ? ' Click “New” to start one.' : ''}</EmptyBlock></Card>
-          ) : (
+          {/* Where am I — above the boards, so nobody has to hunt for their
+              own name on every contest. */}
+          <YourSpot comps={liveComps} deals={deals} users={users} profile={profile}
+            teamCtx={teamCtx} isAdmin={isAdmin} ghostIds={ghostIds} />
+
+          {/* ONE live contest fills the width. It used to sit in a half-width
+              grid cell with the other half of a 1400px page empty, which is
+              what made the whole page read as an afterthought. With several
+              live, the pinned one (or none) takes the row and the rest keep
+              the two-up grid. */}
+          {featured && (
+            <div className="mb-3">
+              <CompetitionCard comp={featured} deals={deals} users={users}
+                profileId={profile?.id} canManage={canManage} isAdmin={isAdmin} teamCtx={teamCtx}
+                onEdit={(c) => { setEditComp(c); setModal(true) }} onDelete={handleDelete}
+                onExport={exportOne} onCopy={copyOne} onRoundWinner={handleRoundWinner}
+                onToggleComp={canManage ? handleToggleComp : null}
+                copied={copiedId === featured.id} exporting={exporting}
+                wide canFeature={liveComps.length > 1} featured={featured.id === featuredId}
+                onFeature={feature} onPresent={setPresentComp} />
+            </div>
+          )}
+          {gridComps.length > 0 && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {liveComps.map(comp => (
+              {gridComps.map(comp => (
                 <CompetitionCard key={comp.id} comp={comp} deals={deals} users={users}
                   profileId={profile?.id} canManage={canManage} isAdmin={isAdmin} teamCtx={teamCtx}
                   onEdit={(c) => { setEditComp(c); setModal(true) }} onDelete={handleDelete}
                   onExport={exportOne} onCopy={copyOne} onRoundWinner={handleRoundWinner}
                   onToggleComp={canManage ? handleToggleComp : null}
-                  copied={copiedId === comp.id} exporting={exporting} />
+                  copied={copiedId === comp.id} exporting={exporting}
+                  canFeature={liveComps.length > 1} onFeature={feature} onPresent={setPresentComp} />
               ))}
-            </div>
-          )}
-
-          {/* Finished competitions — auto-minimized, expandable for reference */}
-          {pastComps.length > 0 && (
-            <div className="mt-6">
-              <button onClick={() => setShowPast(s => !s)} aria-expanded={showPast}
-                className="flex items-center gap-1.5 text-[13px] font-semibold text-bank-mu hover:text-bank-tx transition-colors mb-2 min-h-[44px] md:min-h-0">
-                <ChevronDown size={14} className={`transition-transform ${showPast ? 'rotate-180' : ''}`} />
-                Past competitions ({pastComps.length})
-              </button>
-              {showPast && (
-                <div className="space-y-2">
-                  {pastComps.map(comp => (
-                    <PastCompRow key={comp.id} comp={comp} deals={deals} users={users}
-                      profileId={profile?.id} canManage={canManage} isAdmin={isAdmin} teamCtx={teamCtx}
-                      onEdit={(c) => { setEditComp(c); setModal(true) }} onDelete={handleDelete}
-                      onExport={exportOne} onCopy={copyOne} onRoundWinner={handleRoundWinner}
-                      onToggleComp={canManage ? handleToggleComp : null}
-                      copied={copiedId === comp.id} exporting={exporting} />
-                  ))}
-                </div>
-              )}
             </div>
           )}
         </>
       )}
 
-      {/* All-time Record Book — company + rep bests, visible to everyone. */}
-      {!loading && <RecordBook deals={deals} users={users} isAdmin={isAdmin} dataStartDate={dataStartDate} teamCtx={teamCtx} />}
+      {presentComp && presentData && (
+        <PresentOverlay comp={presentComp} standings={presentData.standings}
+          movement={presentData.movement} onClose={() => setPresentComp(null)} />
+      )}
 
       {/* Off-screen render used only to snapshot a competition to a PNG. */}
       {exportComp && (

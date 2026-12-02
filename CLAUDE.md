@@ -353,6 +353,10 @@ setup + deploy steps.
   `063` adds `competitions.tiers` (jsonb
   `[{ id, at, prize }]`) + the `locker` goal mode — a ladder of prizes, see
   "Prize locker" below;
+  `064` adds `competitions.prize` (TEXT, nullable) — the contest's headline
+  stake, in a few words, shown as the gold band under its name. Before it, a
+  plain race's prize existed only inside the `rules` paragraph, which nothing
+  could read out; see "Competitions page revamp" below;
   `062` adds `profiles.roster_status`
   (`counted` | `flex` | `away`) + `away_until` — a rep can be ON the team
   without being IN its headcount; see "Roster status" below;
@@ -1019,12 +1023,139 @@ as a seventh `COMP_TYPES` entry.
   strictly-increasing rounded rungs from 25k to 460k, named prizes render, and
   a rep row draws 15 pips with "1 / 15" and the gap to the next prize.
 
-**The page revamp was proposed alongside this and NOT built** — the locker
-shipped first so a 1,000-line page rewrite could not hold it up. The approved
-mockup is https://claude.ai/artifact/1XzqehnJQaDW4UHZADMwFQ; its three
-proposals are a personal "your spot" strip above the boards, Live/Past/Records
-as tabs (the Record Book is about half this page's code sitting under every
-contest), and a denser card header. Standings listing everyone stays.
+The page revamp shipped SEPARATELY, right after — see the next section.
+
+## Competitions page revamp (Dec 2026)
+
+Per Keaton, from a mockup he approved (https://claude.ai/artifact/4PMsZXZWQkHMkXkA84Pgmc):
+"I dont like the active competition on the website really only takes up a small
+part of the page. I feel like we can make it look more official and have more
+hype!", plus "inactive reps show as users available to select for the
+competition" and "the builder is fine, but its not as polished as I'd like when
+making selections."
+
+- **ONE LIVE CONTEST FILLS THE WIDTH.** The cause was a single class:
+  `lg:grid-cols-2`, so a lone contest sat in a half-width cell of a 1400px
+  page with the other half empty, and the biggest type on it was the 15px
+  title. With several live, the grid stays and a **pin** (`tt_comps_featured`,
+  per browser, display-only) chooses which one takes the full row. `wide` is a
+  PROP on `CompetitionCard`, not a viewport check — the featured slot and the
+  grid slot render the same component.
+- **Four engine additions, all pure, all in `competition.js`:**
+  - `compCountdown(comp, today)` → `{ kind: 'left'|'until', days }`. **`days: 0`
+    is the LAST DAY, not "over"** — `competitionStatus` only ends a contest
+    PAST `end_date`, so returning null there would blank the clock on the most
+    urgent day there is. Every no-answer case is null, because 0 is a real
+    answer. `dayDiff`/`shiftDay` parse the plain `date` strings with the local
+    `(y, m, d)` constructor and `Math.round` the span (a DST boundary between
+    two local midnights is 23 or 25 hours); `2027-02-31` is rejected rather
+    than rolling into March.
+  - `standingsMovement(comp, deals, users, opts, today, days = 7)` → Map of
+    entrant id → `{ delta, prevRank, rank }`, `delta` being places GAINED.
+    It re-runs the SAME engine with the window ended a week ago and diffs the
+    two orders — **no new data and no migration.** Pass the DISPLAYED comp, so
+    a round compares within itself.
+    **RANKS ARE TIE-AWARE HERE, unlike `competitionStandings`,** which numbers
+    rows 1..n for display. Equal scores must share a place or the arrows are
+    fiction: on a board where eight people are still on $0, a strict snapshot
+    sorts them by `participant_ids` order and reports movement between places
+    nobody ever held. Three suppression rules keep it honest — no prior week
+    inside the window, nobody had scored a week ago (else every entrant reads
+    as having fallen from a tie at 1st), and the contest was already over by
+    then. An entrant on a MANUAL score gets no arrow at all: an override
+    states where they are now and has no last-week equivalent.
+  - `compPace(comp, score, today)` → the projection if the rest of the window
+    goes like the part already run, plus `paceUnlocked` on a locker and
+    `onPace` on a target. Null when there is nothing to project (not started,
+    or the last day, where the score IS the result). Shown ONLY on the
+    viewer's own row and in Your spot.
+  - `myEntryMatcher(comp, profileId, myTeamKey, managerId)` — **THE ONE RULE
+    for "is this standings row mine."** It was three copies (the card, My
+    Card's "contests you're in", and now the page's strip) and they had
+    drifted: My Card's never matched a SQUAD side, so a rep in a grouped-teams
+    contest was told they weren't in it. `myTeamKey` is the RESOLVED key
+    (`teamKeyFor`); the legacy `team` type scores by raw `manager_id` and is
+    matched that way.
+- **`competitions.prize` (migration 064).** A contest's prize had nowhere to
+  live: a locker could read its top rung and a round its own `prize`, but every
+  plain race had the stake buried in the `rules` PARAGRAPH ("Highest revenue
+  wins a steak dinner"), which cannot be read out of prose — so no contest said
+  what it was for above the fold. One short nullable text column, rendered as
+  the gold **stake band** under the name. `rules` stays the long-form terms.
+  Deliberately free text, not a number: prizes here are days off, dinners, golf
+  weekends and cash in any mix, and the only thing the page does with it is
+  print it.
+- **Podium.** Top three as an event, `sm` and up on the full-width card only.
+  **MEASURED: at 320–430px three tiles across leave ~90px for money and clip
+  "$27,700.00" (which needs 126px)** — a truncated number is worse than no
+  number, so below `sm` the top three stay ordinary rows and the podium is a
+  wide-screen flourish. All three scores are on screen either way (asserted at
+  eight widths). An admin can still drill into them: a tile opens that
+  entrant's real row underneath with `startOpen`, so nothing the list offers is
+  lost up there. A podium is only drawn when there ARE three.
+- **Tabs — Live / Past / Records** (`tt_comps_tab`, try/caught both ways). The
+  Record Book is about half this page and used to sit UNDER every contest,
+  three screens down. The old "Past competitions" collapse is gone; Past is a
+  tab.
+- **Your spot** — one row per LIVE contest the viewer is actually in, above the
+  boards: rank out of the field, movement, score, prizes, what they are
+  chasing, pace. A rep opens this page to ask one thing, and on a target
+  contest the top of the board is the people who have already won, so they
+  were scrolling to find themselves. **A zero gap reads "level with X", never
+  "$0.00 behind X"** — which is what it said for every rep in the first week of
+  every contest.
+- **Present mode** — a full-screen live board for a meeting (Esc closes, type
+  scales down past 12 entrants). The copy-image button already existed for
+  pasting standings into Canva; a PNG is a snapshot of a moment, and this is
+  the same board still updating while you talk over it. Everyone gets it, not
+  just admins. It always shows the contest's OVERALL board, never whichever
+  round a card was left on.
+- **The builder (`CompetitionModal`):**
+  - **DEACTIVATED PEOPLE ARE NO LONGER OFFERED.** The three pick lists filtered
+    on role and the ghost rule and never looked at `active`, so every new
+    contest listed everyone who had ever been on the roster — Jack Darrah and
+    Axcel Fragoso among them, both long gone and both already in
+    `feed_non_reps` for the same reason. Two deliberate exceptions, because the
+    flag is about who can be ADDED: someone **already picked** stays listed
+    whatever their account says (they competed — dropping them from the editor
+    would rewrite a finished standing on the next save), and `showGone` lists
+    them on request, named rather than silent ("3 deactivated people are not
+    listed · Show them anyway"). **FLEX and AWAY reps (062) stay selectable**
+    and are tagged: they still sell, so they are a real choice.
+  - Searchable, **grouped by CURRENT team with "Add all N"**, and the picks
+    render as removable chips above the list — "6 selected" was the only
+    feedback, so checking your picks meant scrolling back through 26 rows
+    looking for ticks. Grouping is by `teamKeyFor`, not date-effective:
+    the picker is choosing people, and team history belongs to scoring.
+  - The Team-Average roster chips are UNCHANGED — they list deactivated
+    earners tagged `· deactivated` on purpose, because those people are in the
+    divisor until ticked out (047).
+- Verified: **19 engine assertions** (`test/compRevamp.test.mjs`),
+  mutation-checked six ways — strict instead of tie-aware ranking, a contest
+  ending today reading as over, pace not counting today, and each branch of
+  `myEntryMatcher` (squads, team_avg exclusions, the raw-manager_id team rule)
+  each fail named tests. Plus **45 browser assertions** (tabs and their
+  persistence, the pin taking a title from 15px to 30px and drawing three
+  podium tiles, the countdown, the stake band, the ladder, Present opening and
+  closing on Esc, the picker's search/groups/chips, a rep seeing Your spot with
+  a rank and no admin controls) and **54 more across eight widths** (320–1920)
+  for clipping, near-black text, sideways scroll and the podium's phone
+  fallback.
+- **Known, pre-existing, not fixed here:** at 320px the page scrolls sideways
+  by 29px. That is the shared layout, not this page — `/dashboard` is 69px over
+  and `/deals` 49px at the same width, both untouched. 320px is simply not a
+  width this app holds anywhere.
+
+Fixed in passing, same session, same fault class as the People-chart badges:
+**`chip()` in `Payroll.jsx` and `tag()` in `RequiresAudit.jsx` appended a hex
+alpha suffix to a `var()`** — `1px solid var(--warn)66` — which is invalid CSS,
+so the browser dropped the whole declaration. EVERY caller of both passes a
+variable, so the deduction-status chips and the audit tags had been rendering
+as bare coloured text with no border. Measured at `borderTopWidth: 0px` before
+and `1px` after. `color-mix(in srgb, <color> 40%, transparent)` takes a
+`var()`; 40% is what `66` meant. The `${color}66` uses in `Leads.jsx` and the
+competition status chip are fine — those colours are real hexes from
+`app_settings` / module constants.
 
 ## Competition standings list EVERYONE
 
