@@ -3,6 +3,7 @@ import { X, Plus, Trash2 } from 'lucide-react'
 import { COMP_TYPES, COMP_METRICS, COMP_GOAL_MODES, COMP_CREDIT_MODES, teamAvgRoster } from '../utils/competition'
 import { headIdSet, teamLabel } from '../utils/team'
 import { weeksInRange } from '../utils/dateRanges'
+import { toast } from '../lib/toast'
 import { SURFACE, GOLD_WASH, FieldLabel, Input, Select, PrimaryButton, SecondaryButton, IconButton, DateField } from './ui'
 
 // Private Bank form controls (44px tall on phones). Styling only.
@@ -34,7 +35,7 @@ const Box = ({ on }) => (
 const BLANK = {
   name: '', description: '', rules: '',
   type: 'individual', metric: 'revenue',
-  goal_mode: 'race', goal_target: '',
+  goal_mode: 'race', goal_target: '', tiers: [],
   credit_mode: 'both', credit_split_pct: 0.5,
   start_date: '', end_date: '',
   participant_ids: [], manual_scores: {},
@@ -58,6 +59,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
         description: competition.description ?? '', rules: competition.rules ?? '',
         goal_mode: competition.goal_mode ?? 'race',
         goal_target: competition.goal_target ?? '',
+        tiers: (competition.tiers ?? []).map(t => ({ ...t, at: t.at ?? '', prize: t.prize ?? '' })),
         credit_mode: competition.credit_mode ?? 'both',
         credit_split_pct: competition.credit_split_pct ?? 0.5,
         start_date: competition.start_date ?? '', end_date: competition.end_date ?? '',
@@ -131,6 +133,37 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
   const removeSide = (id) => set('sides', form.sides.filter(s => s.id !== id))
 
   // ── Rounds ──
+  // ── Prize-locker tiers ─────────────────────────────────────────────────
+  const addTier = () => set('tiers', [...form.tiers, { id: newId('t'), at: '', prize: '' }])
+  const patchTier = (id, patch) => set('tiers', form.tiers.map(t => t.id === id ? { ...t, ...patch } : t))
+  const removeTier = (id) => set('tiers', form.tiers.filter(t => t.id !== id))
+  const [gen, setGen] = useState({ from: '', to: '', count: 15, curve: 'even' })
+  // Typing fifteen thresholds by hand is miserable, so the ladder is generated
+  // and then edited. 'steepening' widens the gaps toward the top so the last
+  // prizes are genuinely hard; 'even' steps the same each rung.
+  const generateTiers = () => {
+    const from = Number(gen.from), to = Number(gen.to), n = Math.round(Number(gen.count))
+    if (!Number.isFinite(from) || !Number.isFinite(to) || !(n >= 1) || to <= from) {
+      toast.error('Give a first prize, a last prize bigger than it, and how many.')
+      return
+    }
+    const round = (v) => {
+      // Round to something a person would actually write on a whiteboard.
+      const step = v >= 100000 ? 5000 : v >= 10000 ? 1000 : v >= 1000 ? 100 : v >= 100 ? 10 : 1
+      return Math.max(1, Math.round(v / step) * step)
+    }
+    const rows = Array.from({ length: n }, (_, i) => {
+      const f = n === 1 ? 1 : i / (n - 1)                 // 0 → 1 across the ladder
+      const eased = gen.curve === 'steep' ? Math.pow(f, 1.7) : f
+      // A deal-count ladder is small integers; rounding those to 5k erases it.
+      const raw = from + (to - from) * eased
+      return { id: newId('t'), at: form.metric === 'deals' ? Math.max(1, Math.round(raw)) : round(raw), prize: '' }
+    })
+    // Keep prize names already typed, matched by position, so regenerating the
+    // numbers after a typo does not wipe the list you just filled in.
+    set('tiers', rows.map((r, i) => ({ ...r, prize: form.tiers[i]?.prize || '' })))
+  }
+
   const addRound = () => set('rounds', [...form.rounds, { id: newId('r'), name: `Round ${form.rounds.length + 1}`, start: '', end: '', prize: '', winner_id: null }])
   const patchRound = (id, patch) => set('rounds', form.rounds.map(r => r.id === id ? { ...r, ...patch } : r))
   const removeRound = (id) => set('rounds', form.rounds.filter(r => r.id !== id))
@@ -172,6 +205,16 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
       metric: form.metric,
       goal_mode: form.goal_mode,
       goal_target: form.goal_mode === 'target' && form.goal_target !== '' ? Number(form.goal_target) : null,
+      // Only a locker stores a ladder, and only rungs with a real number: one
+      // with no threshold can never be unlocked, so it is not a prize. Sorted
+      // on the way in as well as on the way out, so the stored row reads in
+      // ladder order for anyone looking at the table directly.
+      tiers: form.goal_mode === 'locker'
+        ? form.tiers
+            .filter(t => t.at !== '' && Number.isFinite(Number(t.at)) && Number(t.at) > 0)
+            .map(t => ({ id: t.id, at: Number(t.at), prize: (t.prize || '').trim() || null }))
+            .sort((a, b) => a.at - b.at)
+        : [],
       credit_mode: form.credit_mode,
       // 'lead_bonus' reuses this column as the CLOSER's part share, so it has
       // to survive the save the same way 'split' does.
@@ -252,6 +295,62 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
               </Field>
             )}
           </div>
+
+          {/* ── Prize locker: the ladder (migration 063) ──────────────────── */}
+          {form.goal_mode === 'locker' && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <FieldLabel>Prize ladder</FieldLabel>
+                <button type="button" onClick={addTier} className={linkBtn}><Plus size={12} /> Add prize</button>
+              </div>
+
+              {/* The generator. Fifteen rungs typed by hand is the reason
+                  people give up on a feature like this. */}
+              <div className="p-2.5 grid grid-cols-2 md:grid-cols-[1fr_1fr_80px_1fr_auto] gap-1.5 items-center" style={PANEL}>
+                <input type="number" step="any" min="0" value={gen.from} onChange={e => setGen(g => ({ ...g, from: e.target.value }))}
+                  placeholder={form.metric === 'deals' ? 'First (e.g. 2)' : 'First (e.g. 25000)'} aria-label="First prize at"
+                  style={WELL_INPUT} className={smallIn} />
+                <input type="number" step="any" min="0" value={gen.to} onChange={e => setGen(g => ({ ...g, to: e.target.value }))}
+                  placeholder={form.metric === 'deals' ? 'Last (e.g. 40)' : 'Last (e.g. 460000)'} aria-label="Last prize at"
+                  style={WELL_INPUT} className={smallIn} />
+                <input type="number" min="1" max="50" value={gen.count} onChange={e => setGen(g => ({ ...g, count: e.target.value }))}
+                  aria-label="How many prizes" style={WELL_INPUT} className={smallIn} />
+                <select value={gen.curve} onChange={e => setGen(g => ({ ...g, curve: e.target.value }))}
+                  aria-label="Spacing" style={WELL_INPUT} className={`${smallIn} appearance-none`}>
+                  <option value="even">Even steps</option>
+                  <option value="steep">Steepening</option>
+                </select>
+                <SecondaryButton type="button" onClick={generateTiers} className="col-span-2 md:col-span-1 justify-center">
+                  Generate
+                </SecondaryButton>
+              </div>
+
+              {form.tiers.length === 0 ? (
+                <p className="text-[13px] text-bank-mu px-3 py-2.5" style={PANEL}>
+                  No prizes yet. Set the first and last numbers above and generate the ladder, then name each prize — or add them one at a time.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {form.tiers.map((t, i) => (
+                    <div key={t.id} className="p-2.5 grid grid-cols-[28px_1fr_2fr_44px] gap-1.5 items-center" style={PANEL}>
+                      <span className="text-[13px] text-bank-fa text-center tabular-nums">{i + 1}</span>
+                      <input type="number" step="any" min="0" value={t.at}
+                        onChange={e => patchTier(t.id, { at: e.target.value })}
+                        placeholder={form.metric === 'deals' ? 'deals' : '$ baseline'} aria-label={`Prize ${i + 1} unlocks at`}
+                        style={WELL_INPUT} className={`${smallIn} tabular-nums`} />
+                      <input value={t.prize} onChange={e => patchTier(t.id, { prize: e.target.value })}
+                        placeholder="Prize (e.g. Yeti Rambler)" aria-label={`Prize ${i + 1}`}
+                        style={WELL_INPUT} className={smallIn} />
+                      <IconButton onClick={() => removeTier(t.id)} title="Remove prize" aria-label={`Remove prize ${i + 1}`} className="justify-self-end"><Trash2 size={13} /></IconButton>
+                    </div>
+                  ))}
+                  <p className="text-[13px] text-bank-mu">
+                    Everyone who reaches a number earns that prize, and <strong className="text-bank-tx">every prize they pass stays earned</strong> — the locker fills up, nothing is taken back if someone overtakes them. Order doesn{String.fromCharCode(8217)}t matter here; the ladder sorts itself.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Credit: how setter/closer are attributed */}
           <Field label="Who gets credit">

@@ -1,7 +1,7 @@
 const BLANK = {
   name: '', description: '', rules: '',
   type: 'individual', metric: 'revenue',
-  goal_mode: 'race', goal_target: '',
+  goal_mode: 'race', goal_target: '', tiers: [],
   credit_mode: 'both', credit_split_pct: 0.5,
   start_date: '', end_date: '',
   participant_ids: [], manual_scores: {},
@@ -25,6 +25,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
         description: competition.description ?? '', rules: competition.rules ?? '',
         goal_mode: competition.goal_mode ?? 'race',
         goal_target: competition.goal_target ?? '',
+        tiers: (competition.tiers ?? []).map(t => ({ ...t, at: t.at ?? '', prize: t.prize ?? '' })),
         credit_mode: competition.credit_mode ?? 'both',
         credit_split_pct: competition.credit_split_pct ?? 0.5,
         start_date: competition.start_date ?? '', end_date: competition.end_date ?? '',
@@ -98,6 +99,37 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
   const removeSide = (id) => set('sides', form.sides.filter(s => s.id !== id))
 
   // ── Rounds ──
+  // ── Prize-locker tiers ─────────────────────────────────────────────────
+  const addTier = () => set('tiers', [...form.tiers, { id: newId('t'), at: '', prize: '' }])
+  const patchTier = (id, patch) => set('tiers', form.tiers.map(t => t.id === id ? { ...t, ...patch } : t))
+  const removeTier = (id) => set('tiers', form.tiers.filter(t => t.id !== id))
+  const [gen, setGen] = useState({ from: '', to: '', count: 15, curve: 'even' })
+  // Typing fifteen thresholds by hand is miserable, so the ladder is generated
+  // and then edited. 'steepening' widens the gaps toward the top so the last
+  // prizes are genuinely hard; 'even' steps the same each rung.
+  const generateTiers = () => {
+    const from = Number(gen.from), to = Number(gen.to), n = Math.round(Number(gen.count))
+    if (!Number.isFinite(from) || !Number.isFinite(to) || !(n >= 1) || to <= from) {
+      toast.error('Give a first prize, a last prize bigger than it, and how many.')
+      return
+    }
+    const round = (v) => {
+      // Round to something a person would actually write on a whiteboard.
+      const step = v >= 100000 ? 5000 : v >= 10000 ? 1000 : v >= 1000 ? 100 : v >= 100 ? 10 : 1
+      return Math.max(1, Math.round(v / step) * step)
+    }
+    const rows = Array.from({ length: n }, (_, i) => {
+      const f = n === 1 ? 1 : i / (n - 1)                 // 0 → 1 across the ladder
+      const eased = gen.curve === 'steep' ? Math.pow(f, 1.7) : f
+      // A deal-count ladder is small integers; rounding those to 5k erases it.
+      const raw = from + (to - from) * eased
+      return { id: newId('t'), at: form.metric === 'deals' ? Math.max(1, Math.round(raw)) : round(raw), prize: '' }
+    })
+    // Keep prize names already typed, matched by position, so regenerating the
+    // numbers after a typo does not wipe the list you just filled in.
+    set('tiers', rows.map((r, i) => ({ ...r, prize: form.tiers[i]?.prize || '' })))
+  }
+
   const addRound = () => set('rounds', [...form.rounds, { id: newId('r'), name: `Round ${form.rounds.length + 1}`, start: '', end: '', prize: '', winner_id: null }])
   const patchRound = (id, patch) => set('rounds', form.rounds.map(r => r.id === id ? { ...r, ...patch } : r))
   const removeRound = (id) => set('rounds', form.rounds.filter(r => r.id !== id))
@@ -139,6 +171,16 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
       metric: form.metric,
       goal_mode: form.goal_mode,
       goal_target: form.goal_mode === 'target' && form.goal_target !== '' ? Number(form.goal_target) : null,
+      // Only a locker stores a ladder, and only rungs with a real number: one
+      // with no threshold can never be unlocked, so it is not a prize. Sorted
+      // on the way in as well as on the way out, so the stored row reads in
+      // ladder order for anyone looking at the table directly.
+      tiers: form.goal_mode === 'locker'
+        ? form.tiers
+            .filter(t => t.at !== '' && Number.isFinite(Number(t.at)) && Number(t.at) > 0)
+            .map(t => ({ id: t.id, at: Number(t.at), prize: (t.prize || '').trim() || null }))
+            .sort((a, b) => a.at - b.at)
+        : [],
       credit_mode: form.credit_mode,
       // 'lead_bonus' reuses this column as the CLOSER's part share, so it has
       // to survive the save the same way 'split' does.
