@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
-import { X, Plus, Trash2 } from 'lucide-react'
+import { X, Plus, Trash2, Search } from 'lucide-react'
 import { COMP_TYPES, COMP_METRICS, COMP_GOAL_MODES, COMP_CREDIT_MODES, teamAvgRoster } from '../utils/competition'
-import { headIdSet, teamLabel } from '../utils/team'
+import { headIdSet, teamLabel, teamKeyFor, isFlex, isAway } from '../utils/team'
 import { weeksInRange } from '../utils/dateRanges'
 import { toast } from '../lib/toast'
 import { SURFACE, GOLD_WASH, FieldLabel, Input, Select, PrimaryButton, SecondaryButton, IconButton, DateField } from './ui'
@@ -33,7 +33,7 @@ const Box = ({ on }) => (
 )
 
 const BLANK = {
-  name: '', description: '', rules: '',
+  name: '', description: '', rules: '', prize: '',
   type: 'individual', metric: 'revenue',
   goal_mode: 'race', goal_target: '', tiers: [],
   credit_mode: 'both', credit_split_pct: 0.5,
@@ -57,6 +57,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
       setForm({
         ...BLANK, ...competition,
         description: competition.description ?? '', rules: competition.rules ?? '',
+        prize: competition.prize ?? '',
         goal_mode: competition.goal_mode ?? 'race',
         goal_target: competition.goal_target ?? '',
         tiers: (competition.tiers ?? []).map(t => ({ ...t, at: t.at ?? '', prize: t.prize ?? '' })),
@@ -87,7 +88,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
   const needsPicks = form.type !== 'company' && !isSquads
   // Team Average picks from every team head (incl. a director with directs,
   // same rule as the People chart); the older 'team' type keeps managers only.
-  const pickList = isTeamAvg ? teamHeads : form.type === 'team' ? managers : sellers
+  const pickBase = isTeamAvg ? teamHeads : form.type === 'team' ? managers : sellers
   const picked = new Set(form.participant_ids)
   // Team Average: who would count toward each picked team — the engine's own
   // roster rule (active members as of the window end ∪ anyone who earned
@@ -111,8 +112,75 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
   const rosterIds = new Set(pickedHeads.flatMap(h => rosterOf(h).map(u => u.id)))
   const strayExcluded = (form.excluded_ids || []).filter(id => !rosterIds.has(id))
 
+  // ── Who is in: searchable, grouped by team, deactivated people dropped ──
+  // DEACTIVATED PEOPLE ARE NO LONGER OFFERED (Dec 2026). The three pick lists
+  // filtered on role and the ghost rule and never looked at `active`, so every
+  // new contest listed everyone who had ever been on the roster — Jack Darrah
+  // and Axcel Fragoso among them, both long gone and both already named in
+  // `feed_non_reps` for the same reason.
+  //
+  // Two deliberate exceptions, because the flag is about who can be ADDED:
+  //   • someone ALREADY PICKED stays listed whatever their account says. They
+  //     competed; dropping them from the editor would rewrite a finished
+  //     standing the next time anyone saved the contest.
+  //   • `showGone` lists them on request — for a contest being entered late,
+  //     or to put back someone removed by accident.
+  // FLEX and AWAY reps (062) are untouched and stay selectable: they still
+  // sell, so they are a real choice. The rows tag them rather than hide them.
+  const [showGone, setShowGone] = useState(false)
+  const [pickQuery, setPickQuery] = useState('')
+  const heads = useMemo(() => teamCtx?.heads ?? headIdSet(users), [teamCtx, users])
+  const goneHidden = pickBase.filter(u => u.active === false && !picked.has(u.id)).length
+  // Grouped by CURRENT team — the picker is choosing people, and
+  // date-effective team history belongs to scoring, not to a roster list.
+  // Team and Team-Average contests pick TEAMS, which need no second grouping.
+  const grouped = !isTeamPick
+  const pickGroups = useMemo(() => {
+    const q = pickQuery.trim().toLowerCase()
+    const chosen = new Set(form.participant_ids)
+    const out = new Map()
+    for (const u of pickBase) {
+      if (u.active === false && !showGone && !chosen.has(u.id)) continue
+      const key = grouped ? teamKeyFor(u, heads) : '_all'
+      const head = key === '_all' || key === 'unassigned' ? null : usersById[key]
+      const label = !grouped ? 'All' : head ? teamLabel(head) : 'No team'
+      if (q && !`${u.name || ''} ${isTeamPick ? teamLabel(u) : label}`.toLowerCase().includes(q)) continue
+      if (!out.has(key)) out.set(key, { key, label, people: [] })
+      out.get(key).people.push(u)
+    }
+    for (const g of out.values()) {
+      // The head sits at the top of their own column, as on the People chart.
+      g.people.sort((a, b) => a.id === g.key ? -1 : b.id === g.key ? 1
+        : String(a.name || '').localeCompare(String(b.name || '')))
+    }
+    return [...out.values()].sort((a, b) => a.key === 'unassigned' ? 1 : b.key === 'unassigned' ? -1
+      : String(a.label).localeCompare(String(b.label)))
+  }, [pickBase, pickQuery, showGone, form.participant_ids, grouped, isTeamPick, heads, usersById])
+  const shownCount = pickGroups.reduce((n, g) => n + g.people.length, 0)
+
   function togglePick(id) {
     set('participant_ids', picked.has(id) ? form.participant_ids.filter(x => x !== id) : [...form.participant_ids, id])
+  }
+  // One click for a whole team — the reason the list is grouped at all.
+  function toggleGroup(g) {
+    const ids = g.people.map(u => u.id)
+    const allIn = ids.every(id => picked.has(id))
+    set('participant_ids', allIn
+      ? form.participant_ids.filter(id => !ids.includes(id))
+      : [...new Set([...form.participant_ids, ...ids])])
+  }
+  // What a picked id is called, whether it is a person or a team.
+  const pickLabel = (id) => {
+    const u = usersById[id]
+    if (!u) return '—'
+    return isTeamPick ? teamLabel(u) : (u.name || '—')
+  }
+  // The tag on a row: why this person is unusual, if they are.
+  const rowTag = (u) => {
+    if (u.active === false) return { text: 'deactivated', color: 'var(--neg)' }
+    if (isAway(u)) return { text: 'away', color: 'var(--mu)' }
+    if (isFlex(u)) return { text: 'flex', color: 'var(--warn)' }
+    return null
   }
   // Switching type swaps the pick list (reps ↔ managers ↔ all heads); keep only
   // picks that exist in the new list so a rep id can't linger as a "team".
@@ -201,6 +269,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
       name: form.name.trim(),
       description: form.description.trim() || null,
       rules: form.rules.trim() || null,
+      prize: form.prize.trim() || null,
       type: form.type,
       metric: form.metric,
       goal_mode: form.goal_mode,
@@ -257,6 +326,14 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
         <form onSubmit={handleSubmit} className="p-4 md:p-6 space-y-4 flex-1 flex flex-col">
           <Field label="Name *">
             <Inp required value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. Top Closer — March" />
+          </Field>
+
+          {/* The stake, in a few words (migration 064). It used to live inside
+              the Rules paragraph, where nothing could read it out, so no
+              contest showed what it was for above the fold. */}
+          <Field label="Prize">
+            <Inp value={form.prize} onChange={e => set('prize', e.target.value)}
+              placeholder={form.goal_mode === 'locker' ? 'The headline prize at the top of the ladder' : 'e.g. Steak dinner · Half-day Friday · $250'} />
           </Field>
 
           <div className="grid grid-cols-2 gap-3">
@@ -488,21 +565,99 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
                 <label className={eyebrow}>
                   {form.type === 'team' ? 'Teams (pick managers)' : isTeamAvg ? 'Teams competing' : 'Participants'}
                 </label>
-                <span className="text-[13px] text-bank-mu">{form.participant_ids.length} selected</span>
+                <span className="text-[13px] font-semibold text-bank-gold-tx">{form.participant_ids.length} in</span>
               </div>
-              <div className="rounded-lg max-h-52 overflow-y-auto" style={PANEL}>
-                {pickList.map(u => {
-                  const on = picked.has(u.id)
+
+              {/* WHO IS IN, visible without scrolling. "6 selected" was the
+                  only feedback the old list gave, so checking your picks meant
+                  scrolling back through 26 rows looking for ticks. */}
+              {form.participant_ids.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {form.participant_ids.map(id => (
+                    <span key={id} className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-full text-[13px] font-semibold text-bank-gold-tx" style={GOLD_WASH}>
+                      {pickLabel(id)}
+                      <button type="button" onClick={() => togglePick(id)} aria-label={`Remove ${pickLabel(id)}`}
+                        className="w-5 h-5 inline-flex items-center justify-center rounded-full text-bank-mu hover:text-bank-tx transition-colors">
+                        <X size={11} />
+                      </button>
+                    </span>
+                  ))}
+                  <button type="button" onClick={() => set('participant_ids', [])}
+                    className="px-2 py-1 text-[13px] font-semibold text-bank-mu hover:text-bank-tx transition-colors">Clear all</button>
+                </div>
+              )}
+
+              {/* Search, once the list is long enough to be worth searching. */}
+              {pickBase.length > 6 && (
+                <div className="flex items-center gap-2 px-2.5 mb-2 rounded-lg" style={{ ...SURFACE.well, borderRadius: 10 }}>
+                  <Search size={13} className="text-bank-fa flex-shrink-0" />
+                  <input type="text" value={pickQuery} onChange={e => setPickQuery(e.target.value)}
+                    placeholder={isTeamPick ? 'Search teams…' : 'Search people or teams…'} aria-label="Search people"
+                    className="flex-1 bg-transparent border-0 py-2 min-h-[40px] text-[13px] text-bank-tx placeholder-bank-fa focus:outline-none" />
+                  {pickQuery && (
+                    <button type="button" onClick={() => setPickQuery('')} aria-label="Clear search"
+                      className="text-bank-mu hover:text-bank-tx transition-colors flex-shrink-0"><X size={12} /></button>
+                  )}
+                </div>
+              )}
+
+              <div className="rounded-lg max-h-72 overflow-y-auto" style={PANEL}>
+                {pickGroups.map(g => {
+                  const ids = g.people.map(u => u.id)
+                  const inGroup = ids.filter(id => picked.has(id)).length
+                  const allIn = inGroup === ids.length
                   return (
-                    <button key={u.id} type="button" onClick={() => togglePick(u.id)} aria-pressed={on} className={checkRow}>
-                      <Box on={on} />
-                      <span className="text-[13px] text-bank-tx">{isTeamPick ? teamLabel(u) : u.name}</span>
-                      <span className="text-[12px] text-bank-fa ml-auto uppercase">{u.role}</span>
-                    </button>
+                    <div key={g.key}>
+                      {grouped && (
+                        <div className="sticky top-0 z-[1] flex items-center gap-2.5 px-3 py-1.5 border-b border-bank-line" style={SURFACE.raise}>
+                          <span className="text-[13px] font-bold text-bank-tx min-w-0 truncate">{g.label}</span>
+                          <span className="text-[12px] text-bank-fa whitespace-nowrap tabular-nums">{inGroup} of {ids.length} in</span>
+                          <button type="button" onClick={() => toggleGroup(g)}
+                            className="ml-auto text-[13px] font-semibold text-bank-gold-tx hover:underline whitespace-nowrap min-h-[32px]">
+                            {allIn ? 'Remove all' : `Add all ${ids.length}`}
+                          </button>
+                        </div>
+                      )}
+                      {g.people.map(u => {
+                        const on = picked.has(u.id)
+                        const tag = rowTag(u)
+                        return (
+                          <button key={u.id} type="button" onClick={() => togglePick(u.id)} aria-pressed={on} className={checkRow}>
+                            <Box on={on} />
+                            <span className="text-[13px] text-bank-tx min-w-0 truncate">{isTeamPick ? teamLabel(u) : u.name}</span>
+                            {tag && (
+                              <span className="text-[11px] font-bold uppercase tracking-wide px-1.5 rounded-full whitespace-nowrap flex-shrink-0"
+                                style={{ color: tag.color, border: `1px solid color-mix(in srgb, ${tag.color} 45%, transparent)` }}>{tag.text}</span>
+                            )}
+                            <span className="text-[12px] text-bank-fa ml-auto uppercase flex-shrink-0">{u.role}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
                   )
                 })}
-                {pickList.length === 0 && <div className="px-3 py-3 text-[13px] text-bank-mu">No people available.</div>}
+                {shownCount === 0 && (
+                  <div className="px-3 py-3 text-[13px] text-bank-mu">
+                    {pickQuery ? `Nobody matches “${pickQuery}”.` : 'No people available.'}
+                  </div>
+                )}
               </div>
+
+              {/* The escape hatch, named rather than silent — a list that just
+                  drops people must say that it did. */}
+              {goneHidden > 0 && (
+                <div className="flex items-center justify-between gap-3 mt-1.5">
+                  <p className="text-[13px] text-bank-mu">
+                    {showGone
+                      ? `${goneHidden} deactivated ${goneHidden === 1 ? 'person is' : 'people are'} listed.`
+                      : `${goneHidden} deactivated ${goneHidden === 1 ? 'person is' : 'people are'} not listed.`}
+                  </p>
+                  <button type="button" onClick={() => setShowGone(s => !s)}
+                    className="text-[13px] font-semibold text-bank-mu hover:text-bank-tx underline whitespace-nowrap min-h-[32px]">
+                    {showGone ? 'Hide them' : 'Show them anyway'}
+                  </button>
+                </div>
+              )}
 
               {/* Team Average: who counts toward each team's average. Untick a
                   part-timer and they leave BOTH sides — their deals stop

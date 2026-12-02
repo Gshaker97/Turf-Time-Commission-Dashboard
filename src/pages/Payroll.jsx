@@ -19,7 +19,13 @@ import { SURFACE, WARN_BORDER, KpiFigure, Eyebrow, Pill, PillGroup, PrimaryButto
 // Palette shorthands. Differences and deductions read in rose, flags in
 // amber, done states in sage; the run total is the page's one gold number.
 const POS = 'var(--pos)', WARN = 'var(--warn)', NEG = 'var(--neg)'
-const chip = (color) => ({ color, border: `1px solid ${color}66` })
+// NEVER concatenate an alpha suffix onto a CSS variable. Every caller here
+// passes a `var(--…)` (WARN / POS / var(--mu) / var(--tx)), so `${color}66`
+// produced `1px solid var(--warn)66` — invalid, which makes the browser drop
+// the WHOLE declaration and leaves the chip as bare coloured text with no
+// border. `color-mix` takes a var(); 40% matches what `66` meant. Same fault,
+// same fix, as the People-chart badges (migration 062 notes).
+const chip = (color) => ({ color, border: `1px solid color-mix(in srgb, ${color} 40%, transparent)` })
 const head = 'text-[13px] font-semibold uppercase tracking-wide text-bank-fa'
 
 const todayISO = () => format(new Date(), 'yyyy-MM-dd')

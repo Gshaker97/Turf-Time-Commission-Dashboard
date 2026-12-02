@@ -27,7 +27,9 @@ const fmtStamp = (d) => {
 }
 // Differences and the sheet's wrong value read in rose; the calculated value in ivory.
 const NEG = 'var(--neg)', WARN = 'var(--warn)', POS = 'var(--pos)'
-const tag = (color) => ({ color, background: 'transparent', border: `1px solid ${color}66` })
+// As in Payroll: `${color}66` on a `var(--…)` is invalid CSS and the border is
+// dropped entirely. Every caller here passes a variable. See the note there.
+const tag = (color) => ({ color, background: 'transparent', border: `1px solid color-mix(in srgb, ${color} 40%, transparent)` })
 
 export default function RequiresAudit() {
   const { profile, isAdmin } = useAuth()
