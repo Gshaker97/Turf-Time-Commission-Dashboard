@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 import { logClientError } from './lib/db'
+import { isBenignRejection } from './utils/benignRejection.js'
 
 // Errors outside React's render tree (event handlers, async) — report them too.
 // Skip the opaque cross-origin "Script error." (no message/stack — browser hides
@@ -12,8 +13,13 @@ window.addEventListener('error', (e) => {
   if (!e.error && (!e.message || e.message === 'Script error.')) return
   logClientError({ message: e.message, stack: e.error?.stack })
 })
-window.addEventListener('unhandledrejection', (e) =>
-  logClientError({ message: 'Unhandled rejection: ' + (e.reason?.message || String(e.reason)), stack: e.reason?.stack }))
+// A stolen auth lock is a RECOVERY, not an error — see benignRejection.js for
+// what it is and why reporting it was noise. Everything else still reports.
+window.addEventListener('unhandledrejection', (e) => {
+  const message = e.reason?.message || String(e.reason)
+  if (isBenignRejection(message)) return
+  logClientError({ message: 'Unhandled rejection: ' + message, stack: e.reason?.stack })
+})
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

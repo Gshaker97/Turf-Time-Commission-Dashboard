@@ -3225,6 +3225,45 @@ Watchdog then reports). Detect-and-notify only; it never edits data. Frontend si
 error/unhandledrejection handlers report crashes to `client_errors`
 (migration 020) via `logClientError` in db.js.
 
+**A STOLEN AUTH LOCK IS A RECOVERY, NOT AN ERROR** (Keaton, Dec 3 2026: "I keep
+receiving this error, what is it? … /deals: Unhandled rejection: Lock broken by
+another request with the 'steal' option."). Supabase serialises token refreshes
+behind a **Web Locks** lock and deliberately STEALS one that looks stuck, to
+recover from an orphaned holder; the browser then rejects whoever was holding
+it. Nothing is lost — the winning refresh completes and the read retries, and a
+refresh that genuinely fails raises the `tt-session-expired` banner instead. It
+reached the Watchdog only because `main.jsx` reported EVERY unhandled rejection.
+Two halves, and the first is the one that mattered:
+- **WE WERE MANUFACTURING THE CONTENTION.** The Deals page fires FOUR reads in
+  parallel (`Promise.all` over deals / payments / users / team changes), each
+  wrapped in `readWithAuthRetry` — so a token that lapsed on an idle tab made
+  all four bounce with a JWT error at the same moment and all four call
+  `supabase.auth.refreshSession()`. Four contenders for one lock; the queued
+  ones time out; the client steals to recover; the losers reject. **`singleFlight`
+  (`src/utils/singleFlight.js`) is the ONE rule** — concurrent callers share one
+  in-flight promise, so N callers cause ONE refresh. It **never rejects** (a
+  failure resolves to `null`): every call site treats a failed refresh as "carry
+  on and let the retry report the real error", and a rejection from a SHARED
+  promise lands on whichever caller happened not to await it — precisely the
+  unhandled rejection this exists to stop. It de-duplicates, it does NOT cache:
+  the slot clears on settle, so the next refresh an hour later really refreshes.
+- **`isBenignRejection` (`src/utils/benignRejection.js`)** then keeps the
+  recovery out of `client_errors`. **TWO wordings** — the browser's own
+  DOMException and the typed error newer auth-js converts it to — because which
+  one arrives depends on the auth-js version and which branch of its lock
+  handling the rejection takes. **Matched NARROWLY on purpose: it is a named
+  exception for one known-benign recovery, not a mute button.** Do not widen it
+  to "anything mentioning a lock" — `deadlock detected` and
+  `could not obtain lock on row` are real and must still report (asserted;
+  widening the regex to `/lock/i` fails the test).
+- 12 assertions (`test/singleFlight.test.mjs`, `test/benignRejection.test.mjs`),
+  mutation-checked four ways: removing the de-dup, never clearing the slot
+  (turning it into a cache), letting a failure reject, and widening the regex
+  each fail named tests. The FILTER is pinned in node rather than the browser
+  because `logClientError` no-ops in DEMO_MODE, so a browser pass could not
+  observe whether a rejection was reported — it only proved the pages still
+  render and the Deals table still loads through the changed retry path.
+
 ## Timestamps vs calendar days — a recurring bug class
 
 **Never `.slice(0, 10)` a timestamptz to get its calendar day.** Arizona is
