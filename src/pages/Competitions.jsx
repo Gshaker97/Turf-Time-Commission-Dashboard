@@ -104,6 +104,13 @@ function probeWidth(text, className, style) {
 }
 const LIVE_SCORE = { className: 'text-[13px] font-bold tabular-nums' }
 const LIVE_SUB   = { className: 'text-[13px] tabular-nums' }
+// THE COLUMNS ARE LEFT-ALIGNED, not right (per Keaton: "the 0.5 deals and 1
+// deal dont start in the same place"). Right-aligned, a fixed-width column
+// lines up the BOX while the text inside still begins wherever its own length
+// puts it — and on a deals contest neither end matches, because "1 deal" and
+// "0.5 deals" differ in the number AND the word. Left-aligned, every figure
+// starts on one x and the "· $…" beside it does too.
+//
 // Returned as a MINIMUM, never a fixed width. If a web font lands after the
 // measurement, or a value turns out a pixel wider than probed, the cell grows
 // and that one row sits slightly out of line — which is recoverable. A fixed
@@ -384,12 +391,12 @@ function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleCom
         )}
         {showMove && <span className="w-7 text-right flex-shrink-0"><Movement move={move} /></span>}
         {/* The viewer's own score is the one gold number on this page. */}
-        <span className="text-[13px] font-bold whitespace-nowrap tabular-nums text-right flex-shrink-0"
+        <span className="text-[13px] font-bold whitespace-nowrap tabular-nums flex-shrink-0"
           style={{ color: mine ? 'var(--gold-tx)' : 'var(--tx)', minWidth: cols?.score }}>
           {parts.primary}
         </span>
         {cols?.sub > 0 && (
-          <span className="text-[13px] text-bank-mu whitespace-nowrap tabular-nums text-right flex-shrink-0" style={{ minWidth: cols.sub }}>
+          <span className="text-[13px] text-bank-mu whitespace-nowrap tabular-nums flex-shrink-0" style={{ minWidth: cols.sub }}>
             {parts.sub ? `· ${parts.sub}` : ''}
           </span>
         )}
@@ -852,11 +859,11 @@ function CompetitionExportCard({ comp, deals, users, ghostIds, teamCtx }) {
                   {/* Same measured columns as the live card — this is the
                       image that gets pasted into a slide, so it is the one
                       that most needs the figures to line up. */}
-                  <span style={{ minWidth: exCols.score, textAlign: 'right', fontSize: 14, fontWeight: 700, color: '#ede7da', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                  <span style={{ minWidth: exCols.score, fontSize: 14, fontWeight: 700, color: '#ede7da', whiteSpace: 'nowrap', flexShrink: 0 }}>
                     {scoreParts(e, comp).primary}
                   </span>
                   {exCols.sub > 0 && (
-                    <span style={{ minWidth: exCols.sub, textAlign: 'right', fontSize: 12, color: '#a19e97', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                    <span style={{ minWidth: exCols.sub, fontSize: 12, color: '#a19e97', whiteSpace: 'nowrap', flexShrink: 0 }}>
                       {scoreParts(e, comp).sub ? `· ${scoreParts(e, comp).sub}` : ''}
                     </span>
                   )}

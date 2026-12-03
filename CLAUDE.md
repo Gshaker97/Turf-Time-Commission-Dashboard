@@ -1146,10 +1146,23 @@ making selections."
   after the measurement, or a value turns out a pixel wider than probed, the
   cell grows and that one row sits slightly out of line — recoverable. A fixed
   width would clip the figure instead, and a truncated number is worse than no
-  number. Asserted in the browser: on every live card each score column starts
-  AND ends at a single x, the second figure is its own column, the bars start
-  at one x, and nothing is clipped. Mutation-checked — reverting the score to
-  auto width fails the test on two cards.
+  number.
+- **THE COLUMNS ARE LEFT-ALIGNED, not right** (per Keaton, on the first
+  attempt: "still not balanced. the 0.5 deals and 1 deal dont start in the same
+  place"). A fixed-width RIGHT-aligned column lines up the BOX while the text
+  inside still begins wherever its own length puts it — measured on the live
+  revenue card, three rows started at x 699, 707 and 736 inside one aligned
+  column. On a deals contest neither end matches either, because "1 deal" and
+  "0.5 deals" differ in the number AND the word. Left-aligned, every figure
+  starts on one x and the "· $…" beside it does too.
+- **MEASURE THE GLYPHS, NOT THE BOX.** The first version of this test asserted
+  `getBoundingClientRect().left` on the score SPAN — which is the column, so it
+  reported one x and passed while the text inside was visibly ragged. That is
+  how a wrong fix shipped with a green test. The test now takes a `Range` over
+  the span's contents, which gives the ink, and it SKIPS a card whose figures
+  are all the same length rather than banking a pass that proves nothing
+  (equal-length strings line up under any alignment). Mutation-checked:
+  restoring `text-right` makes the revenue card report three different x.
 - **The builder (`CompetitionModal`):**
   - **DEACTIVATED PEOPLE ARE NO LONGER OFFERED.** The three pick lists filtered
     on role and the ghost rule and never looked at `active`, so every new
