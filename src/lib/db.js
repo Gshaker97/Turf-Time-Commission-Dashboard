@@ -4,6 +4,7 @@
  * in live mode it queries Supabase. No page should import `supabase` directly.
  */
 import { supabase as rawSupabase, DEMO_MODE } from './supabase'
+import { singleFlight } from '../utils/singleFlight.js'
 
 // ── READ-ONLY MODE (viewing as another user) ─────────────────
 // While an admin is impersonating a rep the browser holds that rep's real
@@ -117,6 +118,25 @@ const DEAL_SELECT = `
 //
 // Now the column is named in a real error, so the caller reverts and says so.
 // Losing an edit quietly is far worse than refusing it out loud.
+// ── ONE REFRESH AT A TIME ────────────────────────────────────────────────
+// The Deals page fires FOUR reads in parallel (deals / payments / users /
+// team changes). When the token has lapsed on an idle tab, all four bounce
+// with a JWT error at the same moment — and each used to call
+// `refreshSession()` itself, so four refreshes raced for one session.
+//
+// Supabase serialises refreshes behind a Web Locks lock, so the extra callers
+// queue; if one waits too long its client STEALS the lock to recover, and the
+// browser rejects the losers with "Lock broken by another request with the
+// 'steal' option." Nothing was ever lost — the winning refresh completes and
+// the read retries — but it surfaced as a frontend error in `client_errors`
+// and the Watchdog warned on it hourly. We were manufacturing the contention.
+//
+// `singleFlight` is the one rule and is tested on its own — N callers cause
+// ONE refresh and all await it, and it never rejects. DEMO_MODE has no client
+// at all, so the call resolves to null and the caller carries on.
+const refreshOnce = singleFlight(() =>
+  (supabase?.auth?.refreshSession ? supabase.auth.refreshSession() : null))
+
 async function writeWithSchemaFallback(run, payload) {
   let res = await run(payload)
   // Expired-session recovery: an access token that lapsed while the tab sat
@@ -124,7 +144,7 @@ async function writeWithSchemaFallback(run, payload) {
   // and retry before giving up, so "I came back to the tab and nothing saves"
   // heals itself instead of requiring a reload.
   if (res?.error && /jwt|token|expired/i.test(res.error.message || '')) {
-    try { await supabase.auth.refreshSession() } catch { /* fall through to the original error */ }
+    await refreshOnce()
     res = await run(payload)
   }
   const col = res?.error && /Could not find the '([^']+)' column/.exec(res.error.message || '')?.[1]
@@ -145,7 +165,7 @@ async function writeWithSchemaFallback(run, payload) {
 async function readWithAuthRetry(run) {
   let res = await run()
   if (res?.error && /jwt|token|expired/i.test(res.error.message || '')) {
-    try { await supabase.auth.refreshSession() } catch { /* session gone */ }
+    await refreshOnce()
     res = await run()
     if (res?.error && /jwt|token|expired/i.test(res.error.message || '')) {
       try { window.dispatchEvent(new Event('tt-session-expired')) } catch { /* SSR/test */ }
