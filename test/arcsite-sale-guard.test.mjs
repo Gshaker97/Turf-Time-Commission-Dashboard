@@ -226,6 +226,29 @@ test('a final page that reaches GHL\'s own total is complete even when meta.next
   assert.equal(s2.complete, false); assert.equal(s2.status, 'incomplete')
 })
 
+test('a total that is an exact multiple of the page size completes through the empty page behind GHL\'s last cursor (live GHL shape, Dec 5 2026)', async () => {
+  // 16 full pages reach total 1600; page 16 still offers a nextPageUrl, and page 17 is empty with the usual nextPage: 2 lie.
+  const row = i => ({ id: 'o' + i, contactId: 'c' + i, status: 'open', customFields: [] })
+  const TOTAL = 1600
+  const pages = []
+  for (let p = 0; p < 16; p++) pages.push({ opportunities: Array.from({ length: 100 }, (_, i) => row(p * 100 + i)), meta: { total: TOTAL, nextPageUrl: `${ORIGIN}/opportunities/search?location_id=${LOC}&limit=100&startAfterId=o${p * 100 + 99}&startAfter=${p + 1}` } })
+  pages.push({ opportunities: [], meta: { total: TOTAL, nextPageUrl: null, startAfterId: null, startAfter: null, currentPage: 1, nextPage: 2, prevPage: null } })
+  let n = 0
+  const get = async () => pages[Math.min(n++, pages.length - 1)]
+  const s = await scanLocationOpportunities({ get, locationId: LOC, origin: ORIGIN, projectIdOf: () => '', limit: 100, maxPages: 300, stopAtProjectId: '282300048408160' })
+  assert.equal(s.complete, true); assert.equal(s.status, 'absent'); assert.equal(s.opportunities.length, TOTAL); assert.equal(n, 17)
+  // the Project ID sitting on the last full page is still found
+  const found = pages.map(pg => ({ ...pg, opportunities: pg.opportunities.map(o => o.id === 'o1599' ? { ...o, customFields: [{ id: 'project', value: '282300048408160' }] } : o) }))
+  n = 0
+  const s3 = await scanLocationOpportunities({ get: async () => found[Math.min(n++, found.length - 1)], locationId: LOC, origin: ORIGIN, projectIdOf: pidOf, limit: 100, maxPages: 300, stopAtProjectId: '282300048408160' })
+  assert.equal(s3.complete, true); assert.equal(s3.status, 'found'); assert.equal(s3.found.id, 'o1599')
+  // a page behind the cursor that carries rows past the total still blocks
+  const over = pages.slice(0, 16).concat([{ opportunities: [row(9999)], meta: { total: TOTAL, nextPageUrl: null, nextPage: 2 } }])
+  n = 0
+  const s2 = await scanLocationOpportunities({ get: async () => over[Math.min(n++, over.length - 1)], locationId: LOC, origin: ORIGIN, projectIdOf: () => '', limit: 100, maxPages: 300, stopAtProjectId: 'x' })
+  assert.equal(s2.complete, false); assert.equal(s2.status, 'uncertain')
+})
+
 test('claimAlert survives a store that returns JSONB key order (Postgres reorders object keys)', async () => {
   const jsonbOrder = v => Array.isArray(v) ? v.map(jsonbOrder) : (v && typeof v === 'object') ? Object.fromEntries(Object.keys(v).sort((a, b) => a.length - b.length || (a < b ? -1 : 1)).map(k => [k, jsonbOrder(v[k])])) : v
   const mem = new Map()
