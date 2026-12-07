@@ -522,7 +522,10 @@ export default function Deals() {
       />}
 
       {/* KPI row — 2-col on mobile */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+      {/* Five across waits for `lg` — at `md` each tile has ~100px inside it,
+          which clipped the "Commissions" label and TRUNCATED the money
+          ("$40,500.00" → "$40,50…"). See the KpiFigure note on the pair. */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
         <KpiCard label="Revenue"
           value={fmt(kpis.baseline)}       valueLabel="Baseline"
           value2={fmt(kpis.totalJobPrice)} value2Label="Job Price" />

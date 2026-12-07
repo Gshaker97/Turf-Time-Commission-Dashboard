@@ -215,7 +215,7 @@ function HeaderMenu({ col, sortKey, sortDir, onSort, active, renderFilter }) {
 function FilterRow({ label, active, onClick }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={active}
-      className="w-full flex items-center justify-between gap-2 px-2 py-1.5 min-h-[44px] lg:min-h-0 rounded-lg text-left hover:bg-bank-raise transition-colors">
+      className="w-full flex items-center justify-between gap-2 px-2 py-1.5 min-h-[44px] xl:min-h-0 rounded-lg text-left hover:bg-bank-raise transition-colors">
       <span className={`text-[13px] truncate ${active ? 'text-bank-gold-tx font-semibold' : 'text-bank-tx'}`}>{label}</span>
       {active && <Check size={12} className="text-bank-gold-tx flex-shrink-0" />}
     </button>
@@ -275,7 +275,7 @@ function DateField({ label, value, field, dealId, canEdit, onUpdate, deriveExtra
               const v = e.target.value || null
               onUpdate(dealId, { [field]: v, ...(deriveExtra ? deriveExtra(v) : null) })
             }}
-            className={`text-[13px] border-0 outline-none cursor-pointer hover:text-bank-tx focus:text-bank-tx transition-colors w-[112px] min-h-[44px] lg:min-h-0 rounded px-1 ${missing ? '' : 'bg-transparent text-bank-mu'}`}
+            className={`text-[13px] border-0 outline-none cursor-pointer hover:text-bank-tx focus:text-bank-tx transition-colors w-[112px] min-h-[44px] xl:min-h-0 rounded px-1 ${missing ? '' : 'bg-transparent text-bank-mu'}`}
             style={missing ? { color: 'var(--warn)', background: 'rgba(210,160,116,0.12)' } : undefined}
           />
           {/* The slot is ALWAYS there, empty or not. Rendering the × only for a
@@ -286,7 +286,7 @@ function DateField({ label, value, field, dealId, canEdit, onUpdate, deriveExtra
             {value && (
               <button type="button" title={`Clear ${label.toLowerCase()} date`} aria-label={`Clear ${label.toLowerCase()} date`}
                 onClick={() => onUpdate(dealId, { [field]: null, ...(deriveExtra ? deriveExtra(null) : null) })}
-                className="text-bank-fa hover:text-bank-neg transition-colors leading-none px-1 min-w-[28px] min-h-[44px] lg:min-w-0 lg:min-h-0">×</button>
+                className="text-bank-fa hover:text-bank-neg transition-colors leading-none px-1 min-w-[28px] min-h-[44px] xl:min-w-0 xl:min-h-0">×</button>
             )}
           </span>
         </span>
@@ -345,7 +345,7 @@ function DeductionTag({ amount, deal }) {
       <button
         ref={btnRef}
         onClick={openPopover}
-        className="text-[13px] font-bold hover:underline tabular-nums min-h-[44px] lg:min-h-0"
+        className="text-[13px] font-bold hover:underline tabular-nums min-h-[44px] xl:min-h-0"
         style={{ color: 'var(--neg)' }}
         title="View deduction reason"
       >
@@ -626,7 +626,7 @@ function InlineSelectCell({ value, options, field, canEdit, dealId, onUpdate, co
   if (!canEdit) return display
 
   return (
-    <div className="relative inline-block cursor-pointer min-h-[44px] lg:min-h-0 flex items-center">
+    <div className="relative inline-block cursor-pointer min-h-[44px] xl:min-h-0 flex items-center">
       {display}
       <select
         key={value ?? ''}
@@ -811,7 +811,7 @@ function NotesThread({ deal, profile, users, onCountChange }) {
                   <div className="flex items-center gap-2">
                     <PrimaryButton onClick={() => saveEdit(n.id)} disabled={!editText.trim() || editText.trim() === n.body} className="px-3 py-1.5">Save</PrimaryButton>
                     <button onClick={() => { setEditId(null); setEditText('') }}
-                      className="text-[13px] text-bank-mu hover:text-bank-tx min-h-[44px] lg:min-h-0 px-1">Cancel</button>
+                      className="text-[13px] text-bank-mu hover:text-bank-tx min-h-[44px] xl:min-h-0 px-1">Cancel</button>
                   </div>
                 </div>
               ) : (
@@ -870,7 +870,7 @@ function NotesButton({ count, hasLegacy, open, onClick, compact = false }) {
   const any = hasLegacy || count > 0
   return (
     <button onClick={onClick} title="Notes" aria-label="Notes" aria-expanded={open}
-      className={`inline-flex items-center gap-1 rounded-lg transition-colors ${compact ? 'min-w-[44px] min-h-[44px] justify-center' : 'px-2 py-1 min-h-[44px] lg:min-h-0'} ${any ? 'text-bank-tx' : 'text-bank-fa'} hover:text-bank-gold-tx hover:bg-bank-raise`}>
+      className={`inline-flex items-center gap-1 rounded-lg transition-colors ${compact ? 'min-w-[44px] min-h-[44px] justify-center' : 'px-2 py-1 min-h-[44px] xl:min-h-0'} ${any ? 'text-bank-tx' : 'text-bank-fa'} hover:text-bank-gold-tx hover:bg-bank-raise`}>
       <MessageSquare size={14} />
       {count > 0 && <span className="text-[13px] font-semibold tabular-nums">{count}</span>}
     </button>
@@ -1054,10 +1054,25 @@ export default function DealTable({
   const rowBg = (i) => (i % 2 === 0 ? 'var(--card)' : 'var(--bg)')
 
   return (
-    <div className="rounded-2xl overflow-hidden" style={{ ...SURFACE.card, color: 'var(--tx)' }}>
+    // THE WRAPPER SCROLLS, IT DOES NOT CLIP. `overflow-hidden` was here for the
+    // rounded corners, and it silently ATE the right-hand end of the table:
+    // the table's minimum content width is 1271px, so on any window under
+    // ~1390px the Commission column and the WHOLE Actions column (Notes, Edit,
+    // Hide, Delete) were painted outside the box with no way to scroll to them
+    // — measured 361px cut at 1024, 252 at 1133, 205 at 1180, 105 at 1280 and
+    // 19 at 1366. Every iPad in landscape, and every laptop window under about
+    // 1390, lost those four buttons entirely. `overflow-x-auto` keeps the
+    // corners and makes the remainder reachable at any width.
+    <div className="rounded-2xl overflow-x-auto" style={{ ...SURFACE.card, color: 'var(--tx)' }}>
 
-      {/* Desktop table (lg+) — auto layout: each column sizes to its content. */}
-      <table className="w-full hidden lg:table">
+      {/* THE TABLE IS xl+ (1280), NOT lg. It needs 1271px of its own, so at lg
+          it could only ever be a clipped or scrolling stub — and a tablet has
+          the CARD layout below, which carries every field AND every action in
+          a shape built for that width. One breakpoint decides "desktop
+          pointer layout" for this whole component; the touch-target rules
+          (min-h-[44px] … xl:min-h-0) switch on the same line so an iPad never
+          gets desktop-sized hit areas while it is still showing cards. */}
+      <table className="w-full hidden xl:table">
         <thead>
           <tr style={{ background: 'var(--raise)', borderBottom: '1px solid var(--line)' }}>
             {cols.map(col => (
@@ -1168,7 +1183,7 @@ export default function DealTable({
       {/* Phone / tablet (below lg): the header menus live in the desktop table,
           so the same sorts are offered here as a picker; filters (office,
           payment, status, reps, dates) are the filter bar above the list. */}
-      <div className="lg:hidden flex items-center gap-2 px-4 py-2 border-b border-bank-line" style={{ background: 'var(--raise)' }}>
+      <div className="xl:hidden flex items-center gap-2 px-4 py-2 border-b border-bank-line" style={{ background: 'var(--raise)' }}>
         <label htmlFor="deal-sort" className="text-[13px] text-bank-fa whitespace-nowrap">Sort by</label>
         <select id="deal-sort" value={sortKey} onChange={e => onSort(e.target.value, sortDir)}
           className="text-[13px] px-2 py-2 min-h-[44px] rounded-lg text-bank-tx focus:outline-none flex-1 min-w-0" style={SURFACE.well}>
@@ -1180,7 +1195,7 @@ export default function DealTable({
           {sortDir === 'asc' ? <ChevronUp size={14} /> : <ChevronDown size={14} />}{sortDir === 'asc' ? 'Asc' : 'Desc'}
         </button>
       </div>
-      <div className="lg:hidden divide-y divide-bank-line">
+      <div className="xl:hidden divide-y divide-bank-line">
         {deals.map(deal => (
           <DealCard key={deal.id} deal={deal} canEdit={canEdit} canVerify={canVerify}
             onEdit={onEdit} onDelete={onDelete} onToggleHidden={onToggleHidden} onUpdate={onUpdate} onSplit={onSplit} dupeIds={dupeIds}

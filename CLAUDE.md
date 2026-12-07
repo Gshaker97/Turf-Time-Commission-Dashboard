@@ -3283,6 +3283,70 @@ tomorrow for every move made after 5pm. Note also that a DATE rendered via
 of Greenwich — `fmtDay` in `utils/teamMove.js` splits the string instead,
 which is why it exists.
 
+## Tablet / narrow-laptop layout (Dec 2026)
+
+Per Keaton: "The site doesn't fit on my iPad screen. Certain elements are cut
+off and inaccessible." Four separate defects, all MEASURED across eight
+viewports (768×1024, 810×1080, 820×1180, 834×1112, 1024×768, 1080×810,
+1180×820, 1366×1024) on ten pages — never judged by eye.
+
+- **AN iPAD IS NOT A PHONE AND NOT A DESKTOP, and `lg` is the wrong place to
+  draw the line.** Tailwind's `lg` is 1024, which every iPad meets in
+  LANDSCAPE — so the desktop table rendered on a screen 250px too narrow to
+  hold it. **iPad widths run 744–1366: above `md`, below `xl`.** Any layout
+  that needs more than ~1100px belongs at `xl`, not `lg`.
+- **`overflow-hidden` ATE THE ACTIONS COLUMN.** The Deals table wrapper
+  carried it for the rounded corners, and the table's minimum content width
+  is **1271px** — so on any window under ~1390px the Commission column and
+  the WHOLE Actions column (Notes, Edit, Hide, Delete) were painted outside
+  the box **with no way to scroll to them**: measured 361px cut at 1024,
+  252 at 1133, 205 at 1180, 105 at 1280, 19 at 1366. **29 buttons were
+  unreachable** on a landscape iPad. This is the literal "cut off and
+  inaccessible" and it hit laptops too, not just tablets.
+  - The wrapper is now **`overflow-x-auto`**: it SCROLLS, it does not clip.
+    That is the safety net, and it must stay — nothing may ever be
+    unreachable at any width.
+  - The table itself moved to **`xl:table`** (and both card blocks to
+    `xl:hidden`), so an iPad gets the CARD layout, which carries every field
+    AND every action with no horizontal scrolling at all. The scroll net
+    only catches the 1280–1390 laptop band.
+  - 8 `lg:min-[hw]-0` touch-target overrides moved to `xl:` with it, or the
+    cards would have rendered with desktop-sized hit areas.
+- **A LABEL CLIPS BEFORE ITS NUMBER DOES.** The Dashboard and Deals KPI rows
+  were `md:grid-cols-5`, which at 768px gives each tile ~100px for a label
+  needing **103px** — so every caption truncated on a portrait iPad. Now
+  `md:grid-cols-3 lg:grid-cols-5`.
+- **`flex-wrap` CANNOT WRAP CHILDREN THAT ARE `min-w-0`.** `KpiFigure`'s pair
+  of figures already had `flex-wrap` and it could never fire: both children
+  were `min-w-0`, so instead of wrapping they SHRANK and the `truncate` on
+  each took over — **"$40,500.00" rendered as "$40,50…"** (measured: needs
+  137px, had 100). A truncated number that still looks like a number is the
+  worst failure on this site; the fix is `min-w-[9rem] flex-1` on each half so
+  the pair stacks when it cannot sit side by side.
+- **TOUCH SIZING ASKS THE POINTER, NOT THE WIDTH.** An iPad is a finger at
+  1180px just as much as at 768. `@media (pointer: coarse)` in `index.css`
+  raises the 44px floors; under `pointer: fine` the same controls stay 26×26,
+  so the desktop is untouched. Verified both ways in Chromium.
+  **THE CLASS SELECTOR IS DOUBLED (`.min-h-\[44px\].min-h-\[44px\]`) and that
+  is load-bearing**: source order alone loses, because Tailwind emits its
+  responsive variants AFTER this file's rules (measured in the built CSS — the
+  coarse block landed at byte 27169 and `.md\:min-h-0` at 32965). Doubling
+  takes specificity to (0,2,0) without `!important`. **Same fault class as
+  `uppercase` on a header button and the Payroll `compact` prop: a utility
+  that merely appears later in the class attribute does not win.**
+- **Payroll's Commission header clipped at EVERY width** — it needs 91px and
+  had `w-[86px]`. Now 96. Not tablet-specific; found by the same sweep.
+- Verified: the survey is **CLEAN** across all 8 viewports × 10 pages (was 6
+  findings including the 29 unreachable buttons), and **mutation-checked** —
+  reverting `overflow-x-auto`, `xl:table` or the Deals grid brings every
+  finding back. Desktop regression at 1440/1600/1920 shows `scrollNeeded: 0`
+  and no page-level overflow anywhere; 1280 now scrolls 105px instead of
+  hiding it. Sub-44px touch targets dropped from 24 to 4.
+- Known, NOT fixed: four small controls remain under 44px ("All Reps" 150×36,
+  "Notes" 30×44, "Clear sale date" 28×44, and one unlabeled 28×28), and at
+  320px the shared layout still scrolls sideways (pre-existing, documented
+  under the Competitions revamp — 320px is not a width this app holds).
+
 ## Known low-severity items (not yet addressed)
 
 - `getMonths` / `monthRange` slice dates in UTC, which can be off-by-one at

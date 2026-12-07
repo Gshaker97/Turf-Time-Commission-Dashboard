@@ -74,3 +74,27 @@
   ::-webkit-scrollbar-thumb { background: #333; border-radius: 9999px; }
   ::-webkit-scrollbar-thumb:hover { background: #444; }
 }
+
+/* ── A TOUCH DEVICE IS A TOUCH DEVICE AT ANY WIDTH ────────────────────────
+   87 controls across the app are sized `min-h-[44px] md:min-h-0` — a 44px
+   finger target on a phone, tightened for a mouse from 768px up. WIDTH WAS
+   ALWAYS A PROXY FOR "IS THIS A FINGER", and it is wrong for exactly one
+   device: an iPad is 768-1366px wide and coarse-pointered the whole way, so
+   every one of those controls collapsed to 26px on the device that most needs
+   the 44 — the Deals row actions measured 26x26 (Apple's own minimum is 44).
+
+   `pointer: coarse` asks the real question, so a mouse still gets the compact
+   layout at any width and a finger always gets a target it can hit. These sit
+   after `@tailwind utilities` deliberately: they tie with the `md:` variants
+   on specificity, so source order is what decides, and a touchscreen must win.
+   Keep them last in this file. */
+@media (pointer: coarse) {
+  /* The class is DOUBLED to raise specificity to (0,2,0). Source order alone
+     does not work here: Tailwind emits its responsive variants after this
+     file's own rules (measured in the built CSS — the coarse block landed at
+     27169 and `.md\:min-h-0` at 32965), so an equal-specificity rule loses
+     however late it is written. Doubling beats the variant without `!important`
+     and without touching 87 call sites. */
+  .min-h-\[44px\].min-h-\[44px\] { min-height: 44px; }
+  .min-w-\[44px\].min-w-\[44px\] { min-width: 44px; }
+}
