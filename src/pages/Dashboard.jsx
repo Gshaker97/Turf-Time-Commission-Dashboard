@@ -907,8 +907,13 @@ export default function Dashboard() {
         </Card>
       )}
 
-      {/* ── KPI cards — 1-col on phones, row on md+ ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+      {/* ── KPI cards — 1 / 2 / 3 / 5 across ──
+          FIVE across started at `md` (768), which leaves ~100px inside each
+          tile — and "Commissions" at `tracking-wider` needs 103, so the label
+          was clipped on every iPad in portrait (measured 103 > 100 at 820).
+          A tile's label must never be the thing that doesn't fit, so the
+          five-up waits for `lg`, where there is ~140px to put it in. */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
         <KpiFigure label="Revenue"
           value={fmt(totals.baseline)}    valueLabel="Baseline"
           value2={fmt(totals.totalPrice)} value2Label="Job Price"

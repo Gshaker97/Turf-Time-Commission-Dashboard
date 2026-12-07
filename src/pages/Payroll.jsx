@@ -1708,7 +1708,7 @@ export default function Payroll() {
                 <span style={COL.person} className={`hidden lg:block min-w-0 ${head}`}>Closer</span>
                 <span className={`hidden xl:block w-[86px] flex-shrink-0 ${head}`}>Overrides</span>
                 <span className={`hidden xl:block w-[76px] flex-shrink-0 text-right ${head}`}>Baseline</span>
-                <span className={`w-[86px] flex-shrink-0 text-right ${head}`}>Commission</span>
+                <span className={`w-[96px] flex-shrink-0 text-right ${head}`}>Commission</span>
                 <span style={colStatus} className={`hidden sm:block ${head}`}>Status</span>
                 <span style={COL.act} />
               </div>
@@ -1764,7 +1764,7 @@ export default function Payroll() {
                     </span>
                     <span className="hidden xl:block w-[76px] flex-shrink-0 text-right text-[13px] text-bank-mu tabular-nums">{fmt(a.baseline)}</span>
 
-                    <span className="text-[13px] font-bold text-bank-tx flex-shrink-0 w-[86px] text-right tabular-nums">
+                    <span className="text-[13px] font-bold text-bank-tx flex-shrink-0 w-[96px] text-right tabular-nums">
                       {fmt(a.totalCommission)}
                       {a.deduction > 0 && (
                         <span className="block text-[12px] font-semibold" style={{ color: NEG }}>−{fmt(a.deduction)}</span>
