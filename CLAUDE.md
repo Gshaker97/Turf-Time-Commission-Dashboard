@@ -1702,14 +1702,32 @@ in range, a rep who left) falls back to company rather than rendering empty.
   - **TWO revenue columns, deliberately.** `Revenue` is owner-credited (the
     deals they OWN — the site's one definition everywhere else). `Total
     Revenue` adds the baseline of deals they CLOSED for another setter
-    (`totalRevenue = revenue + leadRevenue`), with a "+$X closed" sub-line
-    when the two differ. Without it a pure closer reads $0 revenue while
-    having closed six deals — per Keaton, "closers who are closing leads can
-    see the total revenue they're involved in". A self-gen counts ONCE.
+    (`totalRevenue = revenue + leadRevenue`). Without it a pure closer reads
+    $0 revenue while having closed six deals — per Keaton, "closers who are
+    closing leads can see the total revenue they're involved in". A self-gen
+    counts ONCE.
+    **It renders as ONE COMBINED FIGURE — no "+$X closed" sub-line** (per
+    Keaton, Dec 8 2026: "i dont like how it displays self gen rev + leads
+    closed rev. I'd like the column to be just one number of the two combined
+    since we already have a column for self gen deals"). The sub-line showed
+    the `leadRevenue` half under the total on every row where the two differed
+    — which re-stated a PART of the number directly beneath it, in the one
+    column whose whole job is to be the WHOLE. The breakdown is still fully
+    readable across the row: `Revenue` is the owner-credited half, and
+    **Set Deals · Self-Gen · Leads Closed** already partition where it came
+    from, which is the "we already have a column" he means. Removed in BOTH
+    places — the desktop cell and the phone expander, which rendered it as
+    `(+$X closed)` inline. The Copy-table export never carried it, so the
+    three surfaces now agree.
     **Total Revenue is a PER-PERSON figure: never sum it across a team**, as a
     deal whose setter AND closer are both on that team would count twice.
     That is why the leaderboard has no total row and the drill table does not
     carry this column.
+    The column is `text-right` and every cell is a pure money figure, so the
+    RIGHT edges align (decimal alignment) and a varying left edge is correct —
+    **the opposite of the Competitions board**, whose cells mix words and
+    numbers ("1 deal" vs "0.5 deals") and therefore align LEFT. Don't carry
+    that fix over to here.
   - **THE "DEALS" COLUMN IS GONE — the three counts are a flat partition**
     (per Keaton: "i get confused looking at deals, self gens, leads closed.
     the deals section specifically is what messes with me"). The layout was

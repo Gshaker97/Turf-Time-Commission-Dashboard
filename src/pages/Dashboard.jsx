@@ -1144,10 +1144,12 @@ export default function Dashboard() {
                           <td className={`${TD} text-bank-tx font-semibold`}>
                             {fmt(r.revenue)}<Delta cur={r.revenue} prev={r.prev?.revenue} />
                           </td>
-                          <td className={`${TD} text-bank-mu`}>
-                            {fmt(r.totalRevenue)}
-                            {r.leadRevenue > 0 && <span className={TD_SUB}>+{fmt(r.leadRevenue)} closed</span>}
-                          </td>
+                          {/* ONE COMBINED FIGURE, no "+$X closed" sub-line (per Keaton: "I'd like
+                              the column to be just one number of the two combined"). `totalRevenue`
+                              IS revenue + leadRevenue, so the sub-line only re-stated a part of it
+                              — and the counts beside it (Set Deals / Self-Gen / Leads Closed)
+                              already say where the revenue came from. */}
+                          <td className={`${TD} text-bank-mu`}>{fmt(r.totalRevenue)}</td>
                           <td className={`${TD} text-bank-mu`}>{r.setForOthers}</td>
                           <td className={`${TD} text-bank-mu`}>{r.selfGen}</td>
                           <td className={`${TD} text-bank-mu`}>{r.leadCloses}</td>
@@ -1177,7 +1179,7 @@ export default function Dashboard() {
                         meta={isCompany(scope) && r.team ? r.team : null}
                         right={<RowRight revenue={r.revenue} deals={r.setForOthers + r.selfGen} />}>
                         <div className="grid grid-cols-2 gap-x-4 gap-y-2 px-4 py-3" style={{ background: 'var(--bg)' }}>
-                          {[['Revenue', fmt(r.revenue)], ['Total Revenue', fmt(r.totalRevenue) + (r.leadRevenue > 0 ? ` (+${fmt(r.leadRevenue)} closed)` : '')],
+                          {[['Revenue', fmt(r.revenue)], ['Total Revenue', fmt(r.totalRevenue)],
                             ['Set Deals', r.setForOthers], ['Self-Gen', r.selfGen], ['Leads Closed', r.leadCloses], ['Commission', fmt(r.commission)]].map(([l, v]) => (
                             <div key={l} className="min-w-0"><p className="text-[13px] text-bank-fa">{l}</p><p className="text-[13px] font-semibold text-bank-tx tabular-nums">{v}</p></div>
                           ))}
