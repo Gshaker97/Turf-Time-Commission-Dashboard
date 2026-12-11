@@ -86,7 +86,10 @@ const TEAM_COLS = [
   { key: 'deals',   label: 'Deals',       value: r => String(r.deals) },
   { key: 'doors',   label: 'Doors',       value: r => (r.doors ?? 0).toLocaleString() },
   { key: 'set',     label: 'Appts set',   value: r => String(r.set ?? 0) },
-  { key: 'close',   label: 'Close ratio', value: r => pct(r.setCloseRate), sub: r => r.set ? `${r.deals} of ${r.set} set` : 'nothing set' },
+  // Held, not booked -- ONE definition of "Close ratio" across both pages
+  // (per Keaton, Dec 11 2026). "Sets closed" above is a different, honestly
+  // labelled SETTER metric and still divides by sets.
+  { key: 'close',   label: 'Close ratio', value: r => pct(r.heldCloseRate), sub: r => (r.setRan ?? 0) > 0 ? `${r.deals} of ${r.setRan} held` : (r.set ? 'none held yet' : 'nothing set') },
   { key: 'commission', label: 'Commission', value: r => fmt(r.commission) },
 ]
 
@@ -301,7 +304,7 @@ export default function AdvancedStats() {
                 <ChevronDown size={14} className={`text-bank-fa transition-transform ${openTeam === t.id ? '' : '-rotate-90'}`} />
                 <span className="text-[13px] font-bold text-bank-tx">{t.name}</span>
                 <span className="text-[13px] text-bank-mu">· {t.rows.length} {t.rows.length === 1 ? 'person' : 'people'}</span>
-                <span className="ml-auto text-[13px] text-bank-tx tabular-nums hidden sm:block">{fmt(t.revenue)} · {t.deals} deals · {t.set ?? 0} set · {pct(t.setCloseRate)}</span>
+                <span className="ml-auto text-[13px] text-bank-tx tabular-nums hidden sm:block">{fmt(t.revenue)} · {t.deals} deals · {t.set ?? 0} set · {pct(t.heldCloseRate)}</span>
               </button>
               {openTeam === t.id && (
                 <div className="px-2 pb-3" style={{ background: 'var(--bg)' }}>
@@ -312,8 +315,8 @@ export default function AdvancedStats() {
                     cols={SETTER_COLS.slice(0, 1).concat([
                       { key: 'deals', label: 'Deals', value: r => String(r.deals) },
                       SETTER_COLS[1], SETTER_COLS[2],
-                      { key: 'ratio', label: 'Close ratio', value: r => isCloser(usersById[r.id]?.sales_role) && !isSetter(usersById[r.id]?.sales_role) ? pct(r.closerCloseRate) : pct(r.setCloseRate),
-                        sub: r => isCloser(usersById[r.id]?.sales_role) && !isSetter(usersById[r.id]?.sales_role) ? ((r.ran ?? 0) > 0 ? `${r.closes ?? 0} of ${r.ran} held` : 'nothing held') : (r.set ? `${r.deals} of ${r.set} set` : 'nothing set') },
+                      { key: 'ratio', label: 'Close ratio', value: r => isCloser(usersById[r.id]?.sales_role) && !isSetter(usersById[r.id]?.sales_role) ? pct(r.closerCloseRate) : pct(r.heldCloseRate),
+                        sub: r => isCloser(usersById[r.id]?.sales_role) && !isSetter(usersById[r.id]?.sales_role) ? ((r.ran ?? 0) > 0 ? `${r.closes ?? 0} of ${r.ran} held` : 'nothing held') : ((r.setRan ?? 0) > 0 ? `${r.deals} of ${r.setRan} held` : (r.set ? 'none held yet' : 'nothing set')) },
                       { key: 'commission', label: 'Commission', value: r => fmt(r.commission) },
                     ])}
                     onOpen={openPerson} nameLabel="Person" emptyText="Nobody on this team in this range." />

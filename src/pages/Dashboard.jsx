@@ -138,7 +138,14 @@ export function RepDealsInline({ deals, repId }) {
 // no sales role set gets the setter view if they set anything, else the
 // closer view. Same >100% blank rule as every other cross-source rate here.
 function closeRatio(st, { isPerson = false, role = null } = {}) {
-  const asSetter = { pct: st.setCloseRate, sub: (st.set ?? 0) > 0 ? `${st.deals ?? 0} of ${st.set} set` : 'nothing set' }
+  // BOTH SIDES NOW DIVIDE BY APPOINTMENTS THAT WERE ACTUALLY HELD, so this
+  // column has ONE meaning down the whole table (per Keaton, Dec 11 2026, on
+  // a team reading "12 of 106 set": "The team has closed 12 deals but has not
+  // run 106 appointments"). The setter/group side divides by `setRan` — of
+  // what THEY booked, the ones that happened — and the closer side by `ran`,
+  // which it has done since Nov 30. A cancel or a no-show is a setting and
+  // confirmation problem, and it is reported as the show rate under Set.
+  const asSetter = { pct: st.heldCloseRate, sub: (st.setRan ?? 0) > 0 ? `${st.deals ?? 0} of ${st.setRan} held` : ((st.set ?? 0) > 0 ? 'none held yet' : 'nothing set') }
   // The sub-line names the DENOMINATOR the rate actually uses — `ran`. It
   // said "of N assigned" while dividing by assigned; saying that now would
   // describe a rule the engine no longer follows.
@@ -162,7 +169,16 @@ function StatCells({ st, prev, flagSet = false, bold = false, isPerson = false, 
     <>
       <td className={`${TD} text-bank-tx font-semibold`}>{fmt(st.revenue)}<Delta cur={st.revenue} prev={prev?.revenue} /></td>
       <td className={`${TD} ${base}`}>{st.deals}<Delta cur={st.deals} prev={prev?.deals} /></td>
-      <td className={`${TD} ${flagSet ? 'font-bold' : base}`} style={flagSet ? { color: NEG } : undefined}>{st.set ?? 0}</td>
+      {/* THE SHOW RATE RIDES UNDER SET, the column it describes. It had no
+          surface at all after the Nov 14 column cut, so the only place a
+          no-show showed up was by quietly dragging the close ratio down —
+          which is how a team came to read 11% off 106 appointments it had
+          not run. Moving the close ratio onto held appointments without
+          printing this would DELETE that fact instead of relocating it. */}
+      <td className={`${TD} ${flagSet ? 'font-bold' : base}`} style={flagSet ? { color: NEG } : undefined}>
+        {st.set ?? 0}
+        {(st.set ?? 0) > 0 && <span className={TD_SUB}>{st.setRan ?? 0} ran{st.showRate != null ? ` · ${st.showRate.toFixed(0)}%` : ''}</span>}
+      </td>
       <td className={`${TD} ${base}`}>{pctOrDash(cr.pct)}<span className={TD_SUB}>{cr.sub}</span></td>
       <td className={`${TD} ${base}`}>{st.markupPct != null ? `${st.markupPct.toFixed(1)}%` : '—'}</td>
       <td className={`${TD} ${base}`}>{fmt(st.commission)}</td>

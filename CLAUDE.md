@@ -1796,12 +1796,46 @@ in range, a rep who left) falls back to company rather than rendering empty.
   Commission · Goal** (Garrison, Nov 14 2026). The "Appointments" box and the
   "+ Appointments" toggle are GONE; only its past-due warning line survives.
   `Set` = every RepCard calendar appointment with a day and time, booked in
-  range, any outcome. `Close ratio` depends on `profiles.sales_role`: a SETTER
-  reads deals owned ÷ sets (`setCloseRate`); a CLOSER or BOTH reads deals they
-  closed ÷ **appointments that were actually HELD** (`closes` / `ran`); unset
-  falls back to the setter view if they set anything. Teams, offices and the
-  company always read deals ÷ sets. The sub-line always names the denominator
-  ("4 of 6 set", "1 of 2 held").
+  range, any outcome, with **the SHOW RATE as its sub-line** ("4 ran · 67%").
+  **`Close ratio` ALWAYS divides by appointments that were actually HELD** —
+  one meaning down the whole table and on Advanced stats. A CLOSER or BOTH
+  reads deals they closed ÷ appointments they SAT (`closes` / `ran`); a
+  SETTER, a TEAM, an OFFICE and the COMPANY read deals owned ÷ **the
+  appointments THEY BOOKED that happened** (`heldCloseRate` = `deals` /
+  `setRan`); unset falls back to the setter view if they set anything. The
+  sub-line always names the denominator ("1 of 2 held").
+  **THE SETTER / GROUP DENOMINATOR IS `setRan`, NOT `set`** (per Keaton,
+  Dec 11 2026, on a team row reading "11% · 12 of 106 set": "The team has
+  closed 12 deals but has not run 106 appointments"). **This is the Nov 30
+  closer fix below, applied one path over, where it was missed** — `set`
+  counts every appointment booked at ANY outcome, so it carried both of the
+  faults that fix removed: a cancel or no-show (a SETTING and confirmation
+  problem) crushed the rate, and an appointment still in the FUTURE inside
+  the range counted as a miss before it had happened. `setRan` is that SAME
+  population NARROWED to the ones that ran, never a different one.
+  - **It must be `setRan`, NOT `ran`.** The numerator is owner-credited
+    (setter-first), so the denominator has to be setter-credited too. `ran`
+    credits whoever SAT the appointment, which at team level mixes in another
+    team's leads our closers sat and drops our own leads they sat — the
+    two-populations-in-one-rate trap. Asserted: a pure closer has `ran` 2 and
+    `setRan` 0, and reads blank rather than 0%.
+  - **The show rate was NOT deleted, it MOVED to the column it describes.**
+    `showRate` had no surface at all after the Nov 14 column cut, so the only
+    place a no-show appeared was by quietly dragging the close ratio down —
+    which is how a team came to read 11% off 106 appointments it never ran.
+    Changing the denominator without printing this would have lost the fact
+    rather than relocating it.
+  - **Expect MORE BLANKS, and that is correct.** The denominator shrinks, so
+    deals > held is now common and the rate blanks above 100% (same rule, and
+    the same accepted consequence, as the closer fix). The sub-line still
+    prints the raw counts ("7 of 4 held"), so a blank rate never costs the
+    numbers behind it. Never cap it at 100%.
+  - `setCloseRate` (deals ÷ booked) is KEPT on the engine and still drives
+    Advanced stats' **"Sets closed"**, which is a different, honestly
+    labelled SETTER metric. Only things LABELLED "Close ratio"/"Close rate"
+    moved. Pinned by 5 tests in `test/perf-close-ratio.test.mjs`,
+    mutation-checked both wrong ways — reverting to `set` fails 2 named
+    tests, and swapping in `ran` fails 3.
   **THE CLOSER DENOMINATOR IS `ran`, NOT `assigned`** (per Keaton, Nov 30
   2026: "the close rate should be based on appointments that were actually
   held, not just assigned to them. If the appointment didnt run that doesnt
