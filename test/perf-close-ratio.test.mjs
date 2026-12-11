@@ -57,13 +57,10 @@ test('closes go to the closer, or the owner when there is no distinct closer', (
   assert.equal(perf.org.closes, 2)
 })
 test('the two close ratios', () => {
-  assert.equal(Math.round(rep('S').setCloseRate), 33, 'setter: 1 owned deal of 3 sets')
   // 1 close of the 2 they actually SAT = 50%. Against `assigned` this was
   // 1 of 3 = 33%, so the no-show was costing them 17 points of close rate.
   assert.equal(Math.round(rep('C').closerCloseRate), 50, 'closer: 1 close of 2 HELD')
   assert.equal(rep('B').closerCloseRate, 100)
-  assert.equal(rep('B').setCloseRate, 100)
-  assert.equal(Math.round(perf.org.setCloseRate), 50, 'company: 2 deals of 4 sets')
 })
 test('a closer with nothing held reads BLANK, never 0%', () => {
   // S was handed L3 and it is still scheduled. Under `assigned` this was
@@ -109,15 +106,18 @@ test('a no-show and a future booking no longer count against the close ratio', (
   // Against everything booked that reads 33% -- the other two "misses" are a
   // customer who did not show and an appointment that has not happened yet.
   assert.equal(Math.round(rep('S').heldCloseRate), 100, 'setter: 1 deal of 1 HELD')
-  assert.equal(Math.round(rep('S').setCloseRate), 33, 'the booked rate is still 33% and still exposed')
+  // Against everything BOOKED this would read 1 of 3 = 33%.
+  assert.equal(rep('S').deals, 1)
+  assert.equal(rep('S').set, 3)
 })
 
 test('a TEAM and the COMPANY divide by held, not booked', () => {
   const team = perf.teams.find(t => t.key === 'M').totals
   assert.equal(Math.round(team.heldCloseRate), 100, 'team: 2 deals of 2 held')
-  assert.equal(Math.round(team.setCloseRate), 50, 'was 2 of 4 booked')
   assert.equal(Math.round(perf.org.heldCloseRate), 100)
-  assert.equal(Math.round(perf.org.setCloseRate), 50)
+  // Against everything booked both would have read 2 of 4 = 50%.
+  assert.equal(team.set, 4)
+  assert.equal(team.deals, 2)
 })
 
 test('the denominator is setRan, never ran -- one population, not two', () => {
@@ -143,4 +143,30 @@ test('held close ratio blanks above 100% and on a zero denominator', () => {
   assert.equal(s.deals, 1)
   assert.equal(s.setRan, 0)
   assert.equal(s.heldCloseRate, null, 'a deal with no appointment behind it is not an infinite rate')
+})
+
+test('NO deals-over-BOOKED rate exists, on the engine or in any page', async () => {
+  // The same bug was reported twice -- a team row ("12 of 106 set") and then
+  // Advanced stats' "Sets closed" ("67% of 3 set"), which was knowingly left
+  // behind on the first pass. A value test only pins the surfaces that exist
+  // today, so pin the RULE: the field is gone and nothing may reference it.
+  const { readdirSync, readFileSync, statSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  assert.equal('setCloseRate' in perf.org, false, 'the engine must not expose it')
+  assert.equal('setCloseRate' in rep('S'), false)
+  // Match the two CODE shapes it could come back as -- a property read
+  // (`r.setCloseRate`) or an object key (`setCloseRate:`) -- not the bare
+  // word, which appears in the comments explaining why it is gone.
+  const CODE = /\.setCloseRate\b|\bsetCloseRate\s*:/
+  const hits = []
+  const walk = (dir) => {
+    for (const f of readdirSync(dir)) {
+      const full = join(dir, f)
+      if (statSync(full).isDirectory()) { walk(full); continue }
+      if (!/\.(jsx?|mjs)$/.test(f)) continue
+      if (CODE.test(readFileSync(full, 'utf8'))) hits.push(full)
+    }
+  }
+  walk('src')
+  assert.deepEqual(hits, [], 'no source file may divide a close rate by appointments booked')
 })

@@ -101,7 +101,17 @@ function finish(s) {
     // of the funnel. Cross-source, so both take the same >100% blank rule as
     // the others: a rep can close without ever logging an appointment.
     dealCloseRate: rateOrNull(s.deals, s.ran),
-    setCloseRate:  rateOrNull(s.deals, s.set),
+    // THERE IS DELIBERATELY NO `deals / set` RATE ON THIS ENGINE ANY MORE.
+    // It existed as `setCloseRate` and was consumed by surfaces that called
+    // themselves a close rate, which is how the SAME bug got reported twice:
+    // first a team row ("12 of 106 set"), then Advanced stats' "Sets closed"
+    // ("67% of 3 set"), which was knowingly left behind on the first pass
+    // because its label named its own denominator. That was the wrong call —
+    // a no-show must not count against a closing rate ANYWHERE, however the
+    // denominator is labelled. Removing the field is what stops a third
+    // surface quietly reintroducing it; `test/perf-close-ratio.test.mjs`
+    // asserts no source file references it. Setting QUALITY has its own
+    // number, `showRate` (booked → held), which is where no-shows belong.
     // THE GROUP / SETTER CLOSE RATIO: deals they OWN ÷ the appointments they
     // BOOKED THAT ACTUALLY HAPPENED. Same fix, and the same reasoning, as the
     // closer's `assigned` → `ran` change (Nov 30 2026) — applied one path

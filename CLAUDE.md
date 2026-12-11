@@ -1830,12 +1830,23 @@ in range, a rep who left) falls back to company rather than rendering empty.
     the same accepted consequence, as the closer fix). The sub-line still
     prints the raw counts ("7 of 4 held"), so a blank rate never costs the
     numbers behind it. Never cap it at 100%.
-  - `setCloseRate` (deals ÷ booked) is KEPT on the engine and still drives
-    Advanced stats' **"Sets closed"**, which is a different, honestly
-    labelled SETTER metric. Only things LABELLED "Close ratio"/"Close rate"
-    moved. Pinned by 5 tests in `test/perf-close-ratio.test.mjs`,
-    mutation-checked both wrong ways — reverting to `set` fails 2 named
-    tests, and swapping in `ran` fails 3.
+  - **THERE IS NO `deals ÷ set` RATE LEFT ANYWHERE — the engine field is
+    GONE.** The first pass kept `setCloseRate` and let it keep driving
+    Advanced stats' **"Sets closed"**, on the argument that the label named
+    its own denominator ("67% of 3 set") and so was at least honest. Keaton
+    reported it the next day — "its still showing the closing rate out of
+    sets, not ran" — and he was right: **a no-show must not count against a
+    closing rate ANYWHERE, however the denominator is labelled.** That was
+    the SAME bug reported a SECOND time, which is why the field was deleted
+    rather than left for a third surface to pick up. Setting quality has its
+    own number, `showRate` (booked → held), which is where no-shows belong.
+  - Pinned by 6 tests in `test/perf-close-ratio.test.mjs`, mutation-checked
+    four ways: reverting the denominator to `set` fails 2 named tests,
+    swapping in `ran` fails 3, and **re-adding the booked rate at all fails
+    the rule guard** — which greps `src/` for the two CODE shapes it could
+    return as (`.setCloseRate` or `setCloseRate:`) rather than the bare word,
+    so the comments explaining its removal don't trip it. A value test only
+    pins the surfaces that exist today; this pins the rule.
   **THE CLOSER DENOMINATOR IS `ran`, NOT `assigned`** (per Keaton, Nov 30
   2026: "the close rate should be based on appointments that were actually
   held, not just assigned to them. If the appointment didnt run that doesnt
