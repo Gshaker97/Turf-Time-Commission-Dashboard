@@ -71,7 +71,15 @@ const SETTER_COLS = [
   { key: 'set',      label: 'Appts set',      value: r => String(r.set ?? 0) },
   // More deals than sets happens (a sale with no appointment logged); the rate
   // blanks above 100% like every cross-source rate, and the line says why.
-  { key: 'closed',   label: 'Sets closed',    value: r => `${r.deals ?? 0}`, sub: r => r.setCloseRate != null ? `${r.setCloseRate.toFixed(0)}% of ${r.set} set` : (r.set ? `${r.deals} deals from ${r.set} set · over 100%, rate blanked` : 'nothing set') },
+  // Out of appointments that were HELD, like every other closing rate on the
+  // site (per Keaton, Dec 11 2026: "its still showing the closing rate out of
+  // sets, not ran"). This was the LAST `setCloseRate` consumer, kept back on
+  // the first pass because the label said "of N set" and so was at least
+  // honest about itself -- but that was the wrong call: a no-show must not
+  // count against a closing rate ANYWHERE, whatever the denominator is named.
+  // The VALUE is still deals from their own sets; only the rate's denominator
+  // narrowed to the ones that happened.
+  { key: 'closed',   label: 'Sets closed',    value: r => `${r.deals ?? 0}`, sub: r => r.heldCloseRate != null ? `${r.heldCloseRate.toFixed(0)}% of ${r.setRan} held` : ((r.setRan ?? 0) > 0 ? `${r.deals} deals from ${r.setRan} held · over 100%, rate blanked` : (r.set ? 'none held yet' : 'nothing set')) },
 ]
 const CLOSER_COLS = [
   { key: 'closesRevenue', label: 'Revenue closed', value: r => fmt(r.closesRevenue ?? 0), sub: () => 'deals they closed' },
