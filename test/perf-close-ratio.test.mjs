@@ -83,3 +83,64 @@ test('deal counts are untouched by the new columns', () => {
   assert.equal(rep('S').deals, 1)
   assert.equal(rep('C').leadCloses, 1)
 })
+
+// ---------------------------------------------------------------------------
+// CLOSE RATIO = DEALS ÷ APPOINTMENTS THAT WERE HELD, for groups and setters
+// too (per Keaton, Dec 11 2026, on a team row reading "11% · 12 of 106 set":
+// "The team has closed 12 deals but has not run 106 appointments").
+// The Nov 30 fix above narrowed the CLOSER's denominator from `assigned` to
+// `ran` for exactly this reason and was never applied to the other path, so
+// `set` kept both faults: a no-show crushed the rate, and an appointment
+// still in the future inside the range counted as a miss before it happened.
+// ---------------------------------------------------------------------------
+
+test('setRan is the booked cohort that actually happened', () => {
+  // S booked 3: L1 sold, L2 no-showed, L3 is still scheduled. Only L1 ran.
+  // If set and setRan were ever equal the rate tests below would pass
+  // without the fix, so pin the gap itself.
+  assert.equal(rep('S').set, 3)
+  assert.equal(rep('S').setRan, 1, 'L2 no-showed and L3 has not happened yet')
+  assert.equal(perf.teams.find(t => t.key === 'M').totals.set, 4)
+  assert.equal(perf.teams.find(t => t.key === 'M').totals.setRan, 2)
+})
+
+test('a no-show and a future booking no longer count against the close ratio', () => {
+  // THE REPORTED BUG, in miniature. S booked 3, one ran, and they closed it.
+  // Against everything booked that reads 33% -- the other two "misses" are a
+  // customer who did not show and an appointment that has not happened yet.
+  assert.equal(Math.round(rep('S').heldCloseRate), 100, 'setter: 1 deal of 1 HELD')
+  assert.equal(Math.round(rep('S').setCloseRate), 33, 'the booked rate is still 33% and still exposed')
+})
+
+test('a TEAM and the COMPANY divide by held, not booked', () => {
+  const team = perf.teams.find(t => t.key === 'M').totals
+  assert.equal(Math.round(team.heldCloseRate), 100, 'team: 2 deals of 2 held')
+  assert.equal(Math.round(team.setCloseRate), 50, 'was 2 of 4 booked')
+  assert.equal(Math.round(perf.org.heldCloseRate), 100)
+  assert.equal(Math.round(perf.org.setCloseRate), 50)
+})
+
+test('the denominator is setRan, never ran -- one population, not two', () => {
+  // `ran` credits whoever SAT the appointment; the numerator is owner-
+  // credited. For C (a pure closer who set nothing) that difference is the
+  // whole test: they sat 2 and own 0 deals, so dividing by `ran` would put
+  // a 0% "close ratio" on a setter-credited numerator.
+  assert.equal(rep('C').set, 0)
+  assert.equal(rep('C').ran, 2)
+  assert.equal(rep('C').heldCloseRate, null, 'nothing they booked ran, so there is no rate')
+  assert.notEqual(rep('C').ran, rep('C').setRan ?? 0)
+})
+
+test('held close ratio blanks above 100% and on a zero denominator', () => {
+  // Cross-source: deals come from the site, appointments from the CRM, so a
+  // rep can close with no appointment logged. Same rule as every other
+  // deal-over-appointment rate here -- blank, never capped, never 0.
+  const noAppts = buildPerformance({
+    deals: [deal('D9', 'S', 'S', 7)], leads: [], users, teamCtx,
+    range: { from: '2026-11-01', to: '2026-11-30' },
+  })
+  const s = noAppts.teams.find(t => t.key === 'M').rows.find(r => r.id === 'S')
+  assert.equal(s.deals, 1)
+  assert.equal(s.setRan, 0)
+  assert.equal(s.heldCloseRate, null, 'a deal with no appointment behind it is not an infinite rate')
+})

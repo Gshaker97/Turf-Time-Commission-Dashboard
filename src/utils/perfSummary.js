@@ -70,7 +70,7 @@ function finish(s) {
     leadRevenue: s.leadRevenue, totalRevenue: s.revenue + s.leadRevenue,
     avgDeal:   s.deals ? s.revenue / s.deals : null,
     markupPct: s.revenue > 0 ? ((s.job - s.revenue) / s.revenue) * 100 : null,
-    set: s.set, ran: s.ran, sgRan: s.sgRan, leadRan: s.leadRan, pastDue: s.pastDue,
+    set: s.set, setRan: s.setRan, ran: s.ran, sgRan: s.sgRan, leadRan: s.leadRan, pastDue: s.pastDue,
     // Conversion rates (per Keaton): set → ran is a SETTER stat — of the
     // appointments this rep set, how many ran (whoever ran them), so a
     // closer's lead volume never inflates it; self-gen ran → self-gen deals
@@ -102,6 +102,28 @@ function finish(s) {
     // the others: a rep can close without ever logging an appointment.
     dealCloseRate: rateOrNull(s.deals, s.ran),
     setCloseRate:  rateOrNull(s.deals, s.set),
+    // THE GROUP / SETTER CLOSE RATIO: deals they OWN ÷ the appointments they
+    // BOOKED THAT ACTUALLY HAPPENED. Same fix, and the same reasoning, as the
+    // closer's `assigned` → `ran` change (Nov 30 2026) — applied one path
+    // over, where it was missed. Per Keaton, Dec 11 2026, on a team row
+    // reading "11% · 12 of 106 set": "The team has closed 12 deals but has
+    // not run 106 appointments."
+    // `set` counts every appointment booked in the window at ANY outcome, so
+    // as a close-ratio denominator it carried both faults the closer fix
+    // removed: a cancel or a no-show — a SETTING and confirmation problem —
+    // crushed the rate, and an appointment still in the FUTURE inside the
+    // range counted as a miss before it had happened (on All Time, every
+    // booking not yet sat).
+    // `setRan` is that SAME population NARROWED to the ones that ran, never a
+    // different one. It has to be `setRan` and not `ran`: the numerator is
+    // owner-credited (setter-first), so the denominator must be setter-
+    // credited too. `ran` credits whoever SAT the appointment, which at team
+    // level would mix in another team's leads our closers sat and drop our
+    // own leads they sat — the two-populations-in-one-rate trap.
+    // The show rate it used to absorb is NOT lost: it is back on screen as
+    // the sub-line under Set, which is the column it actually describes.
+    // Cross-source, so it takes the same >100% blank rule as the rest.
+    heldCloseRate: rateOrNull(s.deals, s.setRan),
     // CLOSER'S VIEW: of the appointments handed to this person that WERE
     // ACTUALLY HELD, how many became a deal they closed.
     // **THE DENOMINATOR IS `ran`, NOT `assigned`** (per Keaton, Nov 30 2026:
