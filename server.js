@@ -2250,8 +2250,26 @@ async function arcScanLocation({ stopAtProjectId = null } = {}) {
     get: ghlGet, locationId: GHL_LOCATION_ID, origin: GHL_BASE, projectIdOf: oppProjectId,
     limit: 100, maxPages: 300, stopAtProjectId,
   })
-  if (scan.complete) _arcOppScanCache = { at: Date.now(), scan }
+  if (scan.complete) { _arcOppScanCache = { at: Date.now(), scan }; _arcScanHealth = { failingSince: null, reason: null, alerted: false } }
+  else if (scan.status !== 'ambiguous' && !_arcScanHealth.failingSince) _arcScanHealth = { failingSince: Date.now(), reason: scan.reason || scan.status || 'incomplete', alerted: false }
   return scan
+}
+// Every new sale waits on this lookup. When it keeps failing, no sale reaches
+// GHL and no sale text goes out, silently (Dec 4-5 2026: two days, six sales).
+// After ARC_SCAN_ALARM_MIN of continuous failure, text the sale-alert team once
+// per outage. In memory: a restart starts the clock again, which is fine.
+let _arcScanHealth = { failingSince: null, reason: null, alerted: false }
+const ARC_SCAN_ALARM_MIN = Number(process.env.ARC_SCAN_ALARM_MIN || 60)
+async function arcScanOutageCheck({ now = Date.now(), send = ghlSendSms } = {}) {
+  const h = _arcScanHealth
+  if (!h.failingSince || h.alerted || now - h.failingSince < ARC_SCAN_ALARM_MIN * 60000) return { alarmed: false }
+  if (!GHL_SMS_TOKEN || !SALE_ALERT_CONTACTS.length) return { alarmed: false, skipped: 'not configured' }
+  h.alerted = true
+  const mins = Math.round((now - h.failingSince) / 60000)
+  const text = `Turf Time: new sales are NOT reaching GHL. The opportunity lookup has failed for ${mins} min (${String(h.reason).slice(0, 80)}). No sale texts will go out until it recovers.`
+  let sent = 0
+  for (const cid of SALE_ALERT_CONTACTS) { try { await send(cid, text); sent++ } catch { /* best effort */ } }
+  return { alarmed: true, sent, text }
 }
 function arcSaleBlocked(projectId, action, extra = {}) {
   return {
@@ -3612,6 +3630,7 @@ async function arcValueSweep() {
       : seen
     await arcValueSeenWrite(map)
   }
+  out.scan_alarm = await arcScanOutageCheck().catch(() => ({ alarmed: false }))
   return out
 }
 
@@ -3665,7 +3684,14 @@ function saleAlertText(d) {
     `Sales Rep: ${d.rep || 'n/a'}`,
     `Baseline: ${usd(d.baseline)}`,
     `Markup: ${usd(d.markup)}`,
+    ...(d.held ? [`NOT IN GHL YET - needs review: ${d.held}`] : []),
   ].join('\n')
+}
+// Plain words for why a sale was parked (kept short and GSM-only so the text
+// stays cheap: no em dashes or curly quotes).
+const ARC_HOLD_TEXT = {
+  existing_won_without_project_id: 'customer already has a Won opp with no Project ID, so new job vs revision is unclear',
+  ambiguous_blank_project_id: 'customer has 2+ open opps with no Project ID',
 }
 async function ghlSendSms(contactId, message) {
   const resp = await fetch(`${GHL_BASE}/conversations/messages`, {
@@ -3887,6 +3913,7 @@ async function arcsiteToGhl(rawBody, { dryRun = false, quiet = false } = {}) {
   const projectMatches = scanProjectMatches(scan, projectId)
   let existing = null
   let createClaim = null
+  let releaseHold = false
   if (projectMatches.length > 1 || scan.status === 'ambiguous') {
     try { await arcSaleLedger.holdCreate({ projectId, eventId: saleEvent, reason: 'ambiguous_project_id' }) } catch { /* still do not pick one */ }
     return arcSaleBlocked(projectId, 'ambiguous', { reason: 'ambiguous_project_id' })
@@ -3900,12 +3927,32 @@ async function arcsiteToGhl(rawBody, { dryRun = false, quiet = false } = {}) {
     })
     if (!contacts.complete) return arcSaleBlocked(projectId, 'lookup_blocked', { code: contacts.status || 'incomplete' })
     const decision = decideUnmatchedProject({ contacts: contacts.rows, opportunities: scan.opportunities, pipelineId: pipeline.id })
+    // A sale parked earlier may go ahead once a person has linked the customer's
+    // other live opportunity to ITS OWN project (a different Project ID). See
+    // claimCreate: nothing else releases a hold.
+    {
+      const mine = new Set((contacts.rows || []).map(c => c && c.id).filter(Boolean))
+      releaseHold = (scan.opportunities || []).some(o => o && o.contactId && mine.has(o.contactId) && o.projectId && o.projectId !== String(projectId)
+        && ['won', 'open'].includes(String(o.status || '').toLowerCase()))
+    }
     if (decision.action === 'hold' || decision.action === 'ambiguous') {
       let held
       try { held = await arcSaleLedger.holdCreate({ projectId, eventId: saleEvent, reason: decision.reason }) }
       catch { held = { ok: false } }
       if (!held.ok) return arcSaleBlocked(projectId, 'create_blocked', { state: 'uncertain' })
-      return arcSaleBlocked(projectId, decision.action === 'ambiguous' ? 'ambiguous' : 'held', { state: held.record?.state || 'uncertain', reason: decision.reason })
+      // A parked sale is still a sale: text the team NOW, with the reason, so it is
+      // never silent (Josh Bruss, Dec 10 2026, sat held with no text for a day).
+      // The alert ledger is per project, so the text goes once; when a person
+      // fixes the blocker and the sweep creates the opp, it does not text again.
+      let heldAlert = null
+      if (!quiet) {
+        heldAlert = await sendSaleAlert(projectId, {
+          customer: custName, address: [addr.street, addr.city, addr.state].filter(Boolean).join(', ') || null,
+          price: sellTotal, rep: closerName, eventId: saleEvent, baseline, markup,
+          held: ARC_HOLD_TEXT[decision.reason] || decision.reason || 'held for review',
+        }).catch(() => null)
+      }
+      return arcSaleBlocked(projectId, decision.action === 'ambiguous' ? 'ambiguous' : 'held', { state: held.record?.state || 'uncertain', reason: decision.reason, held_alert: heldAlert ? heldAlert.sent ?? heldAlert.skipped : 'not_sent' })
     }
     if (decision.action === 'adopt' && decision.opportunity?.raw?.id) {
       // Adoption matched by contact (phone / email). The opp must still be THIS
@@ -3920,7 +3967,7 @@ async function arcsiteToGhl(rawBody, { dryRun = false, quiet = false } = {}) {
     }
   }
   if (!existing) {
-    try { createClaim = await arcSaleLedger.claimCreate({ projectId, eventId: saleEvent }) }
+    try { createClaim = await arcSaleLedger.claimCreate({ projectId, eventId: saleEvent, releaseHold }) }
     catch { return arcSaleBlocked(projectId, 'create_blocked', { state: 'uncertain' }) }
     if (!createClaim.proceed) {
       const recordedId = createClaim.record?.state === 'created' ? createClaim.record.opportunityId : null
@@ -6381,12 +6428,14 @@ export function resetArcSaleMemoryForTests() {
   _sheetCache = { at: 0, data: null }
   _sheetInflight = null
   _arcEnrich.clear()
+  _arcScanHealth = { failingSince: null, reason: null, alerted: false }
 }
+const arcScanHealthForTests = () => ({ ..._arcScanHealth })
 const readInstallSheetForTests = opts => readInstallSheet(opts)
 const arcPendingReconcileForTests = () => arcPendingReconcile()
 const arcApplyChangeOrderForTests = ({ projectId, opp, customer, signed, newTotal }) => arcApplyChangeOrder(projectId, { opp, contactId: opp.contactId || null, customer, signed, newTotal, via: 'test' })
 const arcAuditCapForDayForTests = day => arcAuditCapForDay(day, Number(process.env.ARC_AUDIT_MAX_FIX || 60))
-export { arcsiteToGhl, arcValueSweep, arcContractAudit, sendSaleAlert, resetArcCalendarLedgerForTests, eodRun, arcApplyChangeOrderForTests, arcAuditCapForDayForTests, ghlUpdateOpp as ghlUpdateOppForTests, readInstallSheetForTests, arcPendingReconcileForTests }
+export { arcsiteToGhl, arcValueSweep, arcContractAudit, sendSaleAlert, resetArcCalendarLedgerForTests, eodRun, arcApplyChangeOrderForTests, arcAuditCapForDayForTests, ghlUpdateOpp as ghlUpdateOppForTests, readInstallSheetForTests, arcPendingReconcileForTests, arcScanOutageCheck, arcScanHealthForTests }
 
 const port = process.env.PORT || 3000
 if (process.env.ARC_NO_LISTEN !== '1') {
