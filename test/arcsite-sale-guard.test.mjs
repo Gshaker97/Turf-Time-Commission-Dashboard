@@ -154,7 +154,17 @@ test('create and alert ledgers are per project and per event and do not retry', 
   assert.equal(retry.record.state, 'uncertain')
   const held = await ledger.holdCreate({ projectId: '282300041920658', eventId, reason: 'existing_won_without_project_id' })
   assert.equal(held.held, true)
+  // A DECISION hold never attempted a create, so once a fresh decision says
+  // "create" the claim releases it exactly once (Josh Bruss, Dec 10 2026).
+  // Not vouched for by the caller → still held.
   assert.equal((await ledger.claimCreate({ projectId: '282300041920658', eventId })).proceed, false)
+  const released = await ledger.claimCreate({ projectId: '282300041920658', eventId, releaseHold: true })
+  assert.equal(released.proceed, true)
+  assert.equal(released.released, true)
+  assert.equal(released.record.state, 'intent')
+  assert.equal((await ledger.claimCreate({ projectId: '282300041920658', eventId, releaseHold: true })).proceed, false)
+  // ...but an uncertain CREATE (create_error above) is never released.
+  assert.equal((await ledger.claimCreate({ projectId: PID, eventId, releaseHold: true })).proceed, false)
 
   const alertDb = memoryStore()
   const alert = createSaleLedger({ ...alertDb, now: () => '2026-11-12T00:00:00.000Z' })

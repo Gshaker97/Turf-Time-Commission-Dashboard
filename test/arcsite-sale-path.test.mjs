@@ -224,7 +224,7 @@ function reset(next) {
   resetArcSaleMemoryForTests()
 }
 
-test('existing won opportunity without the Project ID is not created or texted again', async () => {
+test('existing won opportunity without the Project ID parks the sale, texts staff once, and releases once the old opp is linked', async () => {
   const phone = '555_010_0199'
   const fixture = projectFixture({
     projectId: DURWOOD, proposalId: '621393', total: 2570.59, phone, email: 'fixture-a@example.com', name: 'Fixture A',
@@ -249,7 +249,7 @@ test('existing won opportunity without the Project ID is not created or texted a
   const webhook = await arcsiteToGhl(JSON.stringify({ status: 'APPROVED', project_id: DURWOOD, proposal_id: '621393' }))
   assert.equal(webhook.action, 'held')
   assert.equal(creates(), 0)
-  assert.equal(texts(), 0)
+  assert.equal(texts(), 1)
   assert.equal(world.upserts.length, 0)
   assert.ok(world.calls.some(call => call.href.includes('/opportunities/search')))
   assert.ok(world.calls.some(call => call.href.includes('startAfterId=page2')))
@@ -261,7 +261,7 @@ test('existing won opportunity without the Project ID is not created or texted a
   const fixedPhone = await arcsiteToGhl(JSON.stringify({ status: 'APPROVED', project_id: DURWOOD, proposal_id: '621393' }))
   assert.notEqual(fixedPhone.action, 'created')
   assert.equal(creates(), 0)
-  assert.equal(texts(), 0)
+  assert.equal(texts(), 1)
   assert.equal(world.upserts.length, 0)
 
   world.opportunities = world.opportunities.filter(item => item.id !== DURWOOD_OPP)
@@ -269,16 +269,26 @@ test('existing won opportunity without the Project ID is not created or texted a
   const afterPhoneOnly = await arcsiteToGhl(JSON.stringify({ status: 'APPROVED', project_id: DURWOOD, proposal_id: '621393' }))
   assert.equal(afterPhoneOnly.action, 'create_blocked')
   assert.equal(creates(), 0)
-  assert.equal(texts(), 0)
+  assert.equal(texts(), 1)
 
   resetArcSaleMemoryForTests()
   await arcValueSweep()
   resetArcSaleMemoryForTests()
   await arcContractAudit({ fix: true })
   assert.equal(creates(), 0)
-  assert.equal(texts(), 0)
+  assert.equal(texts(), 1)
   assert.equal(putIds().includes(DURWOOD_OPP), false)
   assert.equal(world.settings.has('arcsite_value_seen'), false)
+
+  // A person links the old Won opp to ITS OWN project: the parked sale is now
+  // released, created once, and NOT texted a second time.
+  world.opportunities.push({ ...won, customFields: [{ id: PROJECT_FIELD, fieldValueString: '282300011970350' }] })
+  resetArcSaleMemoryForTests()
+  const released = await arcsiteToGhl(JSON.stringify({ status: 'APPROVED', project_id: DURWOOD, proposal_id: '621393' }))
+  assert.equal(released.action, 'created')
+  assert.equal(creates(), 1)
+  assert.equal(texts(), 1)
+  assert.equal(putIds().includes(DURWOOD_OPP), false)
 })
 
 test('a later signed proposal updates the opportunity that already has the Project ID', async () => {
@@ -464,7 +474,7 @@ test('multiple opportunities with one Project ID are not chosen, created, or tex
   assert.equal(world.puts.length, 0)
 })
 
-test('multiple blank Project ID candidates are not chosen, created, or texted', async () => {
+test('multiple blank Project ID candidates are not chosen or created; staff get one held text', async () => {
   const projectId = '900000000000011'
   const fixture = projectFixture({
     projectId, proposalId: '900011', total: 2200, phone: '555_010_0133', email: 'fixture-h@example.com', name: 'Fixture H',
@@ -480,13 +490,13 @@ test('multiple blank Project ID candidates are not chosen, created, or texted', 
   assert.equal(webhook.action, 'ambiguous')
   assert.equal(webhook.reason, 'ambiguous_blank_project_id')
   assert.equal(creates(), 0)
-  assert.equal(texts(), 0)
+  assert.equal(texts(), 1)   // staff still hear about the sale, marked held
   assert.equal(world.puts.length, 0)
   assert.equal(world.upserts.length, 0)
   resetArcSaleMemoryForTests()
   await arcValueSweep()
   assert.equal(creates(), 0)
-  assert.equal(texts(), 0)
+  assert.equal(texts(), 1)   // and only once
   assert.equal(world.puts.length, 0)
 })
 
@@ -549,3 +559,23 @@ test('the sale path never adopts a contact-matched opportunity that belongs to a
   assert.notEqual(r.opportunity_id, 'lead-courtney', JSON.stringify(r))
   assert.match(String(r.adopt_refused || ''), /Courtney Spillers.*is not Aaron Spillers/, JSON.stringify(r))
 })
+
+test('a lookup that keeps failing texts the sale team once per outage', async () => {
+  const { arcScanOutageCheck, arcScanHealthForTests } = await import('../server.js')
+  const projectId = '900000000000021'
+  const fixture = projectFixture({ projectId, proposalId: '900021', total: 1000, phone: '555_010_0144', email: 'fixture-q@example.com', name: 'Fixture Q' })
+  reset(makeWorld(fillers(100), [fixture], { incomplete: true }))
+  await arcsiteToGhl(JSON.stringify({ status: 'APPROVED', project_id: projectId, proposal_id: '900021' })).catch(() => null)
+  const since = arcScanHealthForTests().failingSince
+  assert.ok(since, 'an unfinished lookup starts the outage clock')
+  const sent = []
+  const send = async (cid, text) => { sent.push({ cid, text }) }
+  assert.equal((await arcScanOutageCheck({ now: since + 30 * 60000, send })).alarmed, false)
+  const hit = await arcScanOutageCheck({ now: since + 61 * 60000, send })
+  assert.equal(hit.alarmed, true)
+  assert.equal(sent.length, 1)
+  assert.match(sent[0].text, /NOT reaching GHL/)
+  assert.equal((await arcScanOutageCheck({ now: since + 120 * 60000, send })).alarmed, false)
+  assert.equal(sent.length, 1)
+})
+
