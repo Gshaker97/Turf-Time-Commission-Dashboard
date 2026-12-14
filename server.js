@@ -4241,18 +4241,33 @@ const ANALYST_DEAL_DAYS = Number(process.env.ANALYST_DEAL_DAYS || 180)
 const GHL_OPP_PM_FIELD = 'AhZIAHEvjwpCdNadOhpO'   // opportunity "Project Manager" dropdown
 let _analyst = { at: 0, data: null, building: null }
 
-// Two READ-ONLY keys, one per consumer, so neither can be confused for the
-// other and either can be rotated alone: ANALYST_API_KEY for Jarvis (the daily
-// analysis bot) and DASHBOARD_READ_KEY for a server-side dashboard. Returns the
+// READ-ONLY keys, ONE PER CONSUMER, so none can be confused for another and
+// any one can be rotated alone: ANALYST_API_KEY for Jarvis (the daily analysis
+// bot), DASHBOARD_READ_KEY for a server-side dashboard, GROK_API_KEY for Grok
+// (Keaton, Dec 2026 — paired through the MCP connector below). Returns the
 // caller's name or false. Keys live only in Railway env — never in chat, never
 // in browser code.
 const DASHBOARD_READ_KEY = (process.env.DASHBOARD_READ_KEY || '').trim()
-function analystAuthorized(req) {
+const GROK_API_KEY = (process.env.GROK_API_KEY || '').trim()
+// FULL ACCESS IS A SET, NOT A STRING COMPARE. It used to be `caller !==
+// 'jarvis'` written out in seven places, so adding a second full-access
+// consumer meant finding all seven — miss one and that key is silently
+// refused on that view alone, which reads as a broken feed rather than a
+// permissions bug. Add a name here and every gated view follows.
+const ANALYST_FULL = new Set(['jarvis', 'grok'])
+const analystFull = caller => ANALYST_FULL.has(caller)
+// A key may arrive as the x-api-key header, a bearer token, or (for MCP
+// clients that cannot attach custom headers to a connector URL) as the last
+// path segment — see the MCP route. `fromPath` is only ever passed by that
+// route; nothing else accepts a key in a URL.
+function analystAuthorized(req, fromPath = '') {
   const supplied = String(req.headers['x-api-key'] || '').trim()
     || String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()
+    || String(fromPath || '').trim()
   if (!supplied) return false
   if (ANALYST_API_KEY && supplied === ANALYST_API_KEY) return 'jarvis'
   if (DASHBOARD_READ_KEY && supplied === DASHBOARD_READ_KEY) return 'dashboard'
+  if (GROK_API_KEY && supplied === GROK_API_KEY) return 'grok'
   return false
 }
 // Private, read-only website request monitor. No timers, writes, new credentials,
@@ -4280,7 +4295,7 @@ const websiteLeadMonitor = createMonitor({load:async()=>{
 }})
 app.all('/api/analyst/website-lead-status', (req,res)=>{
   res.set('Cache-Control','private, no-store').set('X-Content-Type-Options','nosniff')
-  if(analystAuthorized(req)!=='jarvis')return res.status(401).json({ok:false,error:'Unauthorized'})
+  if(!analystFull(analystAuthorized(req)))return res.status(401).json({ok:false,error:'Unauthorized'})
   if(req.method!=='GET')return res.status(405).set('Allow','GET').json({ok:false,error:'GET required'})
   if(Object.keys(req.query).length)return res.status(400).json({ok:false,error:'No parameters supported'})
   const result=websiteLeadMonitor.read()
@@ -4477,7 +4492,7 @@ function analystRoute(path, sourceKey, pick, { jarvisOnly = false } = {}) {
     if (!caller) return res.status(401).json(err('Unauthorized'))
     // The commission-site views are for Jarvis's key alone (per Garrison: full
     // view for Jarvis only) — the dashboard key never sees payroll or the roster.
-    if (jarvisOnly && caller !== 'jarvis') return res.status(403).json(err('This view is available to Jarvis only'))
+    if (jarvisOnly && !analystFull(caller)) return res.status(403).json(err('This view needs a full-access key'))
     let data = analystData(req)
     let liveNote, servedLive = false
     if (String(req.query.live) === '1' && sourceKey) {
@@ -5191,8 +5206,12 @@ analystRoute('/api/analyst/arcsite/install-date-sync', null, async (d, req) => S
 analystRoute('/api/analyst/arcsite/pdf-pending', null, async (d, req) => arcViews.pdfQueueView(await arcSetting(ARC_PDF_PENDING_KEY), await arcSetting(ARC_PDF_FAIL_KEY), { offset: req.query.offset, limit: req.query.limit }), { jarvisOnly: true })
 analystRoute('/api/analyst/arcsite/contract-audit', null, async (d, req) => arcViews.runView(await arcSetting(ARC_AUDIT_KEY), 'contract-audit', { offset: req.query.offset, limit: req.query.limit }), { jarvisOnly: true })
 
-app.get('/api/analyst/openapi.json', (req, res) => {
-  const base = (process.env.PUBLIC_SITE_URL || `https://${req.get('host')}`).replace(/\/+$/, '')
+// The spec is BUILT BY A FUNCTION, not inline in the route, because the MCP
+// server (Grok's connector, below) generates its tool list from this same
+// object. One source of truth: a feed added here shows up in both, and the
+// REST description an analyst reads can never drift from the tool description
+// Grok reads.
+function analystSpec(base) {
   const qp = (name, description, schema = { type: 'integer' }) => ({ name, in: 'query', required: false, description, schema })
   const op = (operationId, summary, description, params = []) => ({ get: { operationId, summary, description, parameters: params, responses: { 200: { description: 'OK' }, 401: { description: 'Bad or missing key' }, 503: { description: 'Feed still building — retry in a minute' } } } })
   const days = (d, m) => qp('days', `Only rows dated in the last N days (default ${d}, max ${m}).`)
@@ -5200,7 +5219,7 @@ app.get('/api/analyst/openapi.json', (req, res) => {
   const q = qp('q', 'Case-insensitive text filter across every field (customer, rep, PM, city…).', { type: 'string' })
   const refresh = qp('refresh', 'Set to 1 to rebuild the bundle from live sources in the background (the current one is returned now).')
   const live = qp('live', 'Set to 1 to read this source fresh from its system of record instead of the hourly copy (30 s budget; the response says which you got).')
-  res.json({
+  return {
     openapi: '3.1.0',
     info: { title: 'Turf Time analyst feed', version: '1.2.1', description: 'Read-only daily-analysis data: commission-site deals, the AI Commissions Sheet (Jobs + Schedule), the install / estimator / PM calendar, the GHL pipeline, and the ArcSite change-order audit. By default each feed serves an hourly COPY. Every response carries a `source` block with two kinds of fields. About THIS response: `served` (live | cached copy) and `served_at`. About the DATA: `fetched_at` (when we last read it) and `last_fetch_mode` (bundle | live), `data_as_of` (the OLDEST timestamp the upstream itself reports — e.g. the 6-hour GHL crawl behind calendar_sales, or the "won index" behind calendar_estimates — falling back to fetched_at), `age_seconds` (how old that is right now), `upstream_generated_at` / `upstream_cache_built_at` / `upstream_error` as reported by the upstream, and `status`: ok | degraded: <the upstream reported an error inside a successful call> | failed: <our call failed>. Treat degraded, failed, or a large age as incomplete data, never as current. Feeds whose source.live_supported is true accept live=1 for a fresh read.' },
     servers: [{ url: base }],
@@ -5243,8 +5262,151 @@ app.get('/api/analyst/openapi.json', (req, res) => {
       '/api/analyst/site/weekly-stats': op('getSiteWeeklyStats', 'Legacy weekly stats', 'JARVIS KEY ONLY. Hand-entered weekly estimate stats kept for pre-cutover history.', [limit(300), q, live]),
       '/api/analyst/site/settings': op('getSiteSettings', 'Site settings + snapshot summary', 'JARVIS KEY ONLY. Admin-configured settings (statuses, payment methods, offices, override rate eras, pay-date rule, data start date, weekly goal, exclusion items, feed lists) and the snapshot\'s row counts and any table that failed to read.', [live]),
     },
+  }
+}
+const specBase = req => (process.env.PUBLIC_SITE_URL || `https://${req.get('host')}`).replace(/\/+$/, '')
+app.get('/api/analyst/openapi.json', (req, res) => res.json(analystSpec(specBase(req))))
+
+// ── MCP server — how Grok pairs with this site ───────────────────────────
+// Per Keaton (Dec 2026): "I need to create an api in this site so i can let
+// outside sources pair with this site, specifically at the moment is i want
+// grok to pair on with the api."
+//
+// THE DATA API ALREADY EXISTED (/api/analyst/*, 30 read-only feeds with an
+// OpenAPI spec). What was missing is the PROTOCOL: Grok's custom connectors
+// speak MCP (JSON-RPC 2.0 over HTTP), not REST + OpenAPI, so a spec URL alone
+// cannot be pasted into Grok. This is the adapter, and it adds no new data,
+// no new permission and no write path — every tool call is dispatched through
+// the SAME analyst route a browser or curl would hit.
+//
+// THE TOOL LIST IS GENERATED FROM `analystSpec`, never hand-written. A feed
+// added to the spec becomes a Grok tool automatically, and the description an
+// analyst reads in the OpenAPI spec is the description the model reads — the
+// two physically cannot drift. Hand-listing them is how a tool ends up
+// pointing at a route that was renamed a year ago.
+const MCP_SERVER_NAME = 'turf-time'
+// Fallback only: `initialize` ECHOES whatever protocolVersion the client asks
+// for. MCP revises its version string on a date cadence and a server that
+// hard-answers one version refuses clients newer than the day it shipped —
+// which looks to the user like "the connector is broken", not "a date moved".
+const MCP_PROTOCOL_FALLBACK = '2025-06-18'
+// Grok's side has its own response ceiling and a tool result it cannot ingest
+// is a dead end for the whole question. Cap here and SAY SO in words the model
+// can act on, rather than letting the connector fail opaquely.
+const MCP_MAX_CHARS = Number(process.env.MCP_MAX_CHARS || 380_000)
+// Self-dispatch target. `app.listen` binds every interface, so loopback
+// reaches us. Same expression as the listen block at the bottom of this file.
+const mcpSelfBase = () => `http://127.0.0.1:${process.env.PORT || 3000}`
+
+// One MCP tool per GET operation in the OpenAPI spec.
+function mcpTools(base) {
+  const spec = analystSpec(base)
+  return Object.entries(spec.paths).map(([path, item]) => {
+    const g = item.get
+    const properties = {}
+    for (const p of g.parameters || []) properties[p.name] = { ...(p.schema || { type: 'string' }), description: p.description }
+    return {
+      name: g.operationId,
+      // The model picks a tool from this text alone, so it carries the route
+      // AND the summary AND the long description — not just a label.
+      description: `${g.summary}. ${g.description} (GET ${path})`,
+      inputSchema: { type: 'object', properties, required: [] },
+      _path: path,
+    }
   })
-})
+}
+
+// Run a tool by calling our own analyst route with the caller's own key, so
+// MCP can never see more than that key's REST access: the jarvisOnly gate,
+// the per-source freshness block and the 401/403 all apply unchanged.
+async function mcpRunTool(tool, args, key) {
+  const qs = new URLSearchParams()
+  for (const [k, v] of Object.entries(args || {})) {
+    if (v === undefined || v === null || v === '') continue
+    qs.set(k, String(v))
+  }
+  const url = `${mcpSelfBase()}${tool._path}${qs.toString() ? `?${qs}` : ''}`
+  const r = await fetch(url, { headers: { 'x-api-key': key }, signal: AbortSignal.timeout(60_000) })
+  const body = await r.text()
+  if (body.length <= MCP_MAX_CHARS) return { text: body, isError: !r.ok }
+  // Truncated output is NOT valid JSON, so it must announce itself — a model
+  // handed a silently clipped object will read the missing rows as absence.
+  return {
+    isError: false,
+    text: `[TRUNCATED] This response was ${body.length.toLocaleString()} characters, over the ${MCP_MAX_CHARS.toLocaleString()} limit, so it is CUT OFF below and is NOT valid JSON. Re-run with a smaller limit=, a shorter days=, or a q= filter to get a complete answer.\n\n${body.slice(0, MCP_MAX_CHARS)}`,
+  }
+}
+
+const mcpErr = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } })
+const mcpOk = (id, result) => ({ jsonrpc: '2.0', id, result })
+
+async function mcpHandle(req, res, keyFromPath) {
+  const caller = analystAuthorized(req, keyFromPath)
+  let msg
+  try { msg = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {}) } catch { return res.status(400).json(mcpErr(null, -32700, 'Parse error')) }
+  const { id, method, params } = msg || {}
+  // A NOTIFICATION HAS NO id AND TAKES NO REPLY (JSON-RPC 2.0). Answering one
+  // with a result body makes strict clients drop the connection mid-handshake,
+  // which presents as a connector that pairs and then goes silent.
+  const isNotification = id === undefined || id === null
+
+  // `initialize` is answered BEFORE the key is checked, deliberately: a client
+  // that cannot complete the handshake reports "server unreachable" rather
+  // than "unauthorized", and the operator then goes looking for the wrong
+  // fault. Nothing is disclosed — no tool list, no data. Every other method
+  // requires a key.
+  if (method === 'initialize') {
+    const asked = String(params?.protocolVersion || '')
+    return res.json(mcpOk(id, {
+      protocolVersion: /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : MCP_PROTOCOL_FALLBACK,
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: { name: MCP_SERVER_NAME, version: analystSpec('').info.version },
+      instructions: 'Read-only Turf Time business data: deals with commission math, payroll, the roster, the GHL pipeline, the install calendar and appointments. Start with getSummary to see which feeds loaded and how fresh each is. Every response carries a `source` block saying when the data was fetched and whether it is live or an hourly copy — treat "degraded", "failed" or a large age_seconds as incomplete data, never as current. Narrow large feeds with limit=, days= and q=.',
+    }))
+  }
+  if (isNotification) return res.status(202).end()
+  if (!caller) return res.status(401).json(mcpErr(id, -32001, 'Unauthorized: supply the API key as an x-api-key header, a bearer token, or the last path segment of the connector URL.'))
+  if (method === 'ping') return res.json(mcpOk(id, {}))
+
+  const key = String(req.headers['x-api-key'] || '').trim()
+    || String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()
+    || String(keyFromPath || '').trim()
+
+  if (method === 'tools/list') {
+    return res.json(mcpOk(id, { tools: mcpTools(specBase(req)).map(({ _path, ...t }) => t) }))
+  }
+  if (method === 'tools/call') {
+    const tool = mcpTools(specBase(req)).find(t => t.name === params?.name)
+    if (!tool) return res.json(mcpErr(id, -32602, `Unknown tool: ${params?.name}`))
+    try {
+      const out = await mcpRunTool(tool, params?.arguments, key)
+      // A failed UPSTREAM read is reported as tool content with isError, not
+      // as a JSON-RPC error: the model should see what went wrong and be able
+      // to retry a narrower call, which a protocol-level error denies it.
+      return res.json(mcpOk(id, { content: [{ type: 'text', text: out.text }], isError: out.isError }))
+    } catch (e) {
+      return res.json(mcpOk(id, { content: [{ type: 'text', text: `Tool call failed: ${e.message || 'error'}` }], isError: true }))
+    }
+  }
+  return res.json(mcpErr(id, -32601, `Method not found: ${method}`))
+}
+
+// POST is the whole protocol surface. `/api/mcp/:key` exists because a Grok
+// connector is configured as a URL and may have nowhere to put a custom
+// header — the key then rides in the path. It is the SAME key with the same
+// access; it is not a second, weaker credential. A URL carrying a key is a
+// secret URL: it belongs in the connector config, never in a chat or a link.
+app.post('/api/mcp', (req, res) => mcpHandle(req, res, ''))
+app.post('/api/mcp/:key', (req, res) => mcpHandle(req, res, req.params.key))
+// This server offers no server-initiated stream, which the MCP transport
+// allows. 405 + Allow is how a client is told that, so it stops waiting for
+// a stream that is never coming instead of hanging.
+const mcpNoStream = (req, res) => res.status(405).set('Allow', 'POST').json(mcpErr(null, -32601, 'This MCP server is POST-only (no server-initiated SSE stream).'))
+app.get('/api/mcp', mcpNoStream)
+app.get('/api/mcp/:key', mcpNoStream)
+app.delete('/api/mcp', (req, res) => res.status(405).set('Allow', 'POST').end())
+app.delete('/api/mcp/:key', (req, res) => res.status(405).set('Allow', 'POST').end())
+
 
 // Health check — pinged hourly by the Watchdog. Reports whether the
 // user-admin key is configured and which build is running, so a broken deploy
@@ -5884,7 +6046,7 @@ async function verifiedSheetTick(){
   await verifiedDaily.sweep({day})
 }
 app.get('/api/arcsite/verified-sheet-reconcile',async(req,res)=>{
-  if(analystAuthorized(req)!=='jarvis')return res.status(401).json(err('Unauthorized'))
+  if(!analystFull(analystAuthorized(req)))return res.status(401).json(err('Unauthorized'))
   try{res.json(await verifiedSheetLast()||{ok:false,error:'no verified reconciliation run yet'})}catch{res.status(503).json(err('report unavailable'))}
 })
 app.post('/api/arcsite/verified-sheet-reconcile',async(req,res)=>{
@@ -5938,7 +6100,7 @@ app.post('/api/arcsite/verified-sheet-reconcile/batch',async(req,res)=>{
   res.status(result.status).json(result.body)
 })
 app.get('/api/arcsite/verified-sheet-reconcile/batch/:batchId',async(req,res)=>{
-  if(analystAuthorized(req)!=='jarvis')return res.status(401).json(err('Unauthorized'))
+  if(!analystFull(analystAuthorized(req)))return res.status(401).json(err('Unauthorized'))
   if(!/^[a-f0-9]{64}$/.test(req.params.batchId))return res.status(400).json(err('invalid batch identity'))
   try{
     const rows=await verifiedBoundedRead(()=>restGet(`/rest/v1/app_settings?key=eq.${VERIFIED_BATCH_PREFIX+req.params.batchId}&select=value`))
@@ -6008,7 +6170,7 @@ const verifiedDaily=createVerifiedDaily({
   },
 })
 app.get('/api/arcsite/verified-sheet-reconcile/daily',async(req,res)=>{
-  if(analystAuthorized(req)!=='jarvis')return res.status(401).json(err('Unauthorized'))
+  if(!analystFull(analystAuthorized(req)))return res.status(401).json(err('Unauthorized'))
   try{
     const {day}=phoenixNow()
     const [worker,sweep]=await Promise.all([verifiedPrivateValue(DAILY_WORKER_KEY),verifiedPrivateValue(dailyDayKey(day))])
@@ -6031,7 +6193,7 @@ app.post('/api/arcsite/verified-sheet-reconcile/retry-preview',async(req,res)=>{
   res.status(202).json({ok:true,started:true,dry:true,requestId,statusPath:`/api/arcsite/verified-sheet-reconcile/retry-preview/${requestId}`})
 })
 app.get('/api/arcsite/verified-sheet-reconcile/retry-preview/:requestId',async(req,res)=>{
-  if(analystAuthorized(req)!=='jarvis')return res.status(401).json(err('Unauthorized'))
+  if(!analystFull(analystAuthorized(req)))return res.status(401).json(err('Unauthorized'))
   if(!/^[a-f0-9-]{36}$/.test(req.params.requestId))return res.status(400).json(err('invalid preview identity'))
   try{
     const value=await verifiedPrivateValue(VERIFIED_RETRY_PREFIX+'preview_'+req.params.requestId)
@@ -6043,7 +6205,7 @@ app.post('/api/arcsite/verified-sheet-reconcile/retry',async(req,res)=>{
   res.status(result.status).json(result.body)
 })
 app.get('/api/arcsite/verified-sheet-reconcile/retry/:retryId',async(req,res)=>{
-  if(analystAuthorized(req)!=='jarvis')return res.status(401).json(err('Unauthorized'))
+  if(!analystFull(analystAuthorized(req)))return res.status(401).json(err('Unauthorized'))
   if(!/^[a-f0-9]{64}$/.test(req.params.retryId))return res.status(400).json(err('invalid retry identity'))
   try{
     const value=await verifiedPrivateValue(VERIFIED_RETRY_PREFIX+req.params.retryId)

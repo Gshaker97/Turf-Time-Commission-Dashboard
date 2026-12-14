@@ -71,7 +71,7 @@ test('server claims insert-only with private auth and per-field guards',()=>{
   assert.match(block,/verified_sheet_consumed_/);assert.doesNotMatch(block,/resolution=merge-duplicates|\?on_conflict=/)
   assert.match(block,/redirect:'manual'/);assert.match(block,/controller\.signal/)
   assert.match(block,/authorized:verifiedTriggerAuthorized\(req\)===true/)   // POST: owner trigger auth, never the analyst key
-  assert.match(block,/if\(analystAuthorized\(req\)!=='jarvis'\)/)              // GET status: Jarvis read
+  assert.match(block,/if\(!analystFull\(analystAuthorized\(req\)\)\)/)        // GET status: full-access read (jarvis or grok), never the dashboard key
   assert.match(s,/verifiedBatchActive && !batchGuards\(process\.env\)/)
   assert.doesNotMatch(block,/ARC_VERIFIED_SHEET_AUTO\s*=/)
 })
