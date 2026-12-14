@@ -18,7 +18,8 @@ const authSrc = (() => {
   const set = source.match(/^const ANALYST_FULL = new Set\(\[[^\]]*\]\)$/m)[0]
   const fnl = source.match(/^const analystFull = .*$/m)[0]
   const auth = source.match(/^function analystAuthorized\(req[^)]*\) \{[\s\S]*?\n\}/m)[0]
-  return `${set}\n${fnl}\n${auth}`
+  // analystAuthorized also consults managedKeyName; no managed keys here.
+  return `const managedKeyName = () => null\n${set}\n${fnl}\n${auth}`
 })()
 
 // A tiny stand-in spec: tool generation must work off whatever analystSpec

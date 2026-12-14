@@ -3506,6 +3506,69 @@ adapter. It adds no data, no permission and no write path.
   verbatim rather than stubbing them — a stub could say yes where production
   says no, certifying an access model that is not the one running.
 
+## API keys live in Admin → Settings, not in `app_settings` (migration 065)
+
+Per Keaton: "Can the api just exist in the admin settings?" — the SCREEN does;
+the key does not, and the distinction is the whole feature.
+
+**`app_settings` IS READABLE BY EVERY SIGNED-IN USER** (`app_settings_read` is
+`FOR SELECT TO authenticated USING (TRUE)`) and `fetchSettings` in db.js does a
+bare `.select('key,value')`, so **every rep's browser downloads every settings
+row on page load**. A full-access analyst key stored there would hand every rep
+a credential that reads payroll, the roster and customer contact details — a
+privilege escalation dressed as a settings field. Never put a secret in
+`app_settings`, and never add one to `SITE_SETTINGS_KEYS`.
+
+- **`api_keys` (065) has RLS ON and DELIBERATELY NO POLICIES.** With RLS on and
+  no policy there is nothing for the anon/authenticated roles to satisfy, so
+  only the SERVICE ROLE reaches it; grants to those roles are revoked as well.
+  **Do not add a policy "so the frontend can read it"** — the frontend must not.
+- **One door: `POST /api/admin/api-keys`**, admin-verified by
+  **`adminCaller(token)`** — now the ONE definition of "an active admin asked
+  for this", shared with `/api/user-admin`. It identifies the caller by THEIR
+  OWN Supabase access token (the browser never holds a service key) and then
+  re-checks the roster, so a deactivated person's live token opens nothing.
+- **A LISTING NEVER CARRIES THE SECRET** — name, status, created/last-used and
+  a 4-character tail, which is enough to tell two keys apart. `reveal` is its
+  own action so handing the token back is deliberate, not something a status
+  poll quietly includes. Mutation-checked.
+- **ENV STILL WINS.** `ANALYST_API_KEY` / `DASHBOARD_READ_KEY` / `GROK_API_KEY`
+  are checked before the managed table, so a Railway variable keeps working and
+  stays the recovery path if the database is unreachable — losing the admin UI
+  must never lock the feeds out. The panel marks such a key "set in Railway",
+  refuses to reveal it, and **a revoke of a name that also has an env variable
+  reports `still_env_backed`** rather than claiming the key is dead.
+- **`managedKeyName(supplied)` IS THE ONE NAME THE AUTH PATH DEPENDS ON.**
+  It first shipped as three free variables (refresh, map, usage-stamp) and that
+  broke five test sandboxes at once, because `analystAuthorized` is sliced out
+  of server.js and run with injected dependencies by several files — and a
+  missed dependency does NOT fail loudly, it throws inside a request and hangs
+  the fetch. Refresh, lookup and `last_used_at` stamping now live behind that
+  one function. **Keep the auth path's free variables to a minimum**; every new
+  one is a stub each of those files must add.
+- **The cache is why auth can stay SYNCHRONOUS.** `analystAuthorized` sits in
+  front of every analyst request; making it async would ripple through ~30 call
+  sites and put a database round trip on a hot path. The table is read into
+  memory on a TTL (`API_KEY_TTL_MS`, 60s) and generate/revoke update the map
+  in-process, so a new key works on the very next request. **With more than one
+  server instance the others pick a change up within the TTL** — worth knowing
+  before blaming a key that "doesn't work yet".
+- `last_used_at` answers "did Grok ever actually connect", throttled to one
+  write per key per 5 minutes because it is a write on a read path.
+- **A step-8 redesign fixture had to be regenerated** (`settings-panel.main.txt`)
+  because that guard compares the whole Settings render tree against main
+  byte-for-byte. It was regenerated ONLY after proving the delta is exactly one
+  added line (`<ApiKeysEditor />`) and all 13 named writers survive — the
+  regeneration script re-checks that and refuses otherwise. Do not regenerate
+  one of these to make a test go away; prove additivity first.
+- 9 engine assertions (`test/api-keys-admin.test.mjs`), mutation-checked four
+  ways: leaking the token into a listing, dropping the admin gate, skipping the
+  in-process cache update, and silently dropping the env-backed revoke warning
+  each fail named tests. Browser pass on the panel (renders, warns about what
+  the key sees, no token in the DOM, no React prop warnings). **The populated
+  list is not exercisable in demo mode** — `apiKeyAdmin` returns before it
+  fetches — so the server side is unit-tested instead.
+
 ## Build / verify
 
 - `npm install && npm run build` should pass with zero warnings (prebuild

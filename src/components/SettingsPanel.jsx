@@ -8,7 +8,9 @@ const localDateISO = () => {
 }
 import { useSettings } from '../contexts/SettingsContext'
 import { DEMO_MODE } from '../lib/supabase'
-import { fetchUsers } from '../lib/db'
+import { fetchUsers, apiKeyAdmin } from '../lib/db'
+import { confirmDialog, revealDialog } from '../lib/dialog'
+import { toast } from '../lib/toast'
 import { headIdSet, teamLabel } from '../utils/team'
 import { SURFACE, GOLD_WASH, Card, PrimaryButton, SecondaryButton, IconButton, inputCls as sharedInputCls, DateField } from '../components/ui'
 
@@ -873,6 +875,132 @@ function AddDisposition({ onAdd, existing }) {
   )
 }
 
+
+// ── Outside access: API keys for Grok and anything paired later ───────────
+// Per Keaton: "Can the api just exist in the admin settings?" — this is that
+// screen. THE KEY ITSELF IS NOT A SETTING and must never become one:
+// `app_settings` is readable by every signed-in user and `fetchSettings`
+// pulls every row into every browser, so a key there would hand every rep a
+// credential that reads payroll, the roster and customer contact details.
+// It lives in `api_keys` (RLS on, no policies — no client role can read it)
+// and only ever travels through the admin-verified /api/admin/api-keys.
+const KEY_BLURB = {
+  grok: 'Paste the connector URL into Grok → Connectors → New → Custom. Grok can then read this site live.',
+  jarvis: 'The daily analysis bot.',
+  dashboard: 'A server-side dashboard. Business feeds only — never payroll or the roster.',
+}
+function ApiKeysEditor() {
+  const [keys, setKeys]   = useState(null)
+  const [busy, setBusy]   = useState('')
+  const [error, setError] = useState('')
+
+  const load = async () => {
+    const r = await apiKeyAdmin('list')
+    if (r.ok) { setKeys(r.keys); setError('') } else { setError(r.error || 'Could not load.'); setKeys([]) }
+  }
+  useEffect(() => { load() }, [])
+
+  // What an admin actually needs for Grok is the CONNECTOR URL, not the bare
+  // token — handing over the token alone just means assembling the URL by hand
+  // and getting it wrong.
+  const connectorUrl = token => `${window.location.origin}/api/mcp/${token}`
+  const show = async (name, token, heading) => {
+    await revealDialog({
+      title: heading,
+      message: name === 'grok'
+        ? 'Paste this whole URL into Grok → Connectors → New → Custom. It contains the key, so treat it like a password: connector settings only, never a chat or a link.'
+        : 'Send this to the service that needs it. Treat it like a password.',
+      value: name === 'grok' ? connectorUrl(token) : token,
+    })
+  }
+
+  const generate = async (name, label, exists) => {
+    if (exists && !await confirmDialog({
+      tone: 'warn',
+      title: `Replace the ${label} key?`,
+      message: 'A new key is generated and the old one stops working straight away.',
+      bullets: [`Anything using the old ${label} key will be refused until it is updated`, 'You will get the new connector URL to paste in', 'This cannot be undone — the old key is not recoverable'],
+    })) return
+    setBusy(name)
+    const r = await apiKeyAdmin('generate', { name })
+    setBusy('')
+    if (!r.ok) { toast.error(r.error || 'Could not generate.'); return }
+    await load()
+    await show(name, r.token, `${label} key ${exists ? 'replaced' : 'created'}`)
+  }
+
+  const reveal = async (name, label) => {
+    setBusy(name)
+    const r = await apiKeyAdmin('reveal', { name })
+    setBusy('')
+    if (!r.ok) { toast.error(r.error); return }
+    await show(name, r.token, `${label} key`)
+  }
+
+  const revoke = async (name, label) => {
+    if (!await confirmDialog({
+      tone: 'danger',
+      title: `Revoke the ${label} key?`,
+      message: 'It stops working immediately.',
+      bullets: [`${label} loses access to this site's data at once`, 'The key cannot be recovered — you would generate a new one', 'Nothing about the site\'s own data changes'],
+    })) return
+    setBusy(name)
+    const r = await apiKeyAdmin('revoke', { name })
+    setBusy('')
+    if (!r.ok) { toast.error(r.error || 'Could not revoke.'); return }
+    if (r.still_env_backed) toast.info(`${label} still has a key set as a Railway variable, so it can still read. Remove it there to fully revoke.`)
+    else toast.success(`${label} key revoked.`)
+    load()
+  }
+
+  const ago = iso => {
+    if (!iso) return 'never used'
+    const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
+    if (mins < 2) return 'used just now'
+    if (mins < 60) return `used ${mins} min ago`
+    const h = Math.round(mins / 60)
+    if (h < 48) return `used ${h}h ago`
+    return `used ${Math.round(h / 24)}d ago`
+  }
+
+  return (
+    <Card className="space-y-3">
+      <div>
+        <h3 className={h3}>Outside Access (API keys)</h3>
+        <p className={HINT}>
+          Let an outside service read this site. Each key is read-only — nothing with a key can change a deal,
+          run payroll or move money. <strong>A key here sees everything the analyst feeds carry, including payroll,
+          the roster and customer contact details</strong>, so whatever you give it to receives that data.
+        </p>
+      </div>
+      {error && <p className="text-[13px]" style={{ color: 'var(--neg)' }}>{error}</p>}
+      {keys === null && <p className={HINT}>Loading…</p>}
+      {(keys || []).map(k => (
+        <div key={k.name} className="rounded-xl p-3 space-y-2" style={{ border: '1px solid var(--line)' }}>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[13px] font-bold text-bank-tx">{k.label}</span>
+            {k.configured
+              ? <span className="text-[12px] px-2 py-0.5 rounded-full" style={{ color: 'var(--pos)', border: '1px solid color-mix(in srgb, var(--pos) 40%, transparent)' }}>Connected</span>
+              : <span className="text-[12px] px-2 py-0.5 rounded-full" style={{ color: 'var(--fa)', border: '1px solid color-mix(in srgb, var(--fa) 40%, transparent)' }}>Not set up</span>}
+            {k.tail && <span className="text-[12px] text-bank-mu tabular-nums">ends ••••{k.tail}</span>}
+            {k.configured && <span className="text-[12px] text-bank-mu">· {ago(k.last_used_at)}</span>}
+            {/* A Railway variable cannot be shown or revoked from here, and
+                saying so beats a button that mysteriously refuses. */}
+            {k.env_backed && <span className="text-[12px] text-bank-mu">· set in Railway</span>}
+          </div>
+          <p className={HINT}>{KEY_BLURB[k.name]}</p>
+          <div className="flex gap-2 flex-wrap">
+            {!k.configured && <PrimaryButton disabled={busy === k.name} onClick={() => generate(k.name, k.label, false)}>Generate key</PrimaryButton>}
+            {k.configured && !k.env_backed && <SecondaryButton compact disabled={busy === k.name} onClick={() => reveal(k.name, k.label)}>{k.name === 'grok' ? 'Show connector URL' : 'Show key'}</SecondaryButton>}
+            {k.configured && <SecondaryButton compact disabled={busy === k.name} onClick={() => generate(k.name, k.label, true)}>Replace</SecondaryButton>}
+            {k.configured && !k.env_backed && <SecondaryButton compact disabled={busy === k.name} onClick={() => revoke(k.name, k.label)}>Revoke</SecondaryButton>}
+          </div>
+        </div>
+      ))}
+    </Card>
+  )
+}
+
 export default function SettingsPanel() {
   return (
     <div className="space-y-4" style={{ color: 'var(--tx)' }}>
@@ -893,6 +1021,7 @@ export default function SettingsPanel() {
       <OverrideRatesEditor />
       <PayDateRuleEditor />
       <NoteNotifyEditor />
+      <ApiKeysEditor />
       <LeadFeedEditor />
       <FieldFeedEditor />
       <ListEditor title="Feed: Not Field Reps" settingKey="feed_non_reps"

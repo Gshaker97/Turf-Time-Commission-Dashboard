@@ -500,6 +500,26 @@ export async function logClientError({ message, stack }) {
 // by the caller's own Supabase session token; the server verifies they're an
 // admin and holds the service key. Returns { ok, ... } or { ok:false, error }.
 export function userAdminConfigured() { return !DEMO_MODE }
+// API keys for outside services (Grok etc.), managed on Admin → Settings.
+// It goes through the SERVER, not Supabase, because `api_keys` is unreadable
+// to every client role on purpose (migration 065) — the browser could not
+// select it if it tried, and must not be given a way to.
+export async function apiKeyAdmin(action, payload = {}) {
+  if (DEMO_MODE) return { ok: false, error: 'Disabled in demo mode.' }
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.access_token) return { ok: false, error: 'Not signed in.' }
+  try {
+    const resp = await fetch('/api/admin/api-keys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action, token: session.access_token, ...payload }),
+    })
+    return await resp.json()
+  } catch (e) {
+    return { ok: false, error: e.message || 'Request failed.' }
+  }
+}
+
 export async function userAdmin(action, payload = {}) {
   if (DEMO_MODE) return { ok: false, error: 'Disabled in demo mode.' }
   const { data: { session } } = await supabase.auth.getSession()

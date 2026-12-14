@@ -399,6 +399,7 @@ function AddDisposition({ onAdd, existing }) {
       <OverrideRatesEditor />
       <PayDateRuleEditor />
       <NoteNotifyEditor />
+      <ApiKeysEditor />
       <LeadFeedEditor />
       <FieldFeedEditor />
       <ListEditor title="Feed: Not Field Reps" settingKey="feed_non_reps"
