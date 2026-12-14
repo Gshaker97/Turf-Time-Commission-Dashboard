@@ -3561,10 +3561,23 @@ privilege escalation dressed as a settings field. Never put a secret in
   added line (`<ApiKeysEditor />`) and all 13 named writers survive — the
   regeneration script re-checks that and refuses otherwise. Do not regenerate
   one of these to make a test go away; prove additivity first.
-- 9 engine assertions (`test/api-keys-admin.test.mjs`), mutation-checked four
+- **MIGRATION 065 IS RUN BY HAND IN STUDIO, so there is a real window where
+  the code is deployed and the table is not there.** "No keys yet" and "no
+  table" look identical in an empty list, and a raw PostgREST error on
+  Generate reads like a bug in the site rather than a setup step. `list`
+  therefore returns **`setup_needed` + `setup_message`** naming
+  `065_api_keys.sql`, the panel shows it as an amber setup line (not a red
+  failure), and generate/revoke translate the same condition into the same
+  instruction. `loadApiKeys` records WHY a read failed for exactly this.
+  **`API_KEY_NO_TABLE` is matched narrowly** (`42P01` / `PGRST205` /
+  "does not exist" / "schema cache") — widening it to catch everything would
+  make a real outage read as a setup step and nobody would chase the actual
+  fault (asserted: "permission denied" survives untranslated).
+- 11 engine assertions (`test/api-keys-admin.test.mjs`), mutation-checked six
   ways: leaking the token into a listing, dropping the admin gate, skipping the
-  in-process cache update, and silently dropping the env-backed revoke warning
-  each fail named tests. Browser pass on the panel (renders, warns about what
+  in-process cache update, silently dropping the env-backed revoke warning,
+  widening the missing-table detector to swallow everything, and dropping
+  `setup_needed` each fail named tests. Browser pass on the panel (renders, warns about what
   the key sees, no token in the DOM, no React prop warnings). **The populated
   list is not exercisable in demo mode** — `apiKeyAdmin` returns before it
   fetches — so the server side is unit-tested instead.

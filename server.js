@@ -4292,7 +4292,12 @@ async function loadApiKeys() {
       const byToken = new Map()
       for (const r of rows) if (r.token) byToken.set(String(r.token), String(r.name))
       _apiKeys = { at: Date.now(), loading: null, byToken, rows }
-    } catch { _apiKeys.loading = null; _apiKeys.at = Date.now() }  // keep serving the last good map
+    } catch (e) {
+      // Keep serving the last good map, but REMEMBER the failure: "no keys yet"
+      // and "the table does not exist" look identical in an empty list, and the
+      // second one is a setup step the admin has to be told about.
+      _apiKeys = { ..._apiKeys, loading: null, at: Date.now(), error: e.message || 'read failed' }
+    }
     return _apiKeys
   })()
   return _apiKeys.loading
@@ -6339,6 +6344,13 @@ app.post('/api/arcsite/duplicate-opps', async (req, res) => {
 // Admin-verified, service-role only. The browser never reads `api_keys`
 // directly — it cannot: RLS is on with no policies (migration 065).
 const API_KEY_NAMES = { grok: 'Grok', jarvis: 'Jarvis', dashboard: 'Dashboard' }
+// Migration 065 creates `api_keys`. Until it is run the table is simply absent,
+// and PostgREST says so in several wordings depending on version (42P01 from
+// Postgres, PGRST205 from the schema cache). Detecting it is what lets the
+// panel name the setup step instead of showing an admin a raw database error
+// that reads like a bug in the site.
+const API_KEY_NO_TABLE = /42P01|PGRST205|does not exist|schema cache/i
+const API_KEY_SETUP_MSG = 'The api_keys table does not exist yet — run supabase/migrations/065_api_keys.sql in Supabase Studio, then reload this page.'
 // What the LIST may say about a key: never the secret. `reveal` is its own
 // action so that handing the token back is a deliberate, separately audited
 // step rather than something a status poll quietly includes.
@@ -6374,7 +6386,10 @@ async function handleApiKeys(rawBody) {
       if (row) return apiKeyPublic(row, !!envFor[n])
       return { name: n, label: API_KEY_NAMES[n], configured: !!envFor[n], env_backed: !!envFor[n], created_at: null, last_used_at: null, note: null, tail: envFor[n] ? String(envFor[n]).slice(-4) : null }
     })
-    return { ok: true, keys }
+    // `setup_needed` is the difference between "nothing configured yet" and
+    // "the table this feature needs is missing".
+    const setupNeeded = API_KEY_NO_TABLE.test(String(_apiKeys.error || ''))
+    return { ok: true, keys, setup_needed: setupNeeded, setup_message: setupNeeded ? API_KEY_SETUP_MSG : null }
   }
 
   if (!(name in API_KEY_NAMES)) return err(`Unknown key: ${body.name}`)
@@ -6388,7 +6403,7 @@ async function handleApiKeys(rawBody) {
       method: 'POST', headers: { ...jsonHeaders, Prefer: 'resolution=merge-duplicates,return=representation' },
       body: JSON.stringify(row),
     })
-    if (!resp.ok) return err(`Could not save the key: ${await resp.text()}`)
+    if (!resp.ok) { const t = await resp.text(); return err(API_KEY_NO_TABLE.test(t) ? API_KEY_SETUP_MSG : `Could not save the key: ${t}`) }
     // Update the in-process map NOW so the new key works on the very next
     // request instead of after the cache TTL.
     _apiKeys.byToken.set(token, name)
@@ -6407,7 +6422,7 @@ async function handleApiKeys(rawBody) {
 
   if (action === 'revoke') {
     const resp = await fetch(`${SUPABASE_URL}/rest/v1/api_keys?name=eq.${encodeURIComponent(name)}`, { method: 'DELETE', headers: { ...jsonHeaders, Prefer: 'return=minimal' } })
-    if (!resp.ok) return err(`Could not revoke: ${await resp.text()}`)
+    if (!resp.ok) { const t = await resp.text(); return err(API_KEY_NO_TABLE.test(t) ? API_KEY_SETUP_MSG : `Could not revoke: ${t}`) }
     for (const [tok, n] of [..._apiKeys.byToken]) if (n === name) _apiKeys.byToken.delete(tok)
     _apiKeys.rows = (_apiKeys.rows || []).filter(r => r.name !== name)
     // A Railway variable of the same name still authorizes: say so rather than
