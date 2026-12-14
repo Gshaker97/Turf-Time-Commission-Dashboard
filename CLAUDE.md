@@ -3415,6 +3415,88 @@ viewports (768×1024, 810×1080, 820×1180, 834×1112, 1024×768, 1080×810,
 - `getMonths` / `monthRange` slice dates in UTC, which can be off-by-one at
   month boundaries for users in negative-offset timezones. Left as-is.
 
+## Pairing an outside AI with the site — the MCP server (Dec 2026)
+
+Per Keaton: "I need to create an api in this site so i can let outside sources
+pair with this site, specifically at the moment is i want grok to pair on with
+the api."
+
+**THE API ALREADY EXISTED.** `/api/analyst/*` is 30 read-only feeds with an
+OpenAPI 3.1 spec at `/api/analyst/openapi.json`. What was missing was the
+PROTOCOL: **Grok's custom connectors speak MCP (JSON-RPC 2.0 over HTTP), not
+REST + OpenAPI**, so a spec URL cannot be pasted into Grok. `/api/mcp` is the
+adapter. It adds no data, no permission and no write path.
+
+- **THE TOOL LIST IS GENERATED FROM `analystSpec`, never hand-written.** The
+  OpenAPI handler was turned into a function so the REST spec and the MCP tool
+  list come from ONE object: a feed added to the spec becomes a Grok tool
+  automatically, and the description an analyst reads is the description the
+  model reads. Hand-listing them is how a tool ends up pointing at a route
+  renamed a year ago. 33 spec paths → 33 tools.
+- **A tool call is dispatched as a GET to our own analyst route, carrying the
+  CALLER'S OWN KEY** (`mcpRunTool` → `127.0.0.1`). So MCP can never exceed
+  that key's REST access — the full-access gate, the freshness block and the
+  401/403 all apply unchanged, and there is one code path to keep right.
+  Asserted: the dispatch is GET, and every spec path starts `/api/analyst/`.
+- **FULL ACCESS IS A SET, NOT A STRING COMPARE.** `caller !== 'jarvis'` was
+  written out in SEVEN places; adding a second full-access consumer meant
+  finding all seven, and missing one silently refuses that key on that view
+  alone — which reads as a broken feed, not a permissions bug. Now
+  `ANALYST_FULL = new Set(['jarvis','grok'])` + `analystFull(caller)`.
+  **Add a name there and every gated view follows.**
+- **`GROK_API_KEY` is its own key** (Railway env), so it rotates alone and an
+  access log can tell Grok from Jarvis. Per Keaton it is FULL access —
+  everything Jarvis sees, which is the whole business read-only: payroll and
+  every payee's net, the deductions ledger, the roster with emails, deal edit
+  history, and GHL customer names/phones/emails/addresses. **He was asked
+  explicitly and chose this knowing the data reaches xAI's servers.** The
+  three things no read key can reach are unchanged: any WRITE, the login link
+  (`auth_id` is stripped), and secrets (settings are allow-listed to 21 named
+  keys, so the service key, ingest tokens and the impersonation log are out).
+- **THE GROK KEY CAN NEVER WRITE**, pinned in `test/analyst-access.test.mjs`:
+  `verifiedTriggerAuthorized` and `ingestAuthorized` refuse it like every
+  other read key. That is the point of the read/write split — the key lives in
+  a third party's config, and a write path would let it change payroll.
+- **`/api/mcp/:key` takes the key as the last PATH segment** because a Grok
+  connector is configured as a bare URL with nowhere to put a header. Same key,
+  same access — not a weaker credential. **A URL carrying a key IS a secret;**
+  it belongs in the connector config, never in a chat or a link.
+- **`initialize` is answered BEFORE the key is checked, deliberately.** A
+  client that cannot finish the handshake reports "server unreachable" and
+  sends the operator after the wrong fault. Nothing is disclosed — no tool
+  list, no data; every other method needs a key.
+- **`initialize` ECHOES the client's `protocolVersion`.** MCP revises its
+  version string on a date cadence, and a server that hard-answers one version
+  refuses clients newer than the day it shipped — which looks like "the
+  connector is broken", not "a date moved". Junk falls back to a known value.
+- **A notification (no `id`) gets 202 and an EMPTY body.** Answering one with a
+  result makes strict clients drop the connection mid-handshake, so the
+  connector pairs and then goes silent.
+- **GET returns 405 + `Allow: POST`** — this server offers no server-initiated
+  SSE stream, and saying so stops a client hanging on a stream that never opens.
+- **An oversized result is TRUNCATED WITH A WARNING, never silently clipped**
+  (`MCP_MAX_CHARS`, 380k). A model handed a quietly cut-off object reads the
+  missing rows as absence and reports "no deals" rather than "I couldn't see
+  them all". The text says it is truncated, that it is no longer valid JSON,
+  and to re-run with `limit=` / `days=` / `q=`.
+- **NOT VERIFIED AGAINST xAI's OWN DOCS.** `docs.x.ai` and
+  `modelcontextprotocol.io` are blocked by the environment's network policy and
+  the request to open them was declined, so the protocol here is written from
+  knowledge of MCP, not read off the spec. It is proven to be a correct MCP
+  server by `test/mcp-server.integration.test.mjs` (10 assertions against the
+  real sliced routes, mutation-checked four ways), **but whether Grok's
+  connector handshake matches in every detail — above all whether it will send
+  a static key or demand OAuth — is untested.** That is why auth accepts a
+  header, a bearer token AND a path segment: the three realistic shapes. If
+  Grok refuses to pair, that unknown is the first place to look.
+- `npm test` 463 pass. Four pre-existing guard tests pinned the old
+  `!=='jarvis'` gate and were updated, not loosened — `analyst-access`,
+  `verified-sheet-batch`, `server-integration` and `website-lead-monitor`.
+  **Two of them HUNG rather than failed** when the refactor landed: their
+  sandboxes build a route with `new Function` and did not supply `analystFull`,
+  so the route threw, no response was sent and the fetch waited forever. If a
+  test in this repo hangs after an auth change, that is the shape to look for.
+
 ## Build / verify
 
 - `npm install && npm run build` should pass with zero warnings (prebuild

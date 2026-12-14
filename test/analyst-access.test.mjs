@@ -6,26 +6,85 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../server.js', import.meta.url), 'utf8')
-const fn = name => { const m = source.match(new RegExp(`^function ${name}\\(req\\) \\{[\\s\\S]*?\\n\\}`, 'm')); assert.ok(m, `${name} must exist in server.js`); return m[0] }
-const authSrc = fn('analystAuthorized') + '\n' + fn('ingestAuthorized') + '\n' + fn('verifiedTriggerAuthorized')
+// `analystAuthorized` gained an optional 2nd parameter (a key supplied in an
+// MCP connector URL), so the signature match allows extra params — it still
+// pins that the function exists and is matched whole.
+const fn = name => { const m = source.match(new RegExp(`^function ${name}\\(req[^)]*\\) \\{[\\s\\S]*?\\n\\}`, 'm')); assert.ok(m, `${name} must exist in server.js`); return m[0] }
+// The full-access SET is lifted from server.js verbatim too: a copy here
+// could say 'jarvis','grok' while production says something else, and this
+// file would then certify an access model that isn't the one running.
+const fullSrc = (() => {
+  const set = source.match(/^const ANALYST_FULL = new Set\(\[[^\]]*\]\)$/m)
+  const fnl = source.match(/^const analystFull = .*$/m)
+  assert.ok(set && fnl, 'ANALYST_FULL and analystFull must exist in server.js')
+  return set[0] + '\n' + fnl[0]
+})()
+const authSrc = fullSrc + '\n' + fn('analystAuthorized') + '\n' + fn('ingestAuthorized') + '\n' + fn('verifiedTriggerAuthorized')
 const build = (env = {}) => {
   const saved = { ...process.env }
   Object.assign(process.env, { LEADS_INGEST_SECRET: 'ingest-secret', ...env })
-  const f = new Function('ANALYST_API_KEY', 'DASHBOARD_READ_KEY', 'SERVICE_KEY', 'process', authSrc + '; return { analystAuthorized, ingestAuthorized, verifiedTriggerAuthorized }')
-  const out = f('jarvis-key', 'dashboard-key', 'service-key', process)
+  const f = new Function('ANALYST_API_KEY', 'DASHBOARD_READ_KEY', 'GROK_API_KEY', 'SERVICE_KEY', 'process', authSrc + '; return { analystAuthorized, ingestAuthorized, verifiedTriggerAuthorized, analystFull, ANALYST_FULL }')
+  const out = f('jarvis-key', 'dashboard-key', 'grok-key', 'service-key', process)
   return { ...out, restore: () => { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved) } }
 }
 const req = (key, headerName = 'x-api-key') => ({ headers: headerName === 'authorization' ? { authorization: 'Bearer ' + key } : { [headerName]: key }, query: {} })
 const SWITCHES_ON = { ARC_VERIFIED_SHEET_WRITES: '1', ARC_VERIFIED_SHEET_SINGLE_WRITER: '1', ARC_VERIFIED_SHEET_BATCH: '1', ARC_VERIFIED_SHEET_AUTO: '0' }
 
-test('analyst key reads: analystAuthorized recognises jarvis and dashboard keys only', () => {
+test('analyst key reads: analystAuthorized recognises jarvis, dashboard and grok keys only', () => {
   const a = build(); try {
     assert.equal(a.analystAuthorized(req('jarvis-key')), 'jarvis')
     assert.equal(a.analystAuthorized(req('jarvis-key', 'authorization')), 'jarvis')
     assert.equal(a.analystAuthorized(req('dashboard-key')), 'dashboard')
+    // Grok (Keaton, Dec 2026), paired through the MCP connector.
+    assert.equal(a.analystAuthorized(req('grok-key')), 'grok')
+    assert.equal(a.analystAuthorized(req('grok-key', 'authorization')), 'grok')
     assert.equal(a.analystAuthorized(req('ingest-secret')), false)
     assert.equal(a.analystAuthorized(req('')), false)
+    assert.equal(a.analystAuthorized(req('nonsense')), false)
   } finally { a.restore() }
+})
+
+test('a key in a URL path authenticates ONLY via the explicit 2nd argument', () => {
+  // The MCP route passes the last path segment here because a Grok connector
+  // is a bare URL with nowhere to put a header. Nothing else may do that, and
+  // a bad path key must be refused exactly like a bad header key.
+  const a = build(); try {
+    const bare = { headers: {}, query: {} }
+    assert.equal(a.analystAuthorized(bare), false, 'no key anywhere → false')
+    assert.equal(a.analystAuthorized(bare, 'grok-key'), 'grok')
+    assert.equal(a.analystAuthorized(bare, 'jarvis-key'), 'jarvis')
+    assert.equal(a.analystAuthorized(bare, 'nonsense'), false)
+    assert.equal(a.analystAuthorized(bare, ''), false)
+    // A header always wins over the path: the path is a fallback, not an override.
+    assert.equal(a.analystAuthorized(req('jarvis-key'), 'grok-key'), 'jarvis')
+  } finally { a.restore() }
+})
+
+test('THE GROK KEY CAN NEVER WRITE: trigger auth refuses it like every other read key', () => {
+  // The whole point of the read/write split. Grok is an outside service with
+  // a key in a third party's config; if that key could reach a write path it
+  // could change payroll. Pinned beside the jarvis/dashboard cases below.
+  const a = build({ ...SWITCHES_ON, ARC_VERIFIED_TRIGGER_KEY: 'should-be-ignored' }); try {
+    assert.equal(a.verifiedTriggerAuthorized(req('grok-key')), false)
+    assert.equal(a.verifiedTriggerAuthorized(req('grok-key', 'authorization')), false)
+    assert.equal(a.ingestAuthorized(req('grok-key')), false, 'and it is not an ingest credential either')
+  } finally { a.restore() }
+})
+
+test('the MCP server is a READ adapter: it dispatches GET to /api/analyst only, and writes nothing', () => {
+  // /api/mcp is a POST route because JSON-RPC requires POST — it is the one
+  // POST that consults a read key, so the no-write property is asserted here
+  // rather than left to the POST-route rule below.
+  const run = source.match(/^async function mcpRunTool[\s\S]*?\n\}/m)
+  assert.ok(run, 'mcpRunTool must exist')
+  assert.doesNotMatch(run[0], /method:\s*'(POST|PUT|PATCH|DELETE)'/i, 'MCP tool dispatch must never use a write method')
+  assert.match(run[0], /\$\{mcpSelfBase\(\)\}\$\{tool\._path\}/, 'dispatch targets our own analyst route')
+  // Every tool path comes from the OpenAPI spec, and every spec path is an
+  // /api/analyst read view — so no tool can name a write endpoint.
+  const spec = source.match(/^function analystSpec[\s\S]*?\n\}/m)[0]
+  const paths = [...spec.matchAll(/'(\/api\/[^']+)':\s*op\(/g)].map(m => m[1])
+  assert.ok(paths.length >= 25, `expected the spec to carry the analyst views, saw ${paths.length}`)
+  for (const pth of paths) assert.ok(pth.startsWith('/api/analyst/'), `${pth} is exposed as an MCP tool but is not an analyst read view`)
 })
 
 test('trigger auth never accepts the analyst or dashboard key, even with every switch enabled', () => {
@@ -72,9 +131,9 @@ test('live route slices: analyst key → 401 on the four POST routes with switch
     const app = express()
     new Function('app', 'express', middleware)(app, express)
     const err = m => ({ ok: false, error: m })
-    new Function('app', 'verifiedTriggerAuthorized', 'analystAuthorized', 'err', 'verifiedRunBusy', 'verifiedLoadPrivatePolicy', 'verifiedSheetRun', 'verifiedBatchStart', 'verifiedRetry', 'retryRequestValid', 'crypto', 'VERIFIED_RETRY_PREFIX', 'verifiedInsertClaim', 'verifiedSheetLast',
+    new Function('app', 'verifiedTriggerAuthorized', 'analystAuthorized', 'analystFull', 'err', 'verifiedRunBusy', 'verifiedLoadPrivatePolicy', 'verifiedSheetRun', 'verifiedBatchStart', 'verifiedRetry', 'retryRequestValid', 'crypto', 'VERIFIED_RETRY_PREFIX', 'verifiedInsertClaim', 'verifiedSheetLast',
       reportGet + '\n' + runRoute + '\n' + batchRoute + '\n' + previewRoute + '\n' + retryRoute)(
-      app, a.verifiedTriggerAuthorized, a.analystAuthorized, err, false,
+      app, a.verifiedTriggerAuthorized, a.analystAuthorized, a.analystFull, err, false,
       async () => { calls.run++ }, async () => {},
       // The batch/retry modules decide inside on `authorized` (production design): count only AUTHORIZED work.
       async ({ authorized }) => { if (authorized) calls.batch++; return authorized ? { status: 202, body: { ok: true, started: true } } : { status: 401, body: err('Unauthorized') } },
@@ -97,7 +156,9 @@ test('live route slices: analyst key → 401 on the four POST routes with switch
       const get = await fetch(base + '/api/arcsite/verified-sheet-reconcile', { headers: { 'x-api-key': 'jarvis-key' } })
       assert.equal(get.status, 200, 'analyst key still reads the report GET')
       const getDash = await fetch(base + '/api/arcsite/verified-sheet-reconcile', { headers: { 'x-api-key': 'dashboard-key' } })
-      assert.equal(getDash.status, 401, 'report GET stays Jarvis-only')
+      assert.equal(getDash.status, 401, 'report GET stays closed to the dashboard key')
+      const getGrok = await fetch(base + '/api/arcsite/verified-sheet-reconcile', { headers: { 'x-api-key': 'grok-key' } })
+      assert.equal(getGrok.status, 200, 'the grok key is full-access and reads the report GET')
     } finally { server.closeAllConnections(); await new Promise((res, rej) => server.close(e => e ? rej(e) : res())) }
   } finally { a.restore() }
 })

@@ -4,11 +4,12 @@ import {readFileSync} from 'node:fs'
 import express from 'express'
 const source=readFileSync(new URL('../server.js',import.meta.url),'utf8')
 const route=source.slice(source.indexOf("app.all('/api/analyst/website-lead-status'"),source.indexOf('async function calendarExport(path)'))
-const auth=source.slice(source.indexOf('function analystAuthorized(req)'),source.indexOf('// Private, read-only website request monitor.'))
+const auth=source.slice(source.indexOf('const ANALYST_FULL = new Set('),source.indexOf('// Private, read-only website request monitor.'))
 test('actual route uses existing Jarvis key only, rejects methods/params and never starts unauthorized reads',async()=>{
  const app=express();let reads=0
- const actualAuth=new Function('ANALYST_API_KEY','DASHBOARD_READ_KEY',auth+';return analystAuthorized')('owner-key','dashboard-key')
- new Function('app','analystAuthorized','websiteLeadMonitor',route)(app,actualAuth,{read:()=>{reads++;return {status:202,body:{status:'building',notificationCandidates:[]}}}})
+ const built=new Function('ANALYST_API_KEY','DASHBOARD_READ_KEY','GROK_API_KEY',auth+';return {analystAuthorized,analystFull}')('owner-key','dashboard-key','grok-key')
+ const actualAuth=built.analystAuthorized
+ new Function('app','analystAuthorized','analystFull','websiteLeadMonitor',route)(app,actualAuth,built.analystFull,{read:()=>{reads++;return {status:202,body:{status:'building',notificationCandidates:[]}}}})
  const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s))})
  const base=`http://127.0.0.1:${server.address().port}/api/analyst/website-lead-status`
  try{

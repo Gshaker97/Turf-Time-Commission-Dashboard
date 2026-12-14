@@ -5,7 +5,7 @@ const server=readFileSync(new URL('../server.js',import.meta.url),'utf8')
 const block=server.slice(server.indexOf('// Verified Sheet -> GHL money reconciliation.'),server.indexOf('// The daily contract audit by hand',server.indexOf('// Verified Sheet -> GHL money reconciliation.')))
 test('dry-run endpoints: the GET report needs the Jarvis key; the POST trigger needs the owner trigger auth, never the analyst key',()=>{
   const routes=block.slice(block.indexOf("app.get('/api/arcsite/verified-sheet-reconcile'"),block.indexOf('// Explicit one-shot entry point'))
-  assert.equal((routes.match(/analystAuthorized\(req\)!=='jarvis'/g)||[]).length,1)
+  assert.equal((routes.match(/!analystFull\(analystAuthorized\(req\)\)/g)||[]).length,1)
   assert.equal((routes.match(/!verifiedTriggerAuthorized\(req\)/g)||[]).length,1)
   assert.doesNotMatch(routes,/ingestAuthorized|req\.body|req\.query/)
   assert.match(routes,/verifiedSheetRun\(\)\.catch/)
