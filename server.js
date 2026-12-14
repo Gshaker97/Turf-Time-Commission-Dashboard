@@ -235,6 +235,25 @@ async function inviteUser(target, redirectTo) {
   return ok({ invited: true, email: target.email })
 }
 
+// ONE definition of "an active admin asked for this", shared by the user-admin
+// endpoint and the API-key manager. Two steps, and both matter: the caller is
+// identified by THEIR OWN Supabase access token (so a stolen service key is
+// not enough, and the browser never holds one), then looked up on the roster —
+// a deactivated person's token must not still open admin doors.
+async function adminCaller(token) {
+  if (!token) return { ok: false, error: 'Not signed in' }
+  const meResp = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${token}` },
+  })
+  if (!meResp.ok) return { ok: false, error: 'Session invalid — sign in again' }
+  const authId = (await meResp.json()).id
+  const caller = (await restGet(`/rest/v1/profiles?select=id,name,role,is_admin,active&auth_id=eq.${authId}`))[0]
+  if (!caller || caller.active === false || !(caller.role === 'admin' || caller.is_admin === true)) {
+    return { ok: false, error: 'Admins only' }
+  }
+  return { ok: true, authId, profile: caller }
+}
+
 async function handleUserAdmin(rawBody) {
   if (!SUPABASE_URL || !SERVICE_KEY) {
     return err('User admin is not configured — set the SUPABASE_SERVICE_KEY variable on the site\'s Railway service and redeploy.')
@@ -242,19 +261,9 @@ async function handleUserAdmin(rawBody) {
   let body
   try { body = JSON.parse(rawBody || '{}') } catch { return err('Bad request body.') }
 
-  // 1) Authenticate the caller by their own access token.
-  if (!body.token) return err('Not signed in')
-  const meResp = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-    headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${body.token}` },
-  })
-  if (!meResp.ok) return err('Session invalid — sign in again')
-  const authId = (await meResp.json()).id
-
-  // 2) Authorize: caller must be an active admin.
-  const caller = (await restGet(`/rest/v1/profiles?select=role,is_admin,active&auth_id=eq.${authId}`))[0]
-  if (!caller || caller.active === false || !(caller.role === 'admin' || caller.is_admin === true)) {
-    return err('Admins only')
-  }
+  // Authenticate + authorize the caller (shared with /api/admin/api-keys).
+  const gate = await adminCaller(body.token)
+  if (!gate.ok) return err(gate.error)
 
   // 3) Resolve the target profile by email (must already be on the roster).
   const email = String(body.email || '').trim().toLowerCase()
@@ -4256,6 +4265,67 @@ const GROK_API_KEY = (process.env.GROK_API_KEY || '').trim()
 // permissions bug. Add a name here and every gated view follows.
 const ANALYST_FULL = new Set(['jarvis', 'grok'])
 const analystFull = caller => ANALYST_FULL.has(caller)
+// ── Keys managed from Admin → Settings (migration 065) ───────────────────
+// Per Keaton: "Can the api just exist in the admin settings?" — yes, the
+// SCREEN can, but the key itself cannot be an `app_settings` row: that table
+// is world-readable to any signed-in user and `fetchSettings` pulls every row
+// into every browser, so a full-access key there would be handed to every rep.
+// It lives in `api_keys`, which no client role can read (RLS on, no policies);
+// only the service role behind the admin-verified endpoint below touches it.
+//
+// THE CACHE EXISTS BECAUSE `analystAuthorized` IS SYNCHRONOUS and sits in
+// front of every analyst request. Making it async would ripple through ~30
+// call sites and put a database round trip on a hot path. Instead the table is
+// read into memory and refreshed on a TTL; a generate or revoke updates the
+// map in-process, so a new key works on the next request rather than in a
+// minute. With more than one server instance the OTHER instances pick a change
+// up within API_KEY_TTL_MS — worth knowing before blaming a key that "doesn't
+// work yet".
+const API_KEY_TTL_MS = Number(process.env.API_KEY_TTL_MS || 60_000)
+let _apiKeys = { at: 0, loading: null, byToken: new Map(), rows: [] }
+async function loadApiKeys() {
+  if (!SUPABASE_URL || !SERVICE_KEY) return _apiKeys
+  if (_apiKeys.loading) return _apiKeys.loading
+  _apiKeys.loading = (async () => {
+    try {
+      const rows = await restGet('/rest/v1/api_keys?select=name,token,created_at,last_used_at,note') || []
+      const byToken = new Map()
+      for (const r of rows) if (r.token) byToken.set(String(r.token), String(r.name))
+      _apiKeys = { at: Date.now(), loading: null, byToken, rows }
+    } catch { _apiKeys.loading = null; _apiKeys.at = Date.now() }  // keep serving the last good map
+    return _apiKeys
+  })()
+  return _apiKeys.loading
+}
+// Fire-and-forget from the sync auth path: never awaited, never throws.
+const apiKeysMaybeRefresh = () => { if (Date.now() - _apiKeys.at > API_KEY_TTL_MS && !_apiKeys.loading) loadApiKeys().catch(() => {}) }
+if (SUPABASE_URL && SERVICE_KEY) loadApiKeys().catch(() => {})
+// `last_used_at` answers "is this key actually in use / did Grok ever connect".
+// Throttled hard: it is a write on a read path and the answer only needs to be
+// roughly right.
+const _apiKeyTouched = new Map()
+function apiKeyTouch(name) {
+  const now = Date.now()
+  if (now - (_apiKeyTouched.get(name) || 0) < 300_000) return
+  _apiKeyTouched.set(name, now)
+  fetch(`${SUPABASE_URL}/rest/v1/api_keys?name=eq.${encodeURIComponent(name)}`, {
+    method: 'PATCH', headers: { ...jsonHeaders, Prefer: 'return=minimal' },
+    body: JSON.stringify({ last_used_at: new Date().toISOString() }),
+  }).catch(() => {})
+}
+// THE ONE NAME THE AUTH PATH DEPENDS ON. `analystAuthorized` is sliced into
+// test sandboxes by several files, so every extra free variable it references
+// is another thing each of those must stub — and a missed one does not fail
+// loudly, it throws inside a request and hangs the fetch. Refresh, look up and
+// stamp usage all live behind this single function, and auth knows nothing
+// about caches or write throttling.
+function managedKeyName(supplied) {
+  apiKeysMaybeRefresh()
+  const name = _apiKeys.byToken.get(supplied)
+  if (name) apiKeyTouch(name)
+  return name || null
+}
+
 // A key may arrive as the x-api-key header, a bearer token, or (for MCP
 // clients that cannot attach custom headers to a connector URL) as the last
 // path segment — see the MCP route. `fromPath` is only ever passed by that
@@ -4268,6 +4338,11 @@ function analystAuthorized(req, fromPath = '') {
   if (ANALYST_API_KEY && supplied === ANALYST_API_KEY) return 'jarvis'
   if (DASHBOARD_READ_KEY && supplied === DASHBOARD_READ_KEY) return 'dashboard'
   if (GROK_API_KEY && supplied === GROK_API_KEY) return 'grok'
+  // Keys managed from Admin → Settings. An ENV key still wins above, so a
+  // Railway variable keeps working and stays the recovery path if the database
+  // is unreachable — losing the admin UI must not lock the feeds out.
+  const managed = managedKeyName(supplied)
+  if (managed) return managed
   return false
 }
 // Private, read-only website request monitor. No timers, writes, new credentials,
@@ -6258,6 +6333,92 @@ app.post('/api/arcsite/duplicate-opps', async (req, res) => {
   if (!ingestAuthorized(req)) return res.status(401).json(err('Unauthorized'))
   try { res.json(await arcDuplicateOppScan()) }
   catch (e) { res.status(200).json({ ok: false, error: e.message }) }
+})
+
+// ── API keys for outside services, managed from Admin → Settings ─────────
+// Admin-verified, service-role only. The browser never reads `api_keys`
+// directly — it cannot: RLS is on with no policies (migration 065).
+const API_KEY_NAMES = { grok: 'Grok', jarvis: 'Jarvis', dashboard: 'Dashboard' }
+// What the LIST may say about a key: never the secret. `reveal` is its own
+// action so that handing the token back is a deliberate, separately audited
+// step rather than something a status poll quietly includes.
+const apiKeyPublic = (r, envBacked) => ({
+  name: r.name,
+  label: API_KEY_NAMES[r.name] || r.name,
+  configured: true,
+  env_backed: !!envBacked,
+  created_at: r.created_at || null,
+  last_used_at: r.last_used_at || null,
+  note: r.note || null,
+  tail: r.token ? String(r.token).slice(-4) : null,   // enough to tell two keys apart
+})
+async function handleApiKeys(rawBody) {
+  if (!SUPABASE_URL || !SERVICE_KEY) return err('Not configured — the site needs SUPABASE_SERVICE_KEY on its Railway service.')
+  let body
+  try { body = JSON.parse(rawBody || '{}') } catch { return err('Bad request body.') }
+  const gate = await adminCaller(body.token)
+  if (!gate.ok) return err(gate.error)
+
+  const action = String(body.action || 'list')
+  const name = String(body.name || '').trim().toLowerCase()
+  const envFor = { jarvis: ANALYST_API_KEY, dashboard: DASHBOARD_READ_KEY, grok: GROK_API_KEY }
+
+  if (action === 'list') {
+    await loadApiKeys()
+    const rows = _apiKeys.rows || []
+    const byName = new Map(rows.map(r => [r.name, r]))
+    // Every key we know how to pair, whether or not it exists yet, so the
+    // panel can offer "Generate" rather than making an admin guess the name.
+    const keys = Object.keys(API_KEY_NAMES).map(n => {
+      const row = byName.get(n)
+      if (row) return apiKeyPublic(row, !!envFor[n])
+      return { name: n, label: API_KEY_NAMES[n], configured: !!envFor[n], env_backed: !!envFor[n], created_at: null, last_used_at: null, note: null, tail: envFor[n] ? String(envFor[n]).slice(-4) : null }
+    })
+    return { ok: true, keys }
+  }
+
+  if (!(name in API_KEY_NAMES)) return err(`Unknown key: ${body.name}`)
+
+  if (action === 'generate') {
+    // 32 random bytes, hex. Long enough that guessing is not a threat and
+    // URL-safe, because this one rides in a connector URL.
+    const token = crypto.randomBytes(32).toString('hex')
+    const row = { name, token, created_at: new Date().toISOString(), created_by: gate.profile.id || null, note: String(body.note || '').slice(0, 200) || null, last_used_at: null }
+    const resp = await fetch(`${SUPABASE_URL}/rest/v1/api_keys?on_conflict=name`, {
+      method: 'POST', headers: { ...jsonHeaders, Prefer: 'resolution=merge-duplicates,return=representation' },
+      body: JSON.stringify(row),
+    })
+    if (!resp.ok) return err(`Could not save the key: ${await resp.text()}`)
+    // Update the in-process map NOW so the new key works on the very next
+    // request instead of after the cache TTL.
+    _apiKeys.byToken.set(token, name)
+    _apiKeys.rows = [...(_apiKeys.rows || []).filter(r => r.name !== name), row]
+    // Returned ONCE here, and by `reveal` — never by `list`.
+    return { ok: true, name, token, created_at: row.created_at }
+  }
+
+  if (action === 'reveal') {
+    await loadApiKeys()
+    const row = (_apiKeys.rows || []).find(r => r.name === name)
+    if (row) return { ok: true, name, token: row.token, created_at: row.created_at || null }
+    if (envFor[name]) return err(`${API_KEY_NAMES[name]} is set from a Railway variable, so it cannot be shown here. Read it in Railway, or generate a new key to manage it from this page.`)
+    return err(`No ${API_KEY_NAMES[name]} key yet — generate one.`)
+  }
+
+  if (action === 'revoke') {
+    const resp = await fetch(`${SUPABASE_URL}/rest/v1/api_keys?name=eq.${encodeURIComponent(name)}`, { method: 'DELETE', headers: { ...jsonHeaders, Prefer: 'return=minimal' } })
+    if (!resp.ok) return err(`Could not revoke: ${await resp.text()}`)
+    for (const [tok, n] of [..._apiKeys.byToken]) if (n === name) _apiKeys.byToken.delete(tok)
+    _apiKeys.rows = (_apiKeys.rows || []).filter(r => r.name !== name)
+    // A Railway variable of the same name still authorizes: say so rather than
+    // letting an admin believe a revoked key is dead when it is not.
+    return { ok: true, name, still_env_backed: !!envFor[name] }
+  }
+  return err(`Unknown action: ${action}`)
+}
+app.post('/api/admin/api-keys', async (req, res) => {
+  try { res.json(await handleApiKeys(req.body)) }
+  catch (e) { res.json(err(e.message || 'Server error')) }
 })
 
 app.post('/api/user-admin', async (req, res) => {

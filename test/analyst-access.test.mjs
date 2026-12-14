@@ -19,7 +19,11 @@ const fullSrc = (() => {
   assert.ok(set && fnl, 'ANALYST_FULL and analystFull must exist in server.js')
   return set[0] + '\n' + fnl[0]
 })()
-const authSrc = fullSrc + '\n' + fn('analystAuthorized') + '\n' + fn('ingestAuthorized') + '\n' + fn('verifiedTriggerAuthorized')
+// analystAuthorized consults managedKeyName (keys managed from Admin →
+// Settings). Stubbed to "no managed keys" here; the real lookup is covered
+// by test/api-keys-admin.test.mjs.
+const MANAGED_STUB = 'const managedKeyName = () => null\n'
+const authSrc = MANAGED_STUB + fullSrc + '\n' + fn('analystAuthorized') + '\n' + fn('ingestAuthorized') + '\n' + fn('verifiedTriggerAuthorized')
 const build = (env = {}) => {
   const saved = { ...process.env }
   Object.assign(process.env, { LEADS_INGEST_SECRET: 'ingest-secret', ...env })

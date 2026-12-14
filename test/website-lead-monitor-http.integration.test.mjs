@@ -7,7 +7,10 @@ const route=source.slice(source.indexOf("app.all('/api/analyst/website-lead-stat
 const auth=source.slice(source.indexOf('const ANALYST_FULL = new Set('),source.indexOf('// Private, read-only website request monitor.'))
 test('actual route uses existing Jarvis key only, rejects methods/params and never starts unauthorized reads',async()=>{
  const app=express();let reads=0
- const built=new Function('ANALYST_API_KEY','DASHBOARD_READ_KEY','GROK_API_KEY',auth+';return {analystAuthorized,analystFull}')('owner-key','dashboard-key','grok-key')
+ // The sliced region now also carries the Admin-managed key cache, which
+ // reaches the database. Stub its dependencies: this test is about the
+ // monitor route's auth, not about key storage.
+ const built=new Function('ANALYST_API_KEY','DASHBOARD_READ_KEY','GROK_API_KEY','restGet','SUPABASE_URL','SERVICE_KEY','jsonHeaders','fetch',auth+';return {analystAuthorized,analystFull}')('owner-key','dashboard-key','grok-key',async()=>[],'','',{},async()=>({ok:true,json:async()=>[],text:async()=>''}))
  const actualAuth=built.analystAuthorized
  new Function('app','analystAuthorized','analystFull','websiteLeadMonitor',route)(app,actualAuth,built.analystFull,{read:()=>{reads++;return {status:202,body:{status:'building',notificationCandidates:[]}}}})
  const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s))})
