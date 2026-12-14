@@ -3443,7 +3443,14 @@ adapter. It adds no data, no permission and no write path.
   finding all seven, and missing one silently refuses that key on that view
   alone — which reads as a broken feed, not a permissions bug. Now
   `ANALYST_FULL = new Set(['jarvis','grok'])` + `analystFull(caller)`.
-  **Add a name there and every gated view follows.**
+  **Add a name there and every gated view follows.** The SET now covers only
+  the three fixed ENV keys, whose NAME still carries their access because a
+  Railway variable has nowhere else to put it; a key managed from Admin →
+  Settings carries access on its ROW and arrives as `full:<label>` /
+  `dashboard:<label>` — see "API keys live in Admin → Settings" below.
+  **Both declarations must stay ONE LINE each**: five test files lift them out
+  of server.js by regex rather than stubbing them, so a multi-line rewrite
+  breaks all five at once.
 - **`GROK_API_KEY` is its own key** (Railway env), so it rotates alone and an
   access log can tell Grok from Jarvis. Per Keaton it is FULL access —
   everything Jarvis sees, which is the whole business read-only: payroll and
@@ -3528,17 +3535,49 @@ privilege escalation dressed as a settings field. Never put a secret in
   for this", shared with `/api/user-admin`. It identifies the caller by THEIR
   OWN Supabase access token (the browser never holds a service key) and then
   re-checks the roster, so a deactivated person's live token opens nothing.
-- **A LISTING NEVER CARRIES THE SECRET** — name, status, created/last-used and
+- **THE LABEL IS FREE TEXT AND THE ACCESS LEVEL IS ITS OWN COLUMN.** This
+  REVERSES the first version, which keyed the table on a fixed `name`
+  (`grok` | `jarvis` | `dashboard`) and let the gate read access off that name
+  — so **the name WAS the permission**, there could only ever be one key per
+  consumer, and a second full-access tool would have had to share Grok's key
+  (revoking it then cutting off both). Keaton asked for the ordinary shape
+  ("you can give it a name and then just paste that key into the other tool"),
+  which requires the two ideas to come apart: `label` is only ever displayed,
+  `access` (`full` | `dashboard`, CHECKed in the database) is what the gate
+  reads. Keys are identified by `id`, so `label` is deliberately NOT unique —
+  two may share a name while one is rotated out.
+  - **A LABEL CAN NEVER PROMOTE ITSELF.** `managedKeyCaller` always PREPENDS
+    the access prefix, so a key labelled `full:sneaky` with dashboard access
+    comes back as `dashboard:full:sneaky` and `analystFull` says no. Asserted
+    with that exact label.
+  - **A NAME IS REQUIRED on generate.** Several keys can hold one access level
+    now, so the label is the only thing telling them apart on screen and in
+    `last_used_at` — and "which of these is Grok?" has to be answerable when
+    revoking.
+  - **`generate` is a PLAIN INSERT, never an upsert.** Pinned on the REQUEST
+    (no `on_conflict`, no `merge-duplicates`), because a fake row store
+    appends either way — asserting on the store let the old upsert pass a
+    mutation check. **Mutation-check against the wire call, not the stub.**
+- **A LISTING NEVER CARRIES THE SECRET** — label, access, created/last-used and
   a 4-character tail, which is enough to tell two keys apart. `reveal` is its
   own action so handing the token back is deliberate, not something a status
   poll quietly includes. Mutation-checked.
+- **TWO THINGS ARE COPYABLE PER KEY, and which you need depends on the tool:**
+  the bare **key** (most services) and the **connector URL**
+  (`<origin>/api/mcp/<key>`, for an MCP client such as Grok, which is
+  configured as one URL with nowhere to put a header). They are separate
+  buttons rather than inferred from a name — inferring is what the fixed-slot
+  version did.
 - **ENV STILL WINS.** `ANALYST_API_KEY` / `DASHBOARD_READ_KEY` / `GROK_API_KEY`
   are checked before the managed table, so a Railway variable keeps working and
   stays the recovery path if the database is unreachable — losing the admin UI
-  must never lock the feeds out. The panel marks such a key "set in Railway",
-  refuses to reveal it, and **a revoke of a name that also has an env variable
-  reports `still_env_backed`** rather than claiming the key is dead.
-- **`managedKeyName(supplied)` IS THE ONE NAME THE AUTH PATH DEPENDS ON.**
+  must never lock the feeds out. They are **LISTED in their own "Set in
+  Railway" block**, read-only, with a tail but never their token: a key nobody
+  can find on this page must not keep working unexplained. They cannot be
+  revealed or revoked here, and with labels now free text there is no name
+  collision, so the old `still_env_backed` warning on revoke is gone — the
+  listing carries that fact instead.
+- **`managedKeyCaller(supplied)` IS THE ONE NAME THE AUTH PATH DEPENDS ON.**
   It first shipped as three free variables (refresh, map, usage-stamp) and that
   broke five test sandboxes at once, because `analystAuthorized` is sliced out
   of server.js and run with injected dependencies by several files — and a
@@ -3573,14 +3612,29 @@ privilege escalation dressed as a settings field. Never put a secret in
   "does not exist" / "schema cache") — widening it to catch everything would
   make a real outage read as a setup step and nobody would chase the actual
   fault (asserted: "permission denied" survives untranslated).
-- 11 engine assertions (`test/api-keys-admin.test.mjs`), mutation-checked six
-  ways: leaking the token into a listing, dropping the admin gate, skipping the
-  in-process cache update, silently dropping the env-backed revoke warning,
-  widening the missing-table detector to swallow everything, and dropping
-  `setup_needed` each fail named tests. Browser pass on the panel (renders, warns about what
-  the key sees, no token in the DOM, no React prop warnings). **The populated
-  list is not exercisable in demo mode** — `apiKeyAdmin` returns before it
-  fetches — so the server side is unit-tested instead.
+- **The 065 migration is written as an IN-PLACE UPGRADE, not a
+  drop-and-recreate**, because the first version of the table may already have
+  been created and a key generated into it and pasted into a connector —
+  dropping it would silently kill that key. A `DO` block detects the old
+  `name` column, backfills `label`/`access` from it (the fixed names carried
+  the level: `dashboard` was restricted, the others full), then swaps the
+  primary key to `id`. It no-ops on a fresh install.
+- 11 engine assertions (`test/api-keys-admin.test.mjs`), mutation-checked
+  eight ways: leaking the token into a listing, dropping the admin gate,
+  making `analystFull` ignore the row's access, making `managedKeyCaller`
+  report every key as full, upserting on label (BOTH at the wire and in the
+  cache), dropping the name requirement, clearing every cached token on a
+  revoke instead of one, widening the missing-table detector, and dropping
+  `setup_needed` each fail named tests. Browser pass on the panel, 15
+  assertions (renders, the new-key form, both access levels offered, the
+  blurb changing with the level and naming what full access hands over, no
+  64-hex token in the DOM, nothing clipped at 390px, no React prop warnings,
+  no page errors, and **contrast measured against each element's OWN
+  background** — a flat "is this text dark?" check failed the gold-filled
+  Create button, which is correct by design). **The populated list is still
+  not exercisable in demo mode** — `apiKeyAdmin` returns before it fetches —
+  so row rendering, reveal and revoke are unit-tested on the server side
+  instead.
 
 ## Build / verify
 

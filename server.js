@@ -4263,8 +4263,17 @@ const GROK_API_KEY = (process.env.GROK_API_KEY || '').trim()
 // consumer meant finding all seven — miss one and that key is silently
 // refused on that view alone, which reads as a broken feed rather than a
 // permissions bug. Add a name here and every gated view follows.
+//
+// The SET covers the three fixed ENV keys, whose name still carries their
+// access level because a Railway variable has nowhere else to put it. A key
+// managed from Admin → Settings carries its access on the ROW instead and
+// arrives here as 'full:<label>' or 'dashboard:<label>' (see
+// managedKeyCaller) — so the label is free text and never decides permission.
+// Both branches stay on ONE LINE each: test sandboxes lift these two
+// declarations out of this file by regex rather than stubbing them, so a
+// multi-line rewrite breaks five files at once.
 const ANALYST_FULL = new Set(['jarvis', 'grok'])
-const analystFull = caller => ANALYST_FULL.has(caller)
+const analystFull = caller => ANALYST_FULL.has(caller) || /^full:/.test(String(caller || ''))
 // ── Keys managed from Admin → Settings (migration 065) ───────────────────
 // Per Keaton: "Can the api just exist in the admin settings?" — yes, the
 // SCREEN can, but the key itself cannot be an `app_settings` row: that table
@@ -4288,9 +4297,12 @@ async function loadApiKeys() {
   if (_apiKeys.loading) return _apiKeys.loading
   _apiKeys.loading = (async () => {
     try {
-      const rows = await restGet('/rest/v1/api_keys?select=name,token,created_at,last_used_at,note') || []
+      const rows = await restGet('/rest/v1/api_keys?select=id,label,token,access,created_at,last_used_at,note') || []
+      // token -> the whole ROW, because the gate needs the row's `access`. It
+      // used to map token -> name and read access off the name, which is the
+      // design this replaced.
       const byToken = new Map()
-      for (const r of rows) if (r.token) byToken.set(String(r.token), String(r.name))
+      for (const r of rows) if (r.token) byToken.set(String(r.token), r)
       _apiKeys = { at: Date.now(), loading: null, byToken, rows }
     } catch (e) {
       // Keep serving the last good map, but REMEMBER the failure: "no keys yet"
@@ -4309,11 +4321,11 @@ if (SUPABASE_URL && SERVICE_KEY) loadApiKeys().catch(() => {})
 // Throttled hard: it is a write on a read path and the answer only needs to be
 // roughly right.
 const _apiKeyTouched = new Map()
-function apiKeyTouch(name) {
+function apiKeyTouch(id) {
   const now = Date.now()
-  if (now - (_apiKeyTouched.get(name) || 0) < 300_000) return
-  _apiKeyTouched.set(name, now)
-  fetch(`${SUPABASE_URL}/rest/v1/api_keys?name=eq.${encodeURIComponent(name)}`, {
+  if (now - (_apiKeyTouched.get(id) || 0) < 300_000) return
+  _apiKeyTouched.set(id, now)
+  fetch(`${SUPABASE_URL}/rest/v1/api_keys?id=eq.${encodeURIComponent(id)}`, {
     method: 'PATCH', headers: { ...jsonHeaders, Prefer: 'return=minimal' },
     body: JSON.stringify({ last_used_at: new Date().toISOString() }),
   }).catch(() => {})
@@ -4324,11 +4336,17 @@ function apiKeyTouch(name) {
 // loudly, it throws inside a request and hangs the fetch. Refresh, look up and
 // stamp usage all live behind this single function, and auth knows nothing
 // about caches or write throttling.
-function managedKeyName(supplied) {
+// It returns a CALLER STRING carrying the access level the row was given:
+// 'full:<label>' or 'dashboard:<label>'. The prefix is ours and is always
+// prepended here, so a key LABELLED "full:anything" still comes back as
+// 'dashboard:full:anything' when its access is dashboard — a free-text label
+// can never promote itself.
+function managedKeyCaller(supplied) {
   apiKeysMaybeRefresh()
-  const name = _apiKeys.byToken.get(supplied)
-  if (name) apiKeyTouch(name)
-  return name || null
+  const row = _apiKeys.byToken.get(supplied)
+  if (!row) return null
+  apiKeyTouch(row.id)
+  return `${row.access === 'dashboard' ? 'dashboard' : 'full'}:${row.label || 'unnamed'}`
 }
 
 // A key may arrive as the x-api-key header, a bearer token, or (for MCP
@@ -4346,7 +4364,7 @@ function analystAuthorized(req, fromPath = '') {
   // Keys managed from Admin → Settings. An ENV key still wins above, so a
   // Railway variable keeps working and stays the recovery path if the database
   // is unreachable — losing the admin UI must not lock the feeds out.
-  const managed = managedKeyName(supplied)
+  const managed = managedKeyCaller(supplied)
   if (managed) return managed
   return false
 }
@@ -6343,7 +6361,23 @@ app.post('/api/arcsite/duplicate-opps', async (req, res) => {
 // ── API keys for outside services, managed from Admin → Settings ─────────
 // Admin-verified, service-role only. The browser never reads `api_keys`
 // directly — it cannot: RLS is on with no policies (migration 065).
-const API_KEY_NAMES = { grok: 'Grok', jarvis: 'Jarvis', dashboard: 'Dashboard' }
+// ACCESS LEVELS ARE A CLOSED SET; LABELS ARE FREE TEXT. The first version of
+// this keyed everything on a fixed name ('grok' | 'jarvis' | 'dashboard') and
+// let the auth gate read access off that name, so the name WAS the permission
+// and there could only be one key per consumer. Keaton asked for the ordinary
+// shape — name it yourself, paste the key — which requires the two to come
+// apart: `access` is checked, `label` is only ever displayed.
+const API_KEY_ACCESS = { full: 'Full access', dashboard: 'Dashboard only' }
+// The three fixed ENV keys. They still authorize, still win over the table,
+// and are listed here read-only so an admin can SEE them — otherwise a key
+// nobody can find in this panel keeps working and looks like a bug. A
+// Railway variable has nowhere to put an access level, so for these the name
+// still carries it; that is why ANALYST_FULL exists alongside the row check.
+const apiKeyEnvRows = () => [
+  { slot: 'jarvis', label: 'Jarvis', access: 'full', token: ANALYST_API_KEY },
+  { slot: 'grok', label: 'Grok', access: 'full', token: GROK_API_KEY },
+  { slot: 'dashboard', label: 'Dashboard', access: 'dashboard', token: DASHBOARD_READ_KEY },
+].filter(k => k.token).map(k => ({ slot: k.slot, label: k.label, access: k.access, access_label: API_KEY_ACCESS[k.access], tail: String(k.token).slice(-4) }))
 // Migration 065 creates `api_keys`. Until it is run the table is simply absent,
 // and PostgREST says so in several wordings depending on version (42P01 from
 // Postgres, PGRST205 from the schema cache). Detecting it is what lets the
@@ -6354,11 +6388,11 @@ const API_KEY_SETUP_MSG = 'The api_keys table does not exist yet — run supabas
 // What the LIST may say about a key: never the secret. `reveal` is its own
 // action so that handing the token back is a deliberate, separately audited
 // step rather than something a status poll quietly includes.
-const apiKeyPublic = (r, envBacked) => ({
-  name: r.name,
-  label: API_KEY_NAMES[r.name] || r.name,
-  configured: true,
-  env_backed: !!envBacked,
+const apiKeyPublic = r => ({
+  id: r.id,
+  label: r.label || 'Unnamed key',
+  access: r.access === 'dashboard' ? 'dashboard' : 'full',
+  access_label: API_KEY_ACCESS[r.access === 'dashboard' ? 'dashboard' : 'full'],
   created_at: r.created_at || null,
   last_used_at: r.last_used_at || null,
   note: r.note || null,
@@ -6372,62 +6406,73 @@ async function handleApiKeys(rawBody) {
   if (!gate.ok) return err(gate.error)
 
   const action = String(body.action || 'list')
-  const name = String(body.name || '').trim().toLowerCase()
-  const envFor = { jarvis: ANALYST_API_KEY, dashboard: DASHBOARD_READ_KEY, grok: GROK_API_KEY }
+  const id = String(body.id || '').trim()
+  const findRow = () => (_apiKeys.rows || []).find(r => String(r.id) === id)
 
   if (action === 'list') {
     await loadApiKeys()
-    const rows = _apiKeys.rows || []
-    const byName = new Map(rows.map(r => [r.name, r]))
-    // Every key we know how to pair, whether or not it exists yet, so the
-    // panel can offer "Generate" rather than making an admin guess the name.
-    const keys = Object.keys(API_KEY_NAMES).map(n => {
-      const row = byName.get(n)
-      if (row) return apiKeyPublic(row, !!envFor[n])
-      return { name: n, label: API_KEY_NAMES[n], configured: !!envFor[n], env_backed: !!envFor[n], created_at: null, last_used_at: null, note: null, tail: envFor[n] ? String(envFor[n]).slice(-4) : null }
-    })
     // `setup_needed` is the difference between "nothing configured yet" and
     // "the table this feature needs is missing".
     const setupNeeded = API_KEY_NO_TABLE.test(String(_apiKeys.error || ''))
-    return { ok: true, keys, setup_needed: setupNeeded, setup_message: setupNeeded ? API_KEY_SETUP_MSG : null }
+    return {
+      ok: true,
+      keys: (_apiKeys.rows || []).map(apiKeyPublic),
+      env_keys: apiKeyEnvRows(),
+      access_levels: API_KEY_ACCESS,
+      setup_needed: setupNeeded,
+      setup_message: setupNeeded ? API_KEY_SETUP_MSG : null,
+    }
   }
 
-  if (!(name in API_KEY_NAMES)) return err(`Unknown key: ${body.name}`)
-
   if (action === 'generate') {
-    // 32 random bytes, hex. Long enough that guessing is not a threat and
-    // URL-safe, because this one rides in a connector URL.
+    // A NAME IS REQUIRED. Several keys can hold the same access level now, so
+    // the label is the only thing telling them apart on screen and in
+    // `last_used_at` — an unnamed one makes "which of these is Grok?"
+    // unanswerable, and the answer matters when revoking.
+    const label = String(body.label || '').trim().replace(/\s+/g, ' ').slice(0, 60)
+    if (!label) return err('Give the key a name, so you can tell it apart later.')
+    const access = String(body.access || 'full')
+    if (!(access in API_KEY_ACCESS)) return err(`Unknown access level: ${body.access}`)
+    // 32 random bytes, hex. Long enough that guessing is not a threat, and
+    // URL-safe because it can ride in an MCP connector URL.
     const token = crypto.randomBytes(32).toString('hex')
-    const row = { name, token, created_at: new Date().toISOString(), created_by: gate.profile.id || null, note: String(body.note || '').slice(0, 200) || null, last_used_at: null }
-    const resp = await fetch(`${SUPABASE_URL}/rest/v1/api_keys?on_conflict=name`, {
-      method: 'POST', headers: { ...jsonHeaders, Prefer: 'resolution=merge-duplicates,return=representation' },
+    // The id is minted HERE rather than left to the column default, so the
+    // in-process cache, `last_used_at` and revoke all have it without a
+    // round trip.
+    const row = { id: crypto.randomUUID(), label, token, access, created_at: new Date().toISOString(), created_by: gate.profile.id || null, note: String(body.note || '').slice(0, 200) || null, last_used_at: null }
+    // A plain insert: every generate is a NEW key. It no longer upserts over
+    // a fixed name, which is what made keys mutually exclusive.
+    const resp = await fetch(`${SUPABASE_URL}/rest/v1/api_keys`, {
+      method: 'POST', headers: { ...jsonHeaders, Prefer: 'return=minimal' },
       body: JSON.stringify(row),
     })
     if (!resp.ok) { const t = await resp.text(); return err(API_KEY_NO_TABLE.test(t) ? API_KEY_SETUP_MSG : `Could not save the key: ${t}`) }
     // Update the in-process map NOW so the new key works on the very next
     // request instead of after the cache TTL.
-    _apiKeys.byToken.set(token, name)
-    _apiKeys.rows = [...(_apiKeys.rows || []).filter(r => r.name !== name), row]
+    _apiKeys.byToken.set(token, row)
+    _apiKeys.rows = [...(_apiKeys.rows || []), row]
     // Returned ONCE here, and by `reveal` — never by `list`.
-    return { ok: true, name, token, created_at: row.created_at }
+    return { ok: true, id: row.id, label, access, token, created_at: row.created_at }
   }
 
   if (action === 'reveal') {
     await loadApiKeys()
-    const row = (_apiKeys.rows || []).find(r => r.name === name)
-    if (row) return { ok: true, name, token: row.token, created_at: row.created_at || null }
-    if (envFor[name]) return err(`${API_KEY_NAMES[name]} is set from a Railway variable, so it cannot be shown here. Read it in Railway, or generate a new key to manage it from this page.`)
-    return err(`No ${API_KEY_NAMES[name]} key yet — generate one.`)
+    const row = findRow()
+    if (!row) return err('That key no longer exists — reload the page.')
+    return { ok: true, id: row.id, label: row.label, access: row.access, token: row.token, created_at: row.created_at || null }
   }
 
   if (action === 'revoke') {
-    const resp = await fetch(`${SUPABASE_URL}/rest/v1/api_keys?name=eq.${encodeURIComponent(name)}`, { method: 'DELETE', headers: { ...jsonHeaders, Prefer: 'return=minimal' } })
+    await loadApiKeys()
+    const row = findRow()
+    // Resolved BEFORE the delete so the response can name what went, and so a
+    // stale id from an open tab is refused rather than silently doing nothing.
+    if (!row) return err('That key no longer exists — reload the page.')
+    const resp = await fetch(`${SUPABASE_URL}/rest/v1/api_keys?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', headers: { ...jsonHeaders, Prefer: 'return=minimal' } })
     if (!resp.ok) { const t = await resp.text(); return err(API_KEY_NO_TABLE.test(t) ? API_KEY_SETUP_MSG : `Could not revoke: ${t}`) }
-    for (const [tok, n] of [..._apiKeys.byToken]) if (n === name) _apiKeys.byToken.delete(tok)
-    _apiKeys.rows = (_apiKeys.rows || []).filter(r => r.name !== name)
-    // A Railway variable of the same name still authorizes: say so rather than
-    // letting an admin believe a revoked key is dead when it is not.
-    return { ok: true, name, still_env_backed: !!envFor[name] }
+    if (row.token) _apiKeys.byToken.delete(String(row.token))
+    _apiKeys.rows = (_apiKeys.rows || []).filter(r => String(r.id) !== id)
+    return { ok: true, id, label: row.label }
   }
   return err(`Unknown action: ${action}`)
 }
