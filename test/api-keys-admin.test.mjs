@@ -17,7 +17,7 @@ const adminCallerSrc = source.match(/^async function adminCaller\(token\) \{[\s\
 const handlerSrc = slice('const API_KEY_NAMES =', "app.post('/api/admin/api-keys'")
 
 // A roster + auth service just real enough to exercise the gate.
-function build({ profile = { id: 'p1', name: 'Keaton', role: 'admin', is_admin: true, active: true }, tokenValid = true, rows = [], env = {} } = {}) {
+function build({ profile = { id: 'p1', name: 'Keaton', role: 'admin', is_admin: true, active: true }, tokenValid = true, rows = [], env = {}, writeFails = null, loadError = '' } = {}) {
   const calls = []
   const state = { rows: [...rows], byToken: new Map(rows.map(r => [r.token, r.name])) }
   const fakeFetch = async (url, opts = {}) => {
@@ -26,7 +26,10 @@ function build({ profile = { id: 'p1', name: 'Keaton', role: 'admin', is_admin: 
       return tokenValid ? { ok: true, json: async () => ({ id: 'auth-1' }) } : { ok: false, text: async () => 'bad' }
     }
     if (String(url).includes('/rest/v1/api_keys')) {
-      if (opts.method === 'POST') { const row = JSON.parse(opts.body); state.rows = [...state.rows.filter(r => r.name !== row.name), row]; return { ok: true, text: async () => '' } }
+      if (opts.method === 'POST') {
+        if (writeFails) return { ok: false, text: async () => writeFails }
+        const row = JSON.parse(opts.body); state.rows = [...state.rows.filter(r => r.name !== row.name), row]; return { ok: true, text: async () => '' }
+      }
       if (opts.method === 'DELETE') { state.rows = state.rows.filter(r => !String(url).includes(`name=eq.${r.name}`)); return { ok: true, text: async () => '' } }
       return { ok: true, text: async () => '' }
     }
@@ -37,7 +40,7 @@ function build({ profile = { id: 'p1', name: 'Keaton', role: 'admin', is_admin: 
     if (path.includes('/api_keys')) return state.rows
     return []
   }
-  const _apiKeys = { at: Date.now(), loading: null, byToken: state.byToken, rows: state.rows }
+  const _apiKeys = { at: Date.now(), loading: null, byToken: state.byToken, rows: state.rows, error: loadError }
   const loadApiKeys = async () => { _apiKeys.rows = state.rows; return _apiKeys }
   const fn = new Function(
     'err', 'restGet', 'fetch', 'jsonHeaders', 'crypto', 'SUPABASE_URL', 'SERVICE_KEY',
@@ -160,4 +163,36 @@ test('analystAuthorized accepts a MANAGED key and maps it to its own name', () =
   assert.equal(f.analystFull('grok'), true, 'and it is full-access, as Keaton chose')
   assert.equal(f.analystAuthorized(req('env-jarvis')), 'jarvis', 'env keys still win')
   assert.equal(f.analystAuthorized(req('nope')), false)
+})
+
+test('A MISSING TABLE IS A SETUP STEP, not a mystery database error', async () => {
+  // Migration 065 is run by hand in Studio, so there is a real window where
+  // the code is deployed and the table is not there. "No keys yet" and "no
+  // table" look identical in an empty list; the second is something the admin
+  // must act on, and a raw PostgREST error reads like the site is broken.
+  const missing = build({ loadError: 'Could not find the table \'public.api_keys\' in the schema cache (PGRST205)' })
+  const list = await missing.handleApiKeys(body({ action: 'list', token: 't' }))
+  assert.equal(list.setup_needed, true)
+  assert.match(list.setup_message, /065_api_keys\.sql/, 'it must name the migration to run')
+  assert.ok(Array.isArray(list.keys), 'and still render the panel rather than failing outright')
+
+  // Writing hits the same wall and must give the same instruction.
+  const w = build({ writeFails: '{"code":"42P01","message":"relation \\"public.api_keys\\" does not exist"}' })
+  const gen = await w.handleApiKeys(body({ action: 'generate', name: 'grok', token: 't' }))
+  assert.equal(gen.ok, false)
+  assert.match(gen.error, /065_api_keys\.sql/)
+  assert.doesNotMatch(gen.error, /42P01/, 'the raw database error is translated, not pasted')
+})
+
+test('a DIFFERENT failure is never mistaken for "run the migration"', async () => {
+  // The detector is matched on table-missing wordings only. If it swallowed
+  // every error, a real outage would read as a setup step and nobody would
+  // chase the actual fault.
+  const w = build({ writeFails: '{"message":"permission denied for table api_keys"}' })
+  const r = await w.handleApiKeys(body({ action: 'generate', name: 'grok', token: 't' }))
+  assert.equal(r.ok, false)
+  assert.match(r.error, /permission denied/, 'the real error must survive')
+  assert.doesNotMatch(r.error, /065_api_keys/)
+  const healthy = await build().handleApiKeys(body({ action: 'list', token: 't' }))
+  assert.equal(healthy.setup_needed, false, 'a working table never asks for setup')
 })

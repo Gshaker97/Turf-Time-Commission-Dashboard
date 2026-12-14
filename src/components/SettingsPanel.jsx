@@ -893,10 +893,15 @@ function ApiKeysEditor() {
   const [keys, setKeys]   = useState(null)
   const [busy, setBusy]   = useState('')
   const [error, setError] = useState('')
+  const [setup, setSetup] = useState('')
 
   const load = async () => {
     const r = await apiKeyAdmin('list')
-    if (r.ok) { setKeys(r.keys); setError('') } else { setError(r.error || 'Could not load.'); setKeys([]) }
+    // "The table isn't there yet" is a SETUP step, not a failure — it gets its
+    // own line naming the migration, rather than a red error that reads like
+    // the feature is broken.
+    if (r.ok) { setKeys(r.keys); setError(''); setSetup(r.setup_needed ? r.setup_message : '') }
+    else { setError(r.error || 'Could not load.'); setKeys([]); setSetup('') }
   }
   useEffect(() => { load() }, [])
 
@@ -973,6 +978,11 @@ function ApiKeysEditor() {
           the roster and customer contact details</strong>, so whatever you give it to receives that data.
         </p>
       </div>
+      {setup && (
+        <p className="text-[13px] rounded-lg p-2" style={{ color: 'var(--warn)', border: '1px solid color-mix(in srgb, var(--warn) 40%, transparent)' }}>
+          {setup}
+        </p>
+      )}
       {error && <p className="text-[13px]" style={{ color: 'var(--neg)' }}>{error}</p>}
       {keys === null && <p className={HINT}>Loading…</p>}
       {(keys || []).map(k => (
