@@ -43,7 +43,13 @@ test('actual daily status HTTP route is owner-only and read-only through product
   const block=source.slice(start,end),reads=[]
   assert.doesNotMatch(block,/req\.body|\.sweep\(|verifiedBatchStore|verifiedInsertClaim/)
   new Function('app','express',middleware)(app,express)
-  new Function('app','analystAuthorized','phoenixNow','verifiedPrivateValue','DAILY_WORKER_KEY','dailyDayKey','dailyGuards','process','ARC_AUDIT_HOUR','err',block)(app,req=>req.get('X-Test-Owner')==='yes'?'jarvis':null,()=>({day:'2026-11-02'}),async key=>{reads.push(key);return null},'worker',day=>'day_'+day,dailyGuards,{env:{}},6,error=>({ok:false,error}))
+  // The route gates on analystFull(analystAuthorized(req)), so the sandbox must
+  // supply BOTH. analystFull is lifted from server.js verbatim rather than
+  // stubbed: a stub here could say yes where production says no, and this test
+  // would then certify an access model that is not the one running.
+  const analystFullSrc = source.match(/^const ANALYST_FULL = new Set\(\[[^\]]*\]\)$/m)[0] + '\n' + source.match(/^const analystFull = .*$/m)[0]
+  const realAnalystFull = new Function(analystFullSrc + ';return analystFull')()
+  new Function('app','analystAuthorized','analystFull','phoenixNow','verifiedPrivateValue','DAILY_WORKER_KEY','dailyDayKey','dailyGuards','process','ARC_AUDIT_HOUR','err',block)(app,req=>req.get('X-Test-Owner')==='yes'?'jarvis':null,realAnalystFull,()=>({day:'2026-11-02'}),async key=>{reads.push(key);return null},'worker',day=>'day_'+day,dailyGuards,{env:{}},6,error=>({ok:false,error}))
   const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s))})
   try{
     const url=`http://127.0.0.1:${server.address().port}/api/arcsite/verified-sheet-reconcile/daily`

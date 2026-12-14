@@ -3489,13 +3489,22 @@ adapter. It adds no data, no permission and no write path.
   a static key or demand OAuth — is untested.** That is why auth accepts a
   header, a bearer token AND a path segment: the three realistic shapes. If
   Grok refuses to pair, that unknown is the first place to look.
-- `npm test` 463 pass. Four pre-existing guard tests pinned the old
-  `!=='jarvis'` gate and were updated, not loosened — `analyst-access`,
-  `verified-sheet-batch`, `server-integration` and `website-lead-monitor`.
-  **Two of them HUNG rather than failed** when the refactor landed: their
-  sandboxes build a route with `new Function` and did not supply `analystFull`,
-  so the route threw, no response was sent and the fetch waited forever. If a
-  test in this repo hangs after an auth change, that is the shape to look for.
+- `npm test` 463 pass. **FIVE pre-existing guard tests pinned the old
+  `!=='jarvis'` gate** and were updated, not loosened — `analyst-access`,
+  `verified-sheet-batch`, `server-integration`, `website-lead-monitor` and
+  `verified-sheet-daily-http`.
+  **CHANGING THIS GATE BREAKS TESTS IN THREE DIFFERENT SHAPES, and only one of
+  them is an honest failure:**
+  - a **source regex** that pins the literal old text — fails clearly;
+  - a **sandboxed route** (`new Function`) that was never given `analystFull`,
+    so the route throws, no response is sent and the fetch **HANGS FOREVER**;
+  - the same fault landing as an **unhandledRejection**, which raced through
+    green locally three times and **only failed in CI** (`verified-sheet-daily-http`).
+  So after touching the gate: grep `test/` for `analystAuthorized`, check
+  every `new Function` sandbox supplies `analystFull`, and do not trust one
+  green local run. Sandboxes lift `ANALYST_FULL`/`analystFull` from server.js
+  verbatim rather than stubbing them — a stub could say yes where production
+  says no, certifying an access model that is not the one running.
 
 ## Build / verify
 
