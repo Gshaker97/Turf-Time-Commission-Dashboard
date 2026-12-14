@@ -884,77 +884,88 @@ function AddDisposition({ onAdd, existing }) {
 // credential that reads payroll, the roster and customer contact details.
 // It lives in `api_keys` (RLS on, no policies — no client role can read it)
 // and only ever travels through the admin-verified /api/admin/api-keys.
-const KEY_BLURB = {
-  grok: 'Paste the connector URL into Grok → Connectors → New → Custom. Grok can then read this site live.',
-  jarvis: 'The daily analysis bot.',
-  dashboard: 'A server-side dashboard. Business feeds only — never payroll or the roster.',
+// WHAT EACH ACCESS LEVEL ACTUALLY MEANS, in the words of someone deciding.
+// "Full" is not a vague superlative here — it is payroll, the roster and
+// customer contact details leaving the building, so it says so.
+const ACCESS_BLURB = {
+  full: 'Everything the analyst feeds carry — deals, payroll and every payee\'s net, the roster with emails, the deduction ledger, and customer names, phones and addresses.',
+  dashboard: 'Business feeds only. Never payroll, the roster or customer contact details.',
 }
 function ApiKeysEditor() {
-  const [keys, setKeys]   = useState(null)
-  const [busy, setBusy]   = useState('')
-  const [error, setError] = useState('')
-  const [setup, setSetup] = useState('')
+  const [keys, setKeys]     = useState(null)
+  const [envKeys, setEnv]   = useState([])
+  const [busy, setBusy]     = useState('')
+  const [error, setError]   = useState('')
+  const [setup, setSetup]   = useState('')
+  const [label, setLabel]   = useState('')
+  const [access, setAccess] = useState('full')
 
   const load = async () => {
     const r = await apiKeyAdmin('list')
     // "The table isn't there yet" is a SETUP step, not a failure — it gets its
     // own line naming the migration, rather than a red error that reads like
     // the feature is broken.
-    if (r.ok) { setKeys(r.keys); setError(''); setSetup(r.setup_needed ? r.setup_message : '') }
-    else { setError(r.error || 'Could not load.'); setKeys([]); setSetup('') }
+    if (r.ok) { setKeys(r.keys); setEnv(r.env_keys || []); setError(''); setSetup(r.setup_needed ? r.setup_message : '') }
+    else { setError(r.error || 'Could not load.'); setKeys([]); setEnv([]); setSetup('') }
   }
   useEffect(() => { load() }, [])
 
-  // What an admin actually needs for Grok is the CONNECTOR URL, not the bare
-  // token — handing over the token alone just means assembling the URL by hand
-  // and getting it wrong.
-  const connectorUrl = token => `${window.location.origin}/api/mcp/${token}`
-  const show = async (name, token, heading) => {
+  // TWO THINGS CAN BE COPIED, and which one you need depends on the tool. Most
+  // services want the bare key; an MCP client (Grok) is configured as a single
+  // URL with nowhere to put a header, so it needs the key embedded in one.
+  // Offering both as separate buttons beats guessing, which is what the
+  // previous version did by keying off a fixed name.
+  const showKey = async (k, heading) => {
+    setBusy(k.id)
+    const r = await apiKeyAdmin('reveal', { id: k.id })
+    setBusy('')
+    if (!r.ok) { toast.error(r.error); return }
     await revealDialog({
-      title: heading,
-      message: name === 'grok'
-        ? 'Paste this whole URL into Grok → Connectors → New → Custom. It contains the key, so treat it like a password: connector settings only, never a chat or a link.'
-        : 'Send this to the service that needs it. Treat it like a password.',
-      value: name === 'grok' ? connectorUrl(token) : token,
+      title: heading || `${k.label} — key`,
+      message: 'Paste this into the tool that needs it. Treat it like a password: it reads live company data.',
+      value: r.token,
+    })
+  }
+  const showUrl = async k => {
+    setBusy(k.id)
+    const r = await apiKeyAdmin('reveal', { id: k.id })
+    setBusy('')
+    if (!r.ok) { toast.error(r.error); return }
+    await revealDialog({
+      title: `${k.label} — connector URL`,
+      message: 'For an MCP client such as Grok: Connectors → New → Custom, and paste this whole URL. It contains the key, so treat it like a password — connector settings only, never a chat or a link.',
+      value: `${window.location.origin}/api/mcp/${r.token}`,
     })
   }
 
-  const generate = async (name, label, exists) => {
-    if (exists && !await confirmDialog({
-      tone: 'warn',
-      title: `Replace the ${label} key?`,
-      message: 'A new key is generated and the old one stops working straight away.',
-      bullets: [`Anything using the old ${label} key will be refused until it is updated`, 'You will get the new connector URL to paste in', 'This cannot be undone — the old key is not recoverable'],
-    })) return
-    setBusy(name)
-    const r = await apiKeyAdmin('generate', { name })
+  const create = async () => {
+    const name = label.trim()
+    if (!name) { toast.error('Give the key a name first.'); return }
+    setBusy('new')
+    const r = await apiKeyAdmin('generate', { label: name, access })
     setBusy('')
     if (!r.ok) { toast.error(r.error || 'Could not generate.'); return }
+    setLabel('')
     await load()
-    await show(name, r.token, `${label} key ${exists ? 'replaced' : 'created'}`)
+    await showKey({ id: r.id, label: r.label }, `${r.label} — key created`)
   }
 
-  const reveal = async (name, label) => {
-    setBusy(name)
-    const r = await apiKeyAdmin('reveal', { name })
-    setBusy('')
-    if (!r.ok) { toast.error(r.error); return }
-    await show(name, r.token, `${label} key`)
-  }
-
-  const revoke = async (name, label) => {
+  const revoke = async k => {
     if (!await confirmDialog({
       tone: 'danger',
-      title: `Revoke the ${label} key?`,
+      title: `Revoke "${k.label}"?`,
       message: 'It stops working immediately.',
-      bullets: [`${label} loses access to this site's data at once`, 'The key cannot be recovered — you would generate a new one', 'Nothing about the site\'s own data changes'],
+      bullets: [
+        'Whatever is using this key is refused at once',
+        'The key cannot be recovered — you would create a new one',
+        'Your other keys are untouched',
+      ],
     })) return
-    setBusy(name)
-    const r = await apiKeyAdmin('revoke', { name })
+    setBusy(k.id)
+    const r = await apiKeyAdmin('revoke', { id: k.id })
     setBusy('')
     if (!r.ok) { toast.error(r.error || 'Could not revoke.'); return }
-    if (r.still_env_backed) toast.info(`${label} still has a key set as a Railway variable, so it can still read. Remove it there to fully revoke.`)
-    else toast.success(`${label} key revoked.`)
+    toast.success(`"${k.label}" revoked.`)
     load()
   }
 
@@ -967,15 +978,19 @@ function ApiKeysEditor() {
     if (h < 48) return `used ${h}h ago`
     return `used ${Math.round(h / 24)}d ago`
   }
+  const chip = (text, color) => (
+    <span className="text-[12px] px-2 py-0.5 rounded-full"
+      style={{ color: `var(${color})`, border: `1px solid color-mix(in srgb, var(${color}) 40%, transparent)` }}>{text}</span>
+  )
 
   return (
     <Card className="space-y-3">
       <div>
         <h3 className={h3}>Outside Access (API keys)</h3>
         <p className={HINT}>
-          Let an outside service read this site. Each key is read-only — nothing with a key can change a deal,
-          run payroll or move money. <strong>A key here sees everything the analyst feeds carry, including payroll,
-          the roster and customer contact details</strong>, so whatever you give it to receives that data.
+          Let an outside service read this site. Every key is read-only — nothing with a key can change a deal,
+          run payroll or move money. Name a key after the tool you are giving it to, so you can revoke that one
+          on its own later.
         </p>
       </div>
       {setup && (
@@ -984,29 +999,58 @@ function ApiKeysEditor() {
         </p>
       )}
       {error && <p className="text-[13px]" style={{ color: 'var(--neg)' }}>{error}</p>}
+
+      <div className="rounded-xl p-3 space-y-2" style={{ border: '1px solid var(--line)' }}>
+        <div className="flex gap-2 flex-wrap items-center">
+          <input className={inputCls} style={{ ...inputStyle, maxWidth: 220 }} value={label} maxLength={60}
+            placeholder="Name, e.g. Grok" aria-label="Key name"
+            onChange={e => setLabel(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') create() }} />
+          <select className={inputCls} style={{ ...inputStyle, maxWidth: 180 }} value={access} aria-label="Access level"
+            onChange={e => setAccess(e.target.value)}>
+            <option value="full">Full access</option>
+            <option value="dashboard">Dashboard only</option>
+          </select>
+          <PrimaryButton disabled={busy === 'new'} onClick={create}>Create key</PrimaryButton>
+        </div>
+        <p className={HINT}>{ACCESS_BLURB[access]}</p>
+      </div>
+
       {keys === null && <p className={HINT}>Loading…</p>}
+      {keys !== null && keys.length === 0 && !setup && <p className={HINT}>No keys yet.</p>}
       {(keys || []).map(k => (
-        <div key={k.name} className="rounded-xl p-3 space-y-2" style={{ border: '1px solid var(--line)' }}>
+        <div key={k.id} className="rounded-xl p-3 space-y-2" style={{ border: '1px solid var(--line)' }}>
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-[13px] font-bold text-bank-tx">{k.label}</span>
-            {k.configured
-              ? <span className="text-[12px] px-2 py-0.5 rounded-full" style={{ color: 'var(--pos)', border: '1px solid color-mix(in srgb, var(--pos) 40%, transparent)' }}>Connected</span>
-              : <span className="text-[12px] px-2 py-0.5 rounded-full" style={{ color: 'var(--fa)', border: '1px solid color-mix(in srgb, var(--fa) 40%, transparent)' }}>Not set up</span>}
+            {chip(k.access_label, k.access === 'full' ? '--warn' : '--pos')}
             {k.tail && <span className="text-[12px] text-bank-mu tabular-nums">ends ••••{k.tail}</span>}
-            {k.configured && <span className="text-[12px] text-bank-mu">· {ago(k.last_used_at)}</span>}
-            {/* A Railway variable cannot be shown or revoked from here, and
-                saying so beats a button that mysteriously refuses. */}
-            {k.env_backed && <span className="text-[12px] text-bank-mu">· set in Railway</span>}
+            <span className="text-[12px] text-bank-mu">· {ago(k.last_used_at)}</span>
           </div>
-          <p className={HINT}>{KEY_BLURB[k.name]}</p>
+          {k.note && <p className={HINT}>{k.note}</p>}
           <div className="flex gap-2 flex-wrap">
-            {!k.configured && <PrimaryButton disabled={busy === k.name} onClick={() => generate(k.name, k.label, false)}>Generate key</PrimaryButton>}
-            {k.configured && !k.env_backed && <SecondaryButton compact disabled={busy === k.name} onClick={() => reveal(k.name, k.label)}>{k.name === 'grok' ? 'Show connector URL' : 'Show key'}</SecondaryButton>}
-            {k.configured && <SecondaryButton compact disabled={busy === k.name} onClick={() => generate(k.name, k.label, true)}>Replace</SecondaryButton>}
-            {k.configured && !k.env_backed && <SecondaryButton compact disabled={busy === k.name} onClick={() => revoke(k.name, k.label)}>Revoke</SecondaryButton>}
+            <SecondaryButton compact disabled={busy === k.id} onClick={() => showKey(k)}>Show key</SecondaryButton>
+            <SecondaryButton compact disabled={busy === k.id} onClick={() => showUrl(k)}>Connector URL</SecondaryButton>
+            <SecondaryButton compact disabled={busy === k.id} onClick={() => revoke(k)}>Revoke</SecondaryButton>
           </div>
         </div>
       ))}
+
+      {/* Keys set as Railway variables still authorize. They are listed so a
+          key nobody can find on this page cannot keep working unexplained —
+          they are removed in Railway, not here. */}
+      {envKeys.length > 0 && (
+        <div className="rounded-xl p-3 space-y-2" style={{ border: '1px dashed var(--line)' }}>
+          <p className="text-[13px] font-bold text-bank-tx">Set in Railway</p>
+          <p className={HINT}>These still have access and cannot be shown or revoked here — change them in the Railway variables for this service.</p>
+          {envKeys.map(k => (
+            <div key={k.slot} className="flex items-center gap-2 flex-wrap">
+              <span className="text-[13px] text-bank-tx">{k.label}</span>
+              {chip(k.access_label, k.access === 'full' ? '--warn' : '--pos')}
+              <span className="text-[12px] text-bank-mu tabular-nums">ends ••••{k.tail}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </Card>
   )
 }
