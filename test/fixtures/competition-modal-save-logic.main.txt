@@ -168,9 +168,28 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
 
   // ── Rounds ──
   // ── Prize-locker tiers ─────────────────────────────────────────────────
-  const addTier = () => set('tiers', [...form.tiers, { id: newId('t'), at: '', prize: '' }])
+  const addTier = () => set('tiers', [...form.tiers, { id: newId('t'), at: '', prize: '', metric: form.metric }])
   const patchTier = (id, patch) => set('tiers', form.tiers.map(t => t.id === id ? { ...t, ...patch } : t))
   const removeTier = (id) => set('tiers', form.tiers.filter(t => t.id !== id))
+  // ORDER IS EXPLICIT NOW (067). The ladder used to sort itself by threshold,
+  // which only works while every rung is the same unit — "$250,000" and
+  // "40 deals" have no order between them. Up/down rather than HTML5 drag:
+  // touch has no drag, the same reason the People chart carries a Move-to menu.
+  const moveTier = (id, dir) => {
+    const i = form.tiers.findIndex(t => t.id === id)
+    const j = i + dir
+    if (i < 0 || j < 0 || j >= form.tiers.length) return
+    const next = form.tiers.slice()
+    ;[next[i], next[j]] = [next[j], next[i]]
+    set('tiers', next)
+  }
+  const [photoErr, setPhotoErr] = useState('')
+  async function pickPhoto(id, file) {
+    setPhotoErr('')
+    const r = await fileToPrizePhoto(file)
+    if (!r.ok) return setPhotoErr(r.error)
+    patchTier(id, { image: r.dataUrl })
+  }
   const [gen, setGen] = useState({ from: '', to: '', count: 15, curve: 'even' })
   // Typing fifteen thresholds by hand is miserable, so the ladder is generated
   // and then edited. 'steepening' widens the gaps toward the top so the last
@@ -191,11 +210,19 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
       const eased = gen.curve === 'steep' ? Math.pow(f, 1.7) : f
       // A deal-count ladder is small integers; rounding those to 5k erases it.
       const raw = from + (to - from) * eased
-      return { id: newId('t'), at: form.metric === 'deals' ? Math.max(1, Math.round(raw)) : round(raw), prize: '' }
+      // A generated ladder is single-metric by definition — it is one range
+      // split into steps — so every rung takes the competition's metric. Mixing
+      // is done afterwards, per prize.
+      return { id: newId('t'), at: form.metric === 'deals' ? Math.max(1, Math.round(raw)) : round(raw), prize: '', metric: form.metric }
     })
-    // Keep prize names already typed, matched by position, so regenerating the
-    // numbers after a typo does not wipe the list you just filled in.
-    set('tiers', rows.map((r, i) => ({ ...r, prize: form.tiers[i]?.prize || '' })))
+    // Keep prize names AND PHOTOS already added, matched by position, so
+    // regenerating the numbers after a typo does not wipe the list you just
+    // filled in — fifteen uploaded photos is not something to lose to a retype.
+    set('tiers', rows.map((r, i) => ({
+      ...r,
+      prize: form.tiers[i]?.prize || '',
+      image: form.tiers[i]?.image || undefined,
+    })))
   }
 
   const addRound = () => set('rounds', [...form.rounds, { id: newId('r'), name: `Round ${form.rounds.length + 1}`, start: '', end: '', prize: '', winner_id: null }])
@@ -247,8 +274,19 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
       tiers: form.goal_mode === 'locker'
         ? form.tiers
             .filter(t => t.at !== '' && Number.isFinite(Number(t.at)) && Number(t.at) > 0)
-            .map(t => ({ id: t.id, at: Number(t.at), prize: (t.prize || '').trim() || null }))
-            .sort((a, b) => a.at - b.at)
+            // EVERY KEY THE ROW EDITS HAS TO BE LISTED HERE. This map is the
+            // write, so a field missing from it is a field the editor appears
+            // to accept and silently drops on save.
+            .map(t => ({
+              id: t.id,
+              at: Number(t.at),
+              prize: (t.prize || '').trim() || null,
+              metric: t.metric === 'deals' ? 'deals' : 'revenue',
+              image: t.image || null,
+            }))
+            // NO SORT (067). The array order is the display order now — sorting
+            // here would silently undo every reorder the moment it was saved,
+            // and across mixed metrics there is nothing to sort by anyway.
         : [],
       credit_mode: form.credit_mode,
       // 'lead_bonus' reuses this column as the CLOSER's part share, so it has

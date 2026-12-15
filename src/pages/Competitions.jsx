@@ -23,6 +23,7 @@ import { useSettings } from '../contexts/SettingsContext'
 import CompetitionModal from '../components/CompetitionModal'
 import { toast } from '../lib/toast'
 import { confirmDialog, promptDialog } from '../lib/dialog'
+import { MyLocker, LockerGrid } from '../components/PrizeLocker'
 import { SURFACE, GOLD_WASH, Card, Pill, PillGroup, PrimaryButton, SecondaryButton, IconButton, LoadingBlock, EmptyBlock } from '../components/ui'
 
 // LOCAL date, never UTC — .toISOString() flips to tomorrow at 5pm Arizona,
@@ -184,6 +185,13 @@ function Countdown({ comp, big = false }) {
   )
 }
 
+// A rung prints in ITS OWN metric (067) — a ladder may mix dollars and deal
+// counts, so `comp.metric` is no longer the unit of every number on it.
+const tierScore = (t, perRep) => fmtScore(t.at, t.metric, perRep)
+// Has this entrant cleared this rung? Against the rung's own metric, never
+// the entrant's headline score, which is only in the competition's metric.
+const clearedTier = (e, t) => Number(e?.scores?.[t.metric] ?? e?.score ?? 0) >= t.at
+
 // ── The stake, stated once and loud (migration 064) ───────────────────────
 // Before this column a plain race's prize lived inside the Rules paragraph,
 // so nothing could read it out and no contest said what it was for.
@@ -203,7 +211,7 @@ function StakeBand({ comp }) {
         : <span className="text-[14px] font-bold text-bank-tx min-w-0">{tiers.length} prizes to win</span>}
       {prize && tiers.length > 0 && (
         <span className="text-[13px] text-bank-mu">
-          top of {tiers.length} prizes · first at {fmtScore(tiers[0].at, comp.metric, perRep)}
+          top of {tiers.length} prizes · first at {tierScore(tiers[0], perRep)}
         </span>
       )}
       {target > 0 && <span className="text-[13px] text-bank-mu">at {fmtScore(target, comp.metric, perRep)}</span>}
@@ -284,7 +292,7 @@ function PrizeLadder({ comp, standings, myEntry }) {
   // How many people have already cleared each rung. On a locker everyone who
   // reaches a tier earns it (per Keaton, no first-come), so this is a count,
   // never a claim — nothing is ever shown as "gone".
-  const reachedBy = (at) => standings.filter(e => (e.score || 0) >= at).length
+  const reachedBy = (t) => standings.filter(e => clearedTier(e, t)).length
 
   return (
     <div className="mt-3 rounded-xl overflow-hidden" style={WELL}>
@@ -295,7 +303,7 @@ function PrizeLadder({ comp, standings, myEntry }) {
           {tiers.length} prize{tiers.length === 1 ? '' : 's'}
         </span>
         <span className="text-[13px] text-bank-fa min-w-0 truncate">
-          {fmtScore(tiers[0].at, comp.metric, perRep)} → {fmtScore(tiers[tiers.length - 1].at, comp.metric, perRep)}
+          {tierScore(tiers[0], perRep)} → {tierScore(tiers[tiers.length - 1], perRep)}
         </span>
         {mine && <span className="ml-auto text-[13px] font-semibold" style={{ color: 'var(--gold-tx)' }}>
           you: {mine.unlocked} / {mine.total}
@@ -306,9 +314,13 @@ function PrizeLadder({ comp, standings, myEntry }) {
         <div className="border-t border-bank-line">
           {[...tiers].reverse().map((t, i) => {
             const idx = tiers.length - 1 - i            // rung number, 0-based from the bottom
-            const got = mine ? mine.unlocked > idx : false
-            const isNext = mine ? mine.unlocked === idx : false
-            const n = reachedBy(t.at)
+            // PER RUNG, NOT BY POSITION (067). `unlocked` is a COUNT; with a
+            // metric per prize it says nothing about WHICH rungs are met, so
+            // `unlocked > idx` would light up the wrong rows the moment a
+            // ladder mixes dollars and deal counts.
+            const got = myEntry ? clearedTier(myEntry, t) : false
+            const isNext = mine?.next ? mine.next.id === t.id : false
+            const n = reachedBy(t)
             return (
               <div key={t.id || idx}
                 className="flex items-center gap-2.5 px-3 py-1.5 border-t border-bank-line first:border-t-0"
@@ -317,14 +329,14 @@ function PrizeLadder({ comp, standings, myEntry }) {
                   : undefined}>
                 <span className="w-[62px] flex-shrink-0 text-right text-[13px] font-semibold tabular-nums"
                   style={{ color: got ? 'var(--gold-tx)' : 'var(--fa)' }}>
-                  {fmtScore(t.at, comp.metric, perRep)}
+                  {tierScore(t, perRep)}
                 </span>
                 <span className={`flex-1 min-w-0 truncate text-[13px] ${got || isNext ? 'text-bank-tx font-semibold' : 'text-bank-mu'}`}>
                   {t.prize || <span className="text-bank-fa italic">unnamed prize</span>}
                 </span>
                 {isNext && mine?.toGo > 0 && (
                   <span className="text-[13px] font-semibold whitespace-nowrap" style={{ color: WARN }}>
-                    {fmtScore(mine.toGo, comp.metric, perRep)} to go
+                    {fmtScore(mine.toGo, mine.next?.metric || comp.metric, perRep)} to go
                   </span>
                 )}
                 <span className="text-[13px] text-bank-fa whitespace-nowrap flex-shrink-0 tabular-nums"
@@ -556,6 +568,8 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
   const sel = roundSel ?? (activeRound?.id ?? 'overall')
   const selRound = rounds.find(r => r.id === sel) || null
 
+  const lockerTiers = useMemo(() => (isLocker(comp) ? compTiers(comp) : []), [comp])
+
   const standings = useMemo(
     () => selRound
       ? roundStandings(comp, selRound, deals, users, opts)
@@ -764,6 +778,17 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
         )}
 
         {isLocker(comp) && <PrizeLadder comp={comp} standings={standings} myEntry={myEntry} />}
+
+        {/* The locker drawn as prizes (067). A rep who is IN the contest gets
+            their own chain of rings; an admin gets the whole roster. An admin
+            who is also an entrant gets both — their locker first, because
+            they opened the page as a person before they opened it as a boss. */}
+        {isLocker(comp) && lockerTiers.length > 0 && (
+          <>
+            {myEntry && <MyLocker tiers={lockerTiers} entry={myEntry} standings={standings} perRep={perRepComp(comp)} />}
+            {isAdmin && <LockerGrid tiers={lockerTiers} standings={standings} perRep={perRepComp(comp)} />}
+          </>
+        )}
 
         {/* Standings — EVERY entrant, still. */}
         <div className="mt-3 space-y-0.5">

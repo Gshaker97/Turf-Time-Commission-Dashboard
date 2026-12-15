@@ -27,7 +27,11 @@ test('locker is a GOAL MODE, offered beside race and target', () => {
   assert.equal(isLocker({}), false)
 })
 
-test('compTiers sorts by threshold and drops rungs that can never be reached', () => {
+test('compTiers KEEPS the admin order and drops rungs that can never be reached', () => {
+  // 063 sorted by `at` on read. 067 stopped, because a metric per prize means
+  // "$250,000" and "40 deals" have no order between them — the array order is
+  // now the order someone set by dragging, and the migration baked the old
+  // ascending sort into existing ladders so none of them moved.
   const comp = { tiers: [
     { id: 'b', at: 45000, prize: 'Yeti' },
     { id: 'a', at: 25000, prize: 'Hoodie' },
@@ -35,9 +39,22 @@ test('compTiers sorts by threshold and drops rungs that can never be reached', (
     { id: 'y', at: 0,     prize: 'Zero' },        // everyone would "earn" it
     { id: 'z', at: 'abc', prize: 'Junk' },
   ] }
-  assert.deepEqual(compTiers(comp).map(t => t.id), ['a', 'b'])
+  assert.deepEqual(compTiers(comp).map(t => t.id), ['b', 'a'], 'order is preserved, not sorted')
   assert.deepEqual(compTiers({}).map(t => t.id), [], 'no tiers column is an empty ladder, not a crash')
   assert.deepEqual(compTiers({ tiers: 'nope' }), [])
+})
+
+test('a prize with no metric of its own falls back to the competition metric', () => {
+  // A tier written before 067, or one the migration has not reached yet, must
+  // still resolve — otherwise a live locker goes blank on deploy.
+  const deals = compTiers({ metric: 'deals', tiers: [{ id: 'a', at: 10 }] })
+  assert.equal(deals[0].metric, 'deals')
+  const rev = compTiers({ metric: 'revenue', tiers: [{ id: 'a', at: 10 }] })
+  assert.equal(rev[0].metric, 'revenue')
+  // No metric on the competition either: revenue, which is what 009 defaults to.
+  assert.equal(compTiers({ tiers: [{ id: 'a', at: 10 }] })[0].metric, 'revenue')
+  // A junk value is not trusted through.
+  assert.equal(compTiers({ metric: 'deals', tiers: [{ id: 'a', at: 10, metric: 'bananas' }] })[0].metric, 'deals')
 })
 
 test('EVERY tier passed is unlocked, not just the highest', () => {

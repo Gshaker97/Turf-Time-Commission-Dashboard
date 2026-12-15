@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo } from 'react'
-import { X, Plus, Trash2, Search } from 'lucide-react'
+import { X, Plus, Trash2, Search, ChevronUp, ChevronDown } from 'lucide-react'
 import { COMP_TYPES, COMP_METRICS, COMP_GOAL_MODES, COMP_CREDIT_MODES, teamAvgRoster } from '../utils/competition'
 import { headIdSet, teamLabel, teamKeyFor, isFlex, isAway } from '../utils/team'
 import { weeksInRange } from '../utils/dateRanges'
+import { fileToPrizePhoto } from '../utils/prizePhoto'
 import { toast } from '../lib/toast'
 import { SURFACE, GOLD_WASH, FieldLabel, Input, Select, PrimaryButton, SecondaryButton, IconButton, DateField } from './ui'
 
@@ -202,9 +203,28 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
 
   // ── Rounds ──
   // ── Prize-locker tiers ─────────────────────────────────────────────────
-  const addTier = () => set('tiers', [...form.tiers, { id: newId('t'), at: '', prize: '' }])
+  const addTier = () => set('tiers', [...form.tiers, { id: newId('t'), at: '', prize: '', metric: form.metric }])
   const patchTier = (id, patch) => set('tiers', form.tiers.map(t => t.id === id ? { ...t, ...patch } : t))
   const removeTier = (id) => set('tiers', form.tiers.filter(t => t.id !== id))
+  // ORDER IS EXPLICIT NOW (067). The ladder used to sort itself by threshold,
+  // which only works while every rung is the same unit — "$250,000" and
+  // "40 deals" have no order between them. Up/down rather than HTML5 drag:
+  // touch has no drag, the same reason the People chart carries a Move-to menu.
+  const moveTier = (id, dir) => {
+    const i = form.tiers.findIndex(t => t.id === id)
+    const j = i + dir
+    if (i < 0 || j < 0 || j >= form.tiers.length) return
+    const next = form.tiers.slice()
+    ;[next[i], next[j]] = [next[j], next[i]]
+    set('tiers', next)
+  }
+  const [photoErr, setPhotoErr] = useState('')
+  async function pickPhoto(id, file) {
+    setPhotoErr('')
+    const r = await fileToPrizePhoto(file)
+    if (!r.ok) return setPhotoErr(r.error)
+    patchTier(id, { image: r.dataUrl })
+  }
   const [gen, setGen] = useState({ from: '', to: '', count: 15, curve: 'even' })
   // Typing fifteen thresholds by hand is miserable, so the ladder is generated
   // and then edited. 'steepening' widens the gaps toward the top so the last
@@ -225,11 +245,19 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
       const eased = gen.curve === 'steep' ? Math.pow(f, 1.7) : f
       // A deal-count ladder is small integers; rounding those to 5k erases it.
       const raw = from + (to - from) * eased
-      return { id: newId('t'), at: form.metric === 'deals' ? Math.max(1, Math.round(raw)) : round(raw), prize: '' }
+      // A generated ladder is single-metric by definition — it is one range
+      // split into steps — so every rung takes the competition's metric. Mixing
+      // is done afterwards, per prize.
+      return { id: newId('t'), at: form.metric === 'deals' ? Math.max(1, Math.round(raw)) : round(raw), prize: '', metric: form.metric }
     })
-    // Keep prize names already typed, matched by position, so regenerating the
-    // numbers after a typo does not wipe the list you just filled in.
-    set('tiers', rows.map((r, i) => ({ ...r, prize: form.tiers[i]?.prize || '' })))
+    // Keep prize names AND PHOTOS already added, matched by position, so
+    // regenerating the numbers after a typo does not wipe the list you just
+    // filled in — fifteen uploaded photos is not something to lose to a retype.
+    set('tiers', rows.map((r, i) => ({
+      ...r,
+      prize: form.tiers[i]?.prize || '',
+      image: form.tiers[i]?.image || undefined,
+    })))
   }
 
   const addRound = () => set('rounds', [...form.rounds, { id: newId('r'), name: `Round ${form.rounds.length + 1}`, start: '', end: '', prize: '', winner_id: null }])
@@ -281,8 +309,19 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
       tiers: form.goal_mode === 'locker'
         ? form.tiers
             .filter(t => t.at !== '' && Number.isFinite(Number(t.at)) && Number(t.at) > 0)
-            .map(t => ({ id: t.id, at: Number(t.at), prize: (t.prize || '').trim() || null }))
-            .sort((a, b) => a.at - b.at)
+            // EVERY KEY THE ROW EDITS HAS TO BE LISTED HERE. This map is the
+            // write, so a field missing from it is a field the editor appears
+            // to accept and silently drops on save.
+            .map(t => ({
+              id: t.id,
+              at: Number(t.at),
+              prize: (t.prize || '').trim() || null,
+              metric: t.metric === 'deals' ? 'deals' : 'revenue',
+              image: t.image || null,
+            }))
+            // NO SORT (067). The array order is the display order now — sorting
+            // here would silently undo every reorder the moment it was saved,
+            // and across mixed metrics there is nothing to sort by anyway.
         : [],
       credit_mode: form.credit_mode,
       // 'lead_bonus' reuses this column as the CLOSER's part share, so it has
@@ -409,20 +448,46 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
               ) : (
                 <div className="space-y-1.5">
                   {form.tiers.map((t, i) => (
-                    <div key={t.id} className="p-2.5 grid grid-cols-[28px_1fr_2fr_44px] gap-1.5 items-center" style={PANEL}>
-                      <span className="text-[13px] text-bank-fa text-center tabular-nums">{i + 1}</span>
-                      <input type="number" step="any" min="0" value={t.at}
-                        onChange={e => patchTier(t.id, { at: e.target.value })}
-                        placeholder={form.metric === 'deals' ? 'deals' : '$ baseline'} aria-label={`Prize ${i + 1} unlocks at`}
-                        style={WELL_INPUT} className={`${smallIn} tabular-nums`} />
+                    <div key={t.id} className="p-2.5 grid grid-cols-[44px_1fr_96px_96px_auto] gap-1.5 items-center" style={PANEL}>
+                      {/* The photo IS the control — clicking it opens the picker. */}
+                      <label className="w-11 h-11 rounded-xl overflow-hidden grid place-items-center cursor-pointer"
+                        style={{ ...WELL_INPUT, borderStyle: t.image ? 'solid' : 'dashed' }}
+                        title={t.image ? 'Replace photo' : 'Add a photo'}>
+                        {t.image
+                          ? <img src={t.image} alt="" className="w-full h-full object-cover" />
+                          : <span className="text-[9px] leading-tight text-bank-fa text-center px-0.5">Add<br />photo</span>}
+                        <input type="file" accept="image/*" className="hidden"
+                          aria-label={`Photo for prize ${i + 1}`}
+                          onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) pickPhoto(t.id, f) }} />
+                      </label>
                       <input value={t.prize} onChange={e => patchTier(t.id, { prize: e.target.value })}
                         placeholder="Prize (e.g. Yeti Rambler)" aria-label={`Prize ${i + 1}`}
                         style={WELL_INPUT} className={smallIn} />
-                      <IconButton onClick={() => removeTier(t.id)} title="Remove prize" aria-label={`Remove prize ${i + 1}`} className="justify-self-end"><Trash2 size={13} /></IconButton>
+                      {/* A METRIC PER PRIZE (067) — the ladder may mix them. */}
+                      <select value={t.metric || form.metric}
+                        onChange={e => patchTier(t.id, { metric: e.target.value })}
+                        aria-label={`Prize ${i + 1} metric`} style={WELL_INPUT} className={`${smallIn} appearance-none`}>
+                        <option value="revenue">Revenue</option>
+                        <option value="deals">Deals</option>
+                      </select>
+                      <input type="number" step="any" min="0" value={t.at}
+                        onChange={e => patchTier(t.id, { at: e.target.value })}
+                        placeholder={(t.metric || form.metric) === 'deals' ? 'deals' : '$ baseline'}
+                        aria-label={`Prize ${i + 1} unlocks at`}
+                        style={WELL_INPUT} className={`${smallIn} tabular-nums`} />
+                      <span className="flex items-center gap-0.5 justify-self-end">
+                        <IconButton onClick={() => moveTier(t.id, -1)} disabled={i === 0}
+                          title="Move up" aria-label={`Move prize ${i + 1} up`}><ChevronUp size={13} /></IconButton>
+                        <IconButton onClick={() => moveTier(t.id, 1)} disabled={i === form.tiers.length - 1}
+                          title="Move down" aria-label={`Move prize ${i + 1} down`}><ChevronDown size={13} /></IconButton>
+                        <IconButton onClick={() => removeTier(t.id)} title="Remove prize"
+                          aria-label={`Remove prize ${i + 1}`}><Trash2 size={13} /></IconButton>
+                      </span>
                     </div>
                   ))}
+                  {photoErr && <p className="text-[13px]" style={{ color: 'var(--neg)' }}>{photoErr}</p>}
                   <p className="text-[13px] text-bank-mu">
-                    Everyone who reaches a number earns that prize, and <strong className="text-bank-tx">every prize they pass stays earned</strong> — the locker fills up, nothing is taken back if someone overtakes them. Order doesn{String.fromCharCode(8217)}t matter here; the ladder sorts itself.
+                    Everyone who reaches a number earns that prize, and <strong className="text-bank-tx">every prize they pass stays earned</strong> — the locker fills up, nothing is taken back if someone overtakes them. <strong className="text-bank-tx">The order you set here is the order reps see</strong>, biggest prize at the top of their locker — with a metric per prize the list can{String.fromCharCode(8217)}t sort itself, since a dollar target and a deal count have no order between them.
                   </p>
                 </div>
               )}

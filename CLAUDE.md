@@ -353,6 +353,10 @@ setup + deploy steps.
   `063` adds `competitions.tiers` (jsonb
   `[{ id, at, prize }]`) + the `locker` goal mode — a ladder of prizes, see
   "Prize locker" below;
+  `067` gives each locker prize its OWN `metric` and `image` and makes the
+  ARRAY ORDER the display order (no DDL — jsonb keys; it backfills `metric`
+  from `competitions.metric` and bakes 063's ascending sort in first, so no
+  existing ladder moves) — see "A metric, a photo and an order PER PRIZE";
   `066` narrows `profiles.sales_role` to `setter` | `closer` | NULL, moving
   everyone on the retired `both` to `closer` — see the sales_role notes under
   the Dashboard section for why that value was not merely cosmetic;
@@ -1027,6 +1031,116 @@ as a seventh `COMP_TYPES` entry.
   a rep row draws 15 pips with "1 / 15" and the gap to the next prize.
 
 The page revamp shipped SEPARATELY, right after — see the next section.
+
+### A metric, a photo and an order PER PRIZE (migration 067)
+
+Per Keaton (Dec 2026): "i need it to let me add as many items as wanted
+individually with the metric for each item as well… let me upload a photo of
+the item as well… As an admin i need my view to show my everyones results. I'd
+also like the prize locker to still show their standings against the closest
+reps to them."
+
+**THIS REVERSES 063's "ONE metric per ladder."** A locker can now mix "10
+deals" with "$250,000", and three things follow from that one change:
+
+- **THE LADDER CANNOT SORT ITSELF ANY MORE.** `$250,000` and `40 deals` have no
+  order between them, so `compTiers` **no longer sorts by `at`** — the ARRAY
+  ORDER is the display order, set by the up/down buttons in the builder.
+  Migration 067 bakes the old ascending sort into every existing ladder first,
+  so none of them moved. Pinned by a rule guard that greps `compTiers` for
+  `.sort(` — a value test would only pin today's ladders.
+- **`lockerProgress(scores, tiers)` takes `{ deals, revenue }`, not a number** —
+  though **a bare number is still accepted** and read as applying to every
+  metric, so every pre-067 caller and test keeps working.
+- **`next` is the FIRST UNMET rung in display order, never `tiers[unlocked]`.**
+  `unlocked` is a COUNT; with mixed metrics and a hand-set order it says
+  nothing about WHERE the gap is — someone can clear a $600k rung while three
+  deal-count rungs below it are open. The same mistake was live in
+  `PrizeLadder`, which lit rows with `unlocked > idx`; it now asks per rung.
+- The "climb from the rung below" (063) survives, narrowed: **the rung below is
+  the nearest EARLIER rung IN THE SAME METRIC** that is met. On a single-metric
+  ladder that is the previous rung, exactly as before.
+
+**`competitionStandings` scores the second metric by RE-RUNNING THE SAME
+SCORER** with `{ ...comp, metric }` swapped — never a second definition that
+could drift. It only does so when the ladder actually uses the other metric, so
+a single-metric locker costs nothing extra, which matters because every scorer
+walks every deal. A manual score replaces its own metric and leaves the other
+computed; blanking it would silently lock every prize in that unit.
+
+**Photos are DATA URLS stored with the contest** (`src/utils/prizePhoto.js`),
+the same shape the site logo uses — no storage bucket, no RLS policy, no
+SETUP.md step. 128px JPEG at ~8KB each, capped at 40KB, so a 15-prize locker is
+~120KB in the row the Competitions page loads for everyone. The logo is capped
+at 400KB because there is one of it; a ladder has fifteen. **If big crisp
+images are ever wanted the upgrade is Supabase Storage and a URL per tier** —
+`image` would hold a link and nothing in the engine or the views would change.
+
+**`handleSave` is the write, so every key the row edits has to be listed in its
+`.map`.** It stripped `metric` and `image` and re-sorted — which would have
+thrown the whole feature away on the first save, silently. Same class as the
+four-places-to-change note under the sync.
+
+**Two views, one engine** (`src/components/PrizeLocker.jsx`), both reading
+`entry.locker` off the standings so neither can disagree with the board:
+- **`MyLocker`** — the rep's chain, **BIGGEST PRIZE AT THE TOP** (per Keaton:
+  "smaller prizes on bottom and they scroll up to see the bigger items"), with
+  a gold "You're here" chip on the prize they are chasing. It **sets its own
+  box's `scrollTop` rather than calling `scrollIntoView`**, which walks every
+  scrollable ancestor and would yank the whole Competitions page to the middle
+  of one card on load; the chain is its own bounded scroller, which a
+  fifteen-prize ladder needs anyway.
+  An earned ring reads **"10 / 10", clamped** — a full ring over "23 / 10"
+  reads as a bug. Their real total is on the board above.
+- **`LockerGrid`** — admin only, one row per entrant and one small ring per
+  prize. The per-prize summary above it was built and **removed at Keaton's
+  request** ("i dont know what that top section is for, so just the second
+  section is needed"). Do not re-add it.
+- **"Your spot" rides inside the rep's locker** because a locker alone cannot
+  say whether you are winning. The board ranks by PRIZES EARNED (tie-broken by
+  progress toward the next), and the gap to the rep above is stated **in the
+  metric of the prize YOU are chasing** — the number they can act on today.
+  The row above is phrased as a target ("18 more sales to pass Jordan"), the
+  row below as a threat ("1 sale behind you"); the first version said "they are
+  up on prizes" about someone you are TIED with.
+
+### Roster changes reach live competitions (`src/utils/compRoster.js`)
+
+Per Keaton: "if a rep is deactivated, they should be removed from any
+competition" and "if a new rep is added, ask me if i should add them to any
+active competitions and let me select active competitions to add them to."
+
+- **ONLY CONTESTS THAT HAVE NOT FINISHED.** Editing a finished competition's
+  entrants rewrites its standings and with them who won it, months later. That
+  is a deliberate narrowing of "any competition" and the reason this is one
+  shared module rather than two inline filters. A deactivated rep's deals still
+  count everywhere else — never filter aggregates by `active`.
+- **This REVERSES part of the revamp's builder rule.** The editor still keeps
+  someone **already picked** listed whatever their account says (dropping them
+  would rewrite a finished standing on save); what changed is that deactivating
+  now actively pulls them out of LIVE contests at that moment.
+- Entrants live in `participant_ids` (individual; team/team_avg list HEADS) and
+  in `sides[].rep_ids`/`team_ids` (squads). `company` type derives its entrants
+  from the roster by role, so there is nothing to add to or remove from — and a
+  squad is only offered on create when there is ONE side, because with several
+  there is no obvious one and that choice belongs in the contest editor.
+- The prompt is a **`pickDialog`** — a new multi-select kind added to
+  `src/lib/dialog.js`, because a confirm cannot ask "which of these" and
+  `choiceDialog` is one-of-N. It resolves an ARRAY of keys, and **`[]` ("none
+  of them") stays different from `null` ("backed out")**, the same distinction
+  `promptDialog` draws between `''` and null. Nothing ticked is a real answer,
+  so the confirm button is never disabled.
+- **`insertUser` now does `.select()`** so the caller gets the new row back —
+  the id is what the prompt needs, and without it the only way to find the
+  person you just created is to guess by email.
+- Verified in the browser: deactivating Stephen Long pulls him out of 2 running
+  contests and the locker drops 8 → 7 entrants; creating a rep offers the 2
+  live contests (the finished one is not offered), and ticking the locker lands
+  them in it. **Demo mode keeps its data in module state, so a full page
+  reload re-seeds it** — a browser test of a write must navigate IN-APP or it
+  will watch its own change disappear.
+
+
 
 ## Competitions page revamp (Dec 2026)
 

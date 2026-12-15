@@ -46,36 +46,66 @@ export const COMP_GOAL_MODES = [
 // rounds, exclusions, the drill-down and the Record Book untouched.
 export const isLocker = (comp) => comp?.goal_mode === 'locker'
 
-// The ladder, lowest rung first. Sorted HERE rather than trusted from the
-// column, so a hand-edited row or a generated ladder can arrive any order.
-// A tier with no usable number can never be unlocked, so it is not a rung.
+// The ladder, IN THE ORDER THE ADMIN SET. A tier with no usable number can
+// never be unlocked, so it is not a rung and is dropped.
+//
+// **IT NO LONGER SORTS BY `at` (migration 067).** 063 sorted on read, which
+// only works while every rung is the same unit — per Keaton each prize now
+// carries its OWN metric, and "$250,000" and "40 deals" have no order
+// between them. 067 baked the old ascending sort into the column, so an
+// existing locker reads exactly as it did; from here the array order is the
+// order someone chose by dragging.
+//
+// `metric` falls back to the COMPETITION's metric, so a tier written before
+// 067 — or one the migration has not reached yet — still resolves.
 export function compTiers(comp) {
+  const fallback = comp?.metric === 'deals' ? 'deals' : 'revenue'
   return (Array.isArray(comp?.tiers) ? comp.tiers : [])
-    .map(t => ({ ...t, at: Number(t?.at) }))
+    .map(t => ({ ...t, at: Number(t?.at), metric: t?.metric === 'deals' ? 'deals' : t?.metric === 'revenue' ? 'revenue' : fallback }))
     .filter(t => Number.isFinite(t.at) && t.at > 0)
-    .sort((a, b) => a.at - b.at)
 }
 
-// What a score has unlocked.
+// What a set of scores has unlocked.
+//
+// `scores` is `{ deals, revenue }` — one number per metric, because a ladder
+// can mix them. A BARE NUMBER is still accepted and read as applying to every
+// metric, which is what every caller passed before 067.
+//
 // **EVERY TIER PASSED COUNTS** — per Keaton, "they earn every prize they hit,
-// not just the one they end on" — so this is a COUNT of the rungs below the
-// score, never the index of the highest one. Nothing is taken back if someone
+// not just the one they end on" — so `unlocked` is a COUNT of the rungs that
+// are met, never the index of the highest. Nothing is taken back if someone
 // overtakes them: the locker only fills.
-export function lockerProgress(score, tiers = []) {
-  const s = Number(score) || 0
-  const unlocked = tiers.filter(t => s >= t.at).length
-  const next = tiers[unlocked] || null            // null once the top is cleared
-  // Progress runs from the rung BELOW to the next one, so the bar measures the
-  // climb in front of them. Against the whole ladder it would barely move near
-  // the top, which is exactly where the prizes are worth chasing.
-  const from = unlocked > 0 ? tiers[unlocked - 1].at : 0
+export function lockerProgress(scores, tiers = []) {
+  const at = (m) => Number(
+    scores != null && typeof scores === 'object' ? scores[m] : scores
+  ) || 0
+  const met = (t) => at(t.metric) >= t.at
+  const unlocked = tiers.filter(met).length
+  // THE NEXT PRIZE IS THE FIRST UNMET ONE IN DISPLAY ORDER, not `tiers[unlocked]`.
+  // With mixed metrics and a hand-set order the count of what is met says
+  // nothing about WHERE the gap is — someone can clear a $600k rung while
+  // three deal-count rungs below it are still open.
+  const next = tiers.find(t => !met(t)) || null
+  // Progress runs from the rung below to the next one, so the bar measures the
+  // climb in front of them (per 063 — against the whole ladder it barely moves
+  // near the top, which is where the prizes worth chasing are). "The rung
+  // below" now means the nearest EARLIER rung in the SAME metric that is
+  // already met, because a rung in the other unit is not below anything. On a
+  // single-metric ladder that is the previous rung, exactly as before.
+  let from = 0
+  if (next) {
+    const i = tiers.indexOf(next)
+    for (let j = i - 1; j >= 0; j--) {
+      if (tiers[j].metric === next.metric && met(tiers[j])) { from = tiers[j].at; break }
+    }
+  }
   const span = next ? next.at - from : 0
   return {
     unlocked,
     total: tiers.length,
     next,
-    toGo: next ? Math.max(0, next.at - s) : 0,
-    pct: next ? (span > 0 ? Math.min(Math.max((s - from) / span, 0), 1) : 1) : 1,
+    toGo: next ? Math.max(0, next.at - at(next.metric)) : 0,
+    pct: next ? (span > 0 ? Math.min(Math.max((at(next.metric) - from) / span, 0), 1) : 1) : 1,
     complete: tiers.length > 0 && unlocked >= tiers.length,
   }
 }
@@ -530,28 +560,48 @@ export function competitionStandings(comp, deals = [], users = [], opts = {}) {
   const manual = comp.manual_scores || {}
   const target = comp.goal_mode === 'target' ? (Number(comp.goal_target) || 0) : 0
   const tiers = isLocker(comp) ? compTiers(comp) : []
+  // ONE scorer call, parameterised by the competition — so the second metric a
+  // mixed locker needs is the SAME engine run again with `metric` swapped,
+  // never a second definition of scoring that could drift from this one.
+  const runScore = (e, c) => c.type === 'team'
+    ? teamScore(e.id, deals, users, c)
+    : c.type === 'squads'
+      ? sideScore((c.sides || []).find(s => s.id === e.id) || {}, deals, c, opts.teamCtx)
+      : c.type === 'team_avg'
+        ? teamAvgScore(e.id, deals, users, c, opts.teamCtx)
+        : personScore(e.id, deals, c)
+
+  // The OTHER metric is only scored when the ladder actually uses it. A
+  // single-metric locker — still the common case — costs nothing extra, which
+  // matters because every scorer walks every deal.
+  const ownMetric = comp.metric === 'deals' ? 'deals' : 'revenue'
+  const otherMetric = ownMetric === 'deals' ? 'revenue' : 'deals'
+  const needsOther = tiers.some(t => t.metric === otherMetric)
+  const otherComp = needsOther ? { ...comp, metric: otherMetric } : null
+
   return entrants
     .map(e => {
       const override = manual[e.id]
       const hasManual = override != null && override !== ''
-      const computed = comp.type === 'team'
-        ? teamScore(e.id, deals, users, comp)
-        : comp.type === 'squads'
-          ? sideScore((comp.sides || []).find(s => s.id === e.id) || {}, deals, comp, opts.teamCtx)
-          : comp.type === 'team_avg'
-            ? teamAvgScore(e.id, deals, users, comp, opts.teamCtx)
-            : personScore(e.id, deals, comp)
+      const computed = runScore(e, comp)
+      const score = hasManual ? Number(override) : computed.score
+      // A manual score is stated in the competition's own metric, so it
+      // replaces that side only — the other metric stays computed rather than
+      // being left blank, which would silently lock every prize in that unit.
+      const scores = tiers.length
+        ? { [ownMetric]: score, [otherMetric]: needsOther ? runScore(e, otherComp).score : score }
+        : null
       // revenue stays computed even under a manual score override. Team
       // Average entries also carry the raw total and head count so the page
       // can show "12 deals ÷ 4 reps" under the average.
-      return { ...e, score: hasManual ? Number(override) : computed.score, revenue: computed.revenue, manual: hasManual,
-               total: computed.total, count: computed.count }
+      return { ...e, score, revenue: computed.revenue, manual: hasManual,
+               total: computed.total, count: computed.count, scores }
     })
     .sort((a, b) => b.score - a.score)
     .map((e, i) => {
       // A locker entry carries its whole ladder position, so the row, the
       // ladder panel and any export all read one object and cannot disagree.
-      const locker = tiers.length ? lockerProgress(e.score, tiers) : null
+      const locker = tiers.length ? lockerProgress(e.scores || e.score, tiers) : null
       return {
         ...e,
         rank: i + 1,
