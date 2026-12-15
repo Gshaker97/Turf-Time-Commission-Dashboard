@@ -847,8 +847,8 @@ the optional `away_until` date).
      would put a flex rep straight back into the divisor the moment he sold.
      Pinned by a named test; mutation-checked by reverting each loop.
   2. **the Dashboard team row's "N reps" sub-label** (`buildPerformance`).
-- **NOT one dollar anywhere**, not team attribution, not the Goals page's
-  rosters, and **not the People-chart column count** — that number labels the
+- **NOT one dollar anywhere**, not team attribution, not the goal rosters
+  (`utils/goals.js`), and **not the People-chart column count** — that number labels the
   cards listed under it, and the flex/away badges are on those cards. So
   Jordan's column reads 6 while the Dashboard says 4 reps; that asymmetry is
   deliberate.
@@ -1606,7 +1606,10 @@ in range, a rep who left) falls back to company rather than rendering empty.
   `monthly_goals` (migration 053, office `''` = company), team + rep from
   `rep_goals`. **A team with no goal of its own falls back to the SUM of its
   members' goals.** Only company and office goals are EDITABLE on this page
-  (`canEditThisGoal`); team/rep goals are set on the Goals page.
+  (`canEditThisGoal`). A REP's goal is set on My Card, which mirrors a monthly
+  revenue goal into `rep_goals` for this column. A TEAM-scope `rep_goals` row
+  has no editor anywhere and never did — the Goals page only ever wrote
+  `scope='rep'` — which is exactly why the sum-of-members fallback exists.
 - **Offices are a GROUPING, not a separate block** — the old two tall by-office
   cards are gone; `Break down by: Teams | Offices` re-groups the same table
   with the same columns, and the total row proves the offices sum to the
@@ -1927,8 +1930,8 @@ and the gap tallies are all still exactly as written:
   Leads ran 40. Bonus: SG close % finally compares like with like, since
   both sides now follow the setter (deals they own ÷ their appointments that
   ran). NOTE `estimates.js` still defines a self-gen estimate as one the rep
-  set AND ran, so the Goals page's SG-estimate metric does not follow this
-  rule — align it if that ever matters.
+  set AND ran, so the SG-estimate metric on My Card's goal block does not
+  follow this rule — align it if that ever matters.
   **An appointment with NO SETTER recorded counts as a LEAD ran, never a
   self-gen** (per Keaton) — the old rule credited the runner, which showed a
   closer 10 self-gen ran against 3 set. Same rule in `estimates.js`
@@ -2384,28 +2387,51 @@ When adding a new edit/mutate control, gate it on `isAdmin` — never on `role`.
 
 **GOALS are the one carve-out** (they're personal/team targets, not commission
 data): reps set their OWN goals, managers set their team's reps' goals, admins
-set any. **The GOALS PAGE (`src/pages/Goals.jsx`, route `/goals`, all roles)
-REPLACED the Team page** (`/team` redirects; `Team.jsx` + `WeeklyStats.jsx`
-deleted; MVP/Recent Wins/coach notes retired). It's the commitment workspace:
-roster grouped by current team, each rep card = Week + Month blocks with three
-goals (SG Estimates — self-gen only, Deals, Revenue — owner-credited; leads
-ran/closed display alongside, never goaled), progress bars with pace status
-(done/ahead/behind vs elapsed fraction), an estimate-goal streak flame, a
-"No goals set" amber flag, and a goal-math helper (monthly revenue target →
-suggested weekly/monthly deals + estimates from the rep's own trailing
-3-month avg deal + close rate, "Use as targets" writes both rows). Engine =
-`src/utils/goals.js` (pure): `currentPeriods`/`resolveGoal` (a period with no
-row INHERITS the latest earlier row of the same period type — "carried"; any
-save materializes the full current-period row)/`repProduction`/
-`periodElapsed`/`metricProgress`/`suggestFromRevenue`/`estimateStreak`. Store
-= `personal_goals` (migration 040; `fetchPersonalGoals`/`upsertPersonalGoal`
-in db.js); saving a MONTHLY revenue goal also mirrors into `rep_goals` so the
-Performance page's rep-goal fallback stays in sync. **My Card's goal block is
-NOT read-only any more** — it resolves the same rows and writes them back
-inline (see "My Card" below). Legacy
-`rep_goals` (024) remains for team-scope goals + Performance fallbacks. The
-Dashboard's goal is the company-wide revenue goal (separate `monthly_goals`
-table, admin-only).
+set any.
+
+**THE STANDALONE GOALS PAGE WAS REMOVED** (per Keaton, Dec 15 2026: "can we
+remove the goals page from the site… They are never used. Dont remove goals
+from other places they exist, just the stand alone page"). `src/pages/Goals.jsx`
+is deleted and **both `/goals` and `/team` redirect to `/home`** — redirects
+rather than nothing, so bookmarks and the Team page's long-standing redirect
+still land somewhere real. It had itself replaced the Team page (`Team.jsx` +
+`WeeklyStats.jsx` deleted; MVP/Recent Wins/coach notes retired), so that whole
+lineage now ends at My Card.
+
+**GOALS THEMSELVES ARE UNTOUCHED, and the one thing that had to move is the
+reason this was not a pure deletion:**
+- **The rep's own targets** are edited in place on **My Card** (which has been
+  the live editor since that page was rebuilt — the Goals page was the second
+  way to do the same thing).
+- **`src/utils/goals.js` is unchanged and still the engine** — `currentPeriods`
+  / `resolveGoal` (a period with no row INHERITS the latest earlier row of the
+  same type — "carried"; any save materializes the full current-period row) /
+  `repProduction` / `periodElapsed` / `metricProgress` / `suggestFromRevenue` /
+  `estimateStreak`. Consumers: My Card's goal block and the Dashboard.
+- **THE `rep_goals` MIRROR MOVED INTO MY CARD, and without it the Dashboard
+  would have gone quietly stale.** Saving a MONTHLY revenue goal mirrors into
+  `rep_goals`, which is what the Dashboard's per-rep **Goal** column and its
+  team goal (the SUM of members' goals) read. The Goals page was the ONLY
+  writer of that table — My Card wrote `personal_goals` alone — so deleting the
+  page would have left `rep_goals` with no writer at all: the Dashboard's goals
+  would have frozen at whatever was already stored and silently ignored every
+  goal set afterwards. Nothing would have errored; the column would just have
+  stopped telling the truth. `saveTarget` in `Home.jsx` now carries that mirror.
+- Lost with the page, deliberately and not reimplemented: the roster-wide
+  grid (every rep's week+month blocks on one screen), the pace bars, the
+  estimate-streak flame, the "No goals set" amber flag and the goal-math
+  helper ("Use as targets"). If any of those are wanted back, they belong on My
+  Card or the Dashboard — **do not rebuild the standalone page.**
+- `personal_goals` (migration 040) and `rep_goals` (024) both remain; the
+  Dashboard's own goal is still the company/office revenue goal in
+  `monthly_goals` (admin-only).
+- The redesign guard `test/redesign-goals-logic.test.mjs` + its fixture were
+  deleted with the page — a byte-identical guard on a file that no longer
+  exists. The step-8 guard on **Home.jsx** did fail honestly, because the
+  mirror genuinely changes that page's write logic; its fixture was
+  regenerated ONLY after proving the delta is **purely additive** (9 lines
+  added, 0 removed, all 5 named writers intact) by a script that refuses
+  otherwise.
 
 **COMPANY-WIDE PAGES READ A DIFFERENT DEAL FEED — `fetchCompanyDeals()`,
 never `fetchDeals()`.** `deals_select` (002_rls) shows a REP only the deals

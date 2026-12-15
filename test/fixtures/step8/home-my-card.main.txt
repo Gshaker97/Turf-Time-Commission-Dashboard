@@ -239,6 +239,16 @@ export default function Home() {
     setSavingGoal(null);
     setEditGoal(null);
     if (res?.error) { toast.error("Could not save that target: " + (res.error.message || "unknown error")); return; }
+    // MONTHLY REVENUE ALSO MIRRORS INTO `rep_goals`, which is what the
+    // Dashboard's per-rep Goal column and its team goal (the sum of members')
+    // read. This moved here from the Goals page when that page was removed —
+    // without it `rep_goals` would have no writer left, so the Dashboard's
+    // goals would freeze at whatever was already stored and silently ignore
+    // every goal set from this card afterwards.
+    if (period === "month" && field === "revenue" && n != null) {
+      const d = new Date(periods[period].start + "T12:00:00");
+      saveRepGoal(me, "rep", d.getFullYear(), d.getMonth() + 1, n);
+    }
     reloadGoals();
   }
 

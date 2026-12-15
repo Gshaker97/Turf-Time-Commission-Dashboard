@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard, BarChart2, DollarSign,
   ShieldCheck, Eye, X,
-  Contact, Wallet, Trophy, Upload, ScanSearch, Target, CalendarCheck, Users,
+  Contact, Wallet, Trophy, Upload, ScanSearch, CalendarCheck, Users,
 } from 'lucide-react'
 import NavBar from './NavBar'
 import Notices from './Notices'
@@ -22,7 +22,6 @@ const NAV = [
   { to: '/leads',       icon: CalendarCheck,   label: 'Leads',       short: 'Leads',   roles: ['rep','manager','director','vp','admin'] },
   { to: '/commissions', icon: DollarSign,      label: 'Commissions', short: 'Pay',     roles: ['rep','manager','director','vp','admin'] },
   { to: '/competitions',icon: Trophy,          label: 'Competitions',short: 'Comps',   roles: ['rep','manager','director','vp','admin'] },
-  { to: '/goals',       icon: Target,          label: 'Goals',       short: 'Goals',   roles: ['rep','manager','director','vp','admin'] },
   { to: '/payroll',     icon: Wallet,          label: 'Payroll',     short: 'Payroll', roles: ['vp','admin'] },
   { to: '/import',      icon: Upload,          label: 'Import',      short: 'Import',  roles: ['vp','admin'] },
   { to: '/admin',       icon: ShieldCheck,     label: 'Admin',       short: 'Admin',   roles: ['admin'] },
