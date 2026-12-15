@@ -82,13 +82,24 @@ test('the MCP server is a READ adapter: it dispatches GET to /api/analyst only, 
   const run = source.match(/^async function mcpRunTool[\s\S]*?\n\}/m)
   assert.ok(run, 'mcpRunTool must exist')
   assert.doesNotMatch(run[0], /method:\s*'(POST|PUT|PATCH|DELETE)'/i, 'MCP tool dispatch must never use a write method')
-  assert.match(run[0], /\$\{mcpSelfBase\(\)\}\$\{tool\._path\}/, 'dispatch targets our own analyst route')
+  // The URL is built from our own base plus the SPEC's path — `path` starts as
+  // tool._path and is only ever {param}-substituted, never replaced.
+  assert.match(run[0], /\$\{mcpSelfBase\(\)\}\$\{path\}/, 'dispatch targets our own analyst route')
+  assert.match(run[0], /let path = tool\._path/, 'the path still comes from the spec entry, not from the caller')
+  // A path PARAMETER is caller-supplied, so it must be encoded on the way in —
+  // an unencoded value containing a slash could otherwise name another route.
+  assert.match(run[0], /path\.replace\(`\{\$\{k\}\}`, encodeURIComponent\(/, 'path parameters must be URL-encoded before substitution')
   // Every tool path comes from the OpenAPI spec, and every spec path is an
-  // /api/analyst read view — so no tool can name a write endpoint.
+  // /api/analyst read view — so no tool can name a write endpoint. Matched on
+  // the KEY alone, so an entry written as a literal object (a path with
+  // parameters cannot use the op() helper) is covered too.
   const spec = source.match(/^function analystSpec[\s\S]*?\n\}/m)[0]
-  const paths = [...spec.matchAll(/'(\/api\/[^']+)':\s*op\(/g)].map(m => m[1])
+  const paths = [...spec.matchAll(/^\s+'(\/api\/[^']+)':\s*(op\(|\{)/gm)].map(m => m[1])
   assert.ok(paths.length >= 25, `expected the spec to carry the analyst views, saw ${paths.length}`)
   for (const pth of paths) assert.ok(pth.startsWith('/api/analyst/'), `${pth} is exposed as an MCP tool but is not an analyst read view`)
+  // And the one path that takes a parameter is declared as a path param, so
+  // mcpTools marks it required and mcpRunTool substitutes it.
+  assert.ok(paths.includes('/api/analyst/site/deals/{id}'), 'the single-deal view is in the spec')
 })
 
 test('trigger auth never accepts the analyst or dashboard key, even with every switch enabled', () => {
