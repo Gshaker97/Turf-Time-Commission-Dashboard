@@ -301,6 +301,29 @@ function EarnedRow({ r, basis, users, statusColor, showOverride }) {
   )
 }
 
+// One deduction, in the upcoming card or in the history at the foot of the
+// page. ONE component so the two can never describe the same money
+// differently — the only thing that changes is the colour of the date line.
+function DeductionRow({ r }) {
+  return (
+    <div className="flex items-start justify-between gap-3 px-4 py-2.5 border-t border-bank-line" style={{ background: 'var(--bg)' }}>
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] text-bank-tx truncate">{r.job || r.note || 'Deduction'}</p>
+        {r.job && r.note && <p className="text-[13px] text-bank-mu mt-0.5 truncate">{r.note}</p>}
+        {/* WHEN is the whole point of the row — a date you can check against a
+            cheque, or an honest "not scheduled". */}
+        <p className="text-[13px] mt-0.5" style={{ color: r.date && !r.past ? 'var(--warn)' : 'var(--fa)' }}>
+          {!r.date ? 'Not scheduled yet'
+            : r.past ? `Came off your ${fmtDay(r.date)} paycheck`
+            : `Comes off your ${fmtDay(r.date)} paycheck`}
+        </p>
+        {r.taken && <p className="text-[13px] text-bank-fa mt-0.5 tabular-nums">{r.taken}</p>}
+      </div>
+      <span className="text-[13px] font-bold whitespace-nowrap tabular-nums" style={{ color: 'var(--neg)' }}>−{fmt(r.amount)}</span>
+    </div>
+  )
+}
+
 export default function Commissions() {
   const { profile, isAdmin } = useAuth()
   const { statusColor, dataStartDate } = useSettings()
@@ -438,7 +461,8 @@ export default function Commissions() {
     return (dealId) => (dealId ? m[dealId] : null)
   }, [allDeals])
 
-  // EVERY deduction this person carries, HELD OR DATED, in one list.
+  // EVERY deduction this person carries, HELD OR DATED — split into the two
+  // that answer different questions.
   //
   // Per Keaton (Dec 1 2026): "I added deductions to this weeks payroll and its
   // not showing up in the reps commission section." Only HELD debts (pay_date
@@ -448,6 +472,25 @@ export default function Commissions() {
   // run (`nextRun` falls back to the most recent date), so a deduction logged
   // there was invisible to the rep EVERYWHERE: not a debt, not a future
   // paycheck. That is the bug; the two states just need one list.
+  //
+  // THE TWO HALVES ARE NOT ONE CARD (per Keaton, Dec 15 2026: "that section
+  // should only show deductions coming out of the current paycheck being
+  // viewed or upcoming deductions that havent been scheduled yet… move the
+  // deduction history to a smaller button at the bottom"). They were rendered
+  // together in one amber block, so a rep who owed NOTHING still met a warning
+  // triangle over their lifetime total — 26 items and $10,265.71 of money
+  // already gone, styled as a thing to act on. An alert has to be about
+  // something that can still be changed.
+  //   • UPCOMING — unscheduled debts plus anything dated today or later. The
+  //     amber card, and it does not render at all when the list is empty.
+  //     Deliberately NOT scoped to the paycheck on screen: a deduction set for
+  //     a LATER run would then appear nowhere until you clicked forward to
+  //     that payday, which is the surprise-short-cheque this card exists to
+  //     prevent. Each row names its own date, so the one on the viewed cheque
+  //     is still identifiable.
+  //   • HISTORY — dated BEFORE today, i.e. already out of a cheque. A quiet
+  //     collapsed row at the foot of the page. Kept, not dropped: "why was my
+  //     cheque short" is exactly what a rep opens this page to ask.
   //
   // No double-counting: `buildLedger` already subtracts a recovery from its
   // debt's `remaining`, so a held row shows only what is LEFT while the
@@ -473,9 +516,11 @@ export default function Commissions() {
     const rows = [...dated, ...held]
     // The HEADLINE only promises what has not come out yet. Counting a past
     // run in it would claim money the rep has already lost from a cheque.
-    const toCome = rows.filter(r => !r.date || !r.past).reduce((s, r) => s + r.amount, 0)
-    const already = rows.filter(r => r.date && r.past).reduce((s, r) => s + r.amount, 0)
-    return { rows, toCome, already }
+    const upcoming = rows.filter(r => !r.date || !r.past)
+    // Newest first — the short cheque a rep is asking about is the recent one.
+    const history = rows.filter(r => r.date && r.past).reverse()
+    const sum = (list) => list.reduce((s, r) => s + r.amount, 0)
+    return { upcoming, history, toCome: sum(upcoming), already: sum(history) }
   }, [adjustments, id, myDebts, dealName, ledgerById])
 
   const payIdx = Math.min(paydayIdx, Math.max(paydays.length - 1, 0))
@@ -803,37 +848,21 @@ export default function Commissions() {
 
           {/* ── 3. Everything else, nothing removed ── */}
 
-          {/* What you still owe (deduction ledger, migration 050). Shown to the
-              rep themselves (per Keaton). A deduction logged against a job
-              that already paid out comes off a FUTURE cheque. */}
-          {myDeductions.rows.length > 0 && (
+          {/* Upcoming deductions (deduction ledger, migration 050). Shown to
+              the rep themselves (per Keaton). A deduction logged against a job
+              that already paid out comes off a FUTURE cheque. Anything already
+              taken is NOT here — it is the history card at the foot of the
+              page. */}
+          {myDeductions.upcoming.length > 0 && (
             <section className="rounded-2xl overflow-hidden" style={{ ...CARD, borderColor: WARN_BORDER }}>
-              {/* Open when money is still coming out — that is the thing a rep
-                  must not miss, and "not showing up" was the whole complaint.
-                  All-history collapses, so old takes never crowd the page. */}
-              <Expandable tone="var(--warn)" defaultOpen={myDeductions.toCome > 0}
+              {/* Open by default: every row here is money a rep has not lost
+                  yet, which is the thing they must not miss — "not showing up"
+                  was the whole complaint that built this card. */}
+              <Expandable tone="var(--warn)" defaultOpen
                 title={<span className="inline-flex items-center gap-2"><AlertTriangle size={13} aria-hidden="true" />
-                  {myDeductions.toCome > 0
-                    ? `${fmt(myDeductions.toCome)} in deductions still to come out`
-                    : `${fmt(myDeductions.already)} in deductions`}</span>}
-                meta={`${plural(myDeductions.rows.length, 'item')}${myDeductions.toCome > 0 && myDeductions.already > 0 ? ` · ${fmt(myDeductions.already)} already taken` : ''}`}>
-                {myDeductions.rows.map(r => (
-                  <div key={r.key} className="flex items-start justify-between gap-3 px-4 py-2.5 border-t border-bank-line" style={{ background: 'var(--bg)' }}>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13px] text-bank-tx truncate">{r.job || r.note || 'Deduction'}</p>
-                      {r.job && r.note && <p className="text-[13px] text-bank-mu mt-0.5 truncate">{r.note}</p>}
-                      {/* WHEN is the whole point of the row — a date you can
-                          check against a cheque, or an honest "not scheduled". */}
-                      <p className="text-[13px] mt-0.5" style={{ color: r.date && !r.past ? 'var(--warn)' : 'var(--fa)' }}>
-                        {!r.date ? 'Not scheduled yet'
-                          : r.past ? `Came off your ${fmtDay(r.date)} paycheck`
-                          : `Comes off your ${fmtDay(r.date)} paycheck`}
-                      </p>
-                      {r.taken && <p className="text-[13px] text-bank-fa mt-0.5 tabular-nums">{r.taken}</p>}
-                    </div>
-                    <span className="text-[13px] font-bold whitespace-nowrap tabular-nums" style={{ color: 'var(--neg)' }}>−{fmt(r.amount)}</span>
-                  </div>
-                ))}
+                  {fmt(myDeductions.toCome)} in upcoming deductions</span>}
+                meta={plural(myDeductions.upcoming.length, 'item')}>
+                {myDeductions.upcoming.map(r => <DeductionRow key={r.key} r={r} />)}
                 <p className="px-4 py-2 text-[13px] text-bank-mu border-t border-bank-line" style={{ background: 'var(--bg)' }}>
                   Anything not scheduled comes off a future paycheck — the run it lands on is set by leadership, not automatically.
                 </p>
@@ -1036,6 +1065,24 @@ export default function Commissions() {
               </div>
             )}
           </div>
+
+          {/* ── Deduction history — the foot of the page, on purpose ──
+              Deductions that have already come off a cheque. They used to sit
+              in the amber card above with the upcoming ones, which put a
+              warning triangle on a lifetime total and buried the two or three
+              rows that could still be acted on. This keeps every one of them
+              (a rep asking "why was my cheque short" is asking about exactly
+              these) at the weight they deserve: a plain collapsed row, no
+              amber, nothing open until it is asked for. */}
+          {myDeductions.history.length > 0 && (
+            <section className="rounded-2xl overflow-hidden" style={CARD}>
+              <Expandable
+                title="Deduction history"
+                meta={`${plural(myDeductions.history.length, 'item')} · ${fmt(myDeductions.already)} already taken`}>
+                {myDeductions.history.map(r => <DeductionRow key={r.key} r={r} />)}
+              </Expandable>
+            </section>
+          )}
         </div>
       )}
     </div>
