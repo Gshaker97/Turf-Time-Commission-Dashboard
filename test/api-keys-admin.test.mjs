@@ -243,6 +243,11 @@ test('THE KEY IS NOT A SETTING: api_keys is closed to every client role', () => 
   // Access is constrained in the DATABASE too, so a bad write cannot invent a
   // level the gate has never heard of.
   assert.match(sql, /CHECK \(access IN \('full', 'dashboard'\)\)/)
+  // PostgREST caches the schema, so a new table it has not been told about
+  // reads as PGRST205 — the SAME condition the panel reports as "run the
+  // migration". Without this line an admin is told to run the migration they
+  // have just run, which is exactly what happened live.
+  assert.match(sql, /NOTIFY pgrst, 'reload schema';/, 'the migration must reload the PostgREST schema cache')
   // And it must never be fetched through the ordinary settings path, which
   // every signed-in user loads in full.
   const db = readFileSync(new URL('../src/lib/db.js', import.meta.url), 'utf8')

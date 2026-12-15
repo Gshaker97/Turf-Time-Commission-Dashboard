@@ -85,3 +85,12 @@ ALTER TABLE api_keys ENABLE ROW LEVEL SECURITY;
 -- mistake still cannot expose it to a signed-in browser without someone also
 -- re-granting SELECT on purpose.
 REVOKE ALL ON api_keys FROM anon, authenticated;
+
+-- POSTGREST CACHES THE SCHEMA, so a brand-new table it has not been told
+-- about comes back as PGRST205 "could not find the table in the schema
+-- cache" — which is indistinguishable, from the server's side, from the
+-- table genuinely not existing. Without this the Settings panel keeps
+-- telling an admin to run the migration they have just run. Every recent
+-- migration here ends with the same line (045, 048, 054, 057, 058); this one
+-- was missed, and it surfaced the moment the table was created live.
+NOTIFY pgrst, 'reload schema';
