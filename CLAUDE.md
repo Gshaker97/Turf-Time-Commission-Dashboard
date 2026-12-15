@@ -3491,11 +3491,17 @@ adapter. It adds no data, no permission and no write path.
   the request to open them was declined, so the protocol here is written from
   knowledge of MCP, not read off the spec. It is proven to be a correct MCP
   server by `test/mcp-server.integration.test.mjs` (10 assertions against the
-  real sliced routes, mutation-checked four ways), **but whether Grok's
-  connector handshake matches in every detail — above all whether it will send
-  a static key or demand OAuth — is untested.** That is why auth accepts a
-  header, a bearer token AND a path segment: the three realistic shapes. If
-  Grok refuses to pair, that unknown is the first place to look.
+  real sliced routes, mutation-checked four ways). Auth accepts a header, a
+  bearer token AND a path segment — the three realistic shapes — because which
+  one Grok would send was unknown when this shipped.
+  **PAIRING IS NOW CONFIRMED (Keaton, Dec 15 2026: "Grok is running now").**
+  It connects with the key carried in the CONNECTOR URL's path segment and
+  does NOT demand OAuth, which was the one unknown worth worrying about. Do
+  not go looking for a handshake problem that has been ruled out. What is
+  still unproven is everything AFTER the handshake — whether every one of the
+  33 tools returns usefully at real data volumes, and whether `MCP_MAX_CHARS`
+  truncation reads sensibly to the model. A tool that returns badly is a
+  BOUNDED, per-feed problem; the protocol layer is settled.
 - `npm test` 463 pass. **FIVE pre-existing guard tests pinned the old
   `!=='jarvis'` gate** and were updated, not loosened — `analyst-access`,
   `verified-sheet-batch`, `server-integration`, `website-lead-monitor` and
