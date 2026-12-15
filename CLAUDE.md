@@ -3150,12 +3150,10 @@ missing concept is a **balance owed**, not another adjustment. It all lives in
     your Thu, Sep 24 paycheck" / "Not scheduled yet". The date is the thing a
     rep can check a cheque against, and it is what the old card never had.
   - **The HEADLINE only promises what has not come out yet** (held + dated on
-    or after today); anything already taken rides in the meta line as
-    "· $X already taken". Counting a past run in the headline would claim
-    money the rep has already lost from a cheque.
+    or after today). Counting a past run in the headline would claim money the
+    rep has already lost from a cheque.
   - Past-dated rows are KEPT, not filtered — "why was my cheque short" is
-    exactly what this card is for. The card opens by DEFAULT only when
-    something is still to come, so old takes never crowd the page.
+    exactly what this card is for.
   - **The paycheck row names the job, not "Manual adjustment".** It read
     `debt ? dealName : 'Manual adjustment'`, and `debt` needs a `parent_id` —
     so a deduction taken straight onto a run (deal_id, no parent: the common
@@ -3166,6 +3164,37 @@ missing concept is a **balance owed**, not another adjustment. It all lives in
   - 8 browser assertions, mutation-checked: 6 fail against the unfixed page
     (headline $300 not $450, the past-dated row absent, no dates on any row,
     the paycheck row reading "Manual adjustment").
+- **…BUT THE TWO HALVES ARE TWO CARDS, NOT ONE** (per Keaton, Dec 15 2026:
+  "that section should only show deductions coming out of the current paycheck
+  being viewed or upcoming deductions that havent been scheduled yet… maybe
+  move the deduction history to a smaller button at the bottom of the page").
+  Dec 1 put held and dated in ONE amber block, and over a year that block
+  becomes a lifetime log wearing a warning triangle: Keaton's own card read
+  **"⚠ $10,265.71 in deductions · 26 items"** with nothing actually owed,
+  because when `toCome` hit 0 the headline silently flipped to the all-time
+  total. **An alert has to be about something that can still be changed**, so
+  the card now disappears entirely when nothing is coming.
+  - `myDeductions` returns **`upcoming`** (unscheduled + dated today or later)
+    and **`history`** (dated before today) instead of one `rows`. The amber
+    card renders `upcoming` and is gated on `upcoming.length`; `history` is a
+    plain collapsed `Expandable` at the FOOT of the page, below the Owed/Paid
+    tiles — no amber border, no triangle, nothing open until asked for.
+  - **`DeductionRow` is ONE component used by both**, so the two can never
+    describe the same money differently; only the date line's colour changes.
+  - **"Upcoming" is deliberately NOT scoped to the paycheck on screen.** Keaton
+    asked for the viewed cheque + unscheduled; a deduction set for a LATER run
+    then appears nowhere until you click forward to that payday, which is the
+    surprise-short-cheque this whole card exists to prevent. He chose "show all
+    upcoming". Each row still names its own date, so the one on the viewed
+    cheque is identifiable, and the paycheck breakdown above lists it too.
+  - Say **"upcoming"**, not "still to come" (per Keaton).
+  - 22 browser assertions, mutation-checked twice: putting `history` back in
+    the amber card fails 3 named tests (including "no amber card at all" for a
+    rep who owes nothing — the exact complaint), and summing `already` instead
+    of `toCome` in the headline fails another. **Demo's adjustment store is
+    empty (`_payrollAdjustments = []`), so the card cannot be exercised there
+    without temporarily seeding it** — which is how this was verified, then
+    reverted.
 - Surfaces: a **"Log a deduction" button in the Payroll page header**, always
   there on the Pay run tab for admins (per Keaton) — the tray's copy was
   removed because the tray only renders once something is owed, so logging the
