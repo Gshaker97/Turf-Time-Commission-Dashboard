@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
   SALES_ROLES, SALES_ROLE_LABEL, salesRole,
-  isSetterRole, isCloserRole, closeRatioSide,
+  isSetterRole, isCloserRole, closeRatioSide, showsSetterPanel, listsAsSetter,
 } from '../src/utils/salesRole.js'
 
 test('there are exactly two sales roles, and "both" is not one', () => {
@@ -65,6 +65,84 @@ test('a stale "both" no longer picks a side of its own', () => {
   // two screens agree on it even on data written before 066.
   assert.equal(closeRatioSide('both', { set: 12 }), 'setter')
   assert.equal(closeRatioSide('both', { set: 0 }), 'closer')
+})
+
+// ── A closer sets as well: showsSetterPanel / listsAsSetter ─────────
+// 066 moved everyone off 'both' to 'closer', and because both gates read
+// `isSetterRole`, those people silently LOST their "As a setter" panel and
+// dropped off the Setters list. Per Keaton: "i didnt want any stats to change
+// for anyone." Keyed on work done, since the column that told them apart from
+// a pure closer no longer exists.
+
+test('a closer who has set keeps their setter panel and their list row', () => {
+  // The exact case 066 broke: formerly 'both', now 'closer', real sets.
+  assert.equal(showsSetterPanel('closer', { set: 12 }), true)
+  assert.equal(listsAsSetter('closer', { set: 12 }), true)
+  assert.equal(showsSetterPanel('closer', { doors: 40 }), true)
+  assert.equal(listsAsSetter('closer', { doors: 40 }), true)
+})
+
+test('the panel also opens on owned deals, because the appointment feed is incomplete', () => {
+  // A rep can own deals with no appointment ever logged. Gating the panel on
+  // appointments alone would hide their real revenue -- the silent hiding this
+  // whole change exists to undo.
+  assert.equal(showsSetterPanel('closer', { set: 0, doors: 0, deals: 3 }), true)
+  assert.equal(showsSetterPanel('closer', { set: 0, doors: 0, revenue: 48000 }), true)
+})
+
+test('but owning a deal does NOT put a closer on the Setters list', () => {
+  // A deal with no setter recorded credits its CLOSER (`saleOwnerId`), so
+  // counting deals here would list every closer and the tab would stop being
+  // a list of setters. This is the one place the two predicates must differ.
+  assert.equal(listsAsSetter('closer', { set: 0, doors: 0, deals: 3, revenue: 48000 }), false)
+  assert.equal(showsSetterPanel('closer', { set: 0, doors: 0, deals: 3, revenue: 48000 }), true)
+})
+
+test('a closer with nothing at all gets neither', () => {
+  // The control: without it, both tests above would pass just as well if the
+  // predicates were `() => true`.
+  const nothing = { set: 0, doors: 0, deals: 0, revenue: 0 }
+  assert.equal(showsSetterPanel('closer', nothing), false)
+  assert.equal(listsAsSetter('closer', nothing), false)
+  assert.equal(showsSetterPanel('closer'), false)
+  assert.equal(listsAsSetter('closer'), false)
+})
+
+test('setters and unset people are unaffected', () => {
+  // Their panel and list membership must not move in either direction.
+  const nothing = { set: 0, doors: 0, deals: 0, revenue: 0 }
+  assert.equal(showsSetterPanel('setter', nothing), true)
+  assert.equal(listsAsSetter('setter', nothing), true)     // declared: listed regardless
+  assert.equal(showsSetterPanel(null, nothing), true)
+  assert.equal(listsAsSetter(null, nothing), false)        // unset + idle: not listed, as before
+  assert.equal(showsSetterPanel('both', nothing), true)    // stale value = unset
+})
+
+test('neither predicate is isSetterRole, which still has to stay exclusive', () => {
+  // Merging them is what would break the Dashboard's Setters filter pill: a
+  // closer who sets must be TRUE here and FALSE there, or the pill selects the
+  // whole roster.
+  assert.equal(showsSetterPanel('closer', { set: 5 }), true)
+  assert.equal(listsAsSetter('closer', { set: 5 }), true)
+  assert.equal(isSetterRole('closer'), false)
+})
+
+test('restoring the panel does not drag the close ratio back with it', () => {
+  // The denominator stays the closer's. Moving it would re-create the
+  // two-screens-disagree bug that 066 removed.
+  assert.equal(closeRatioSide('closer', { set: 12 }), 'closer')
+})
+
+test('Advanced stats gates both surfaces on work, not on the role alone', () => {
+  const adv = readFileSync(new URL('../src/pages/AdvancedStats.jsx', import.meta.url), 'utf8')
+  assert.match(adv, /showsSetterPanel\(me\.sales_role, meRow\)/)
+  assert.match(adv, /listsAsSetter\(p\.salesRole, p\)/)
+  // The old role-only gates are gone from both -- the mutation that would
+  // silently take the panel away again.
+  assert.equal(/isSetterRole\(me\.sales_role\)|isSetter\(me\.sales_role\)/.test(adv), false,
+    'the setter panel is gated on the role alone again')
+  assert.equal(/isSetter(?:Role)?\(p\.salesRole\)/.test(adv), false,
+    'the Setters list is gated on the role alone again')
 })
 
 // ── Rule guards: the retired value must not creep back into the UI ─────────

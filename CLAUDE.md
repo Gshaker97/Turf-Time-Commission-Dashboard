@@ -2039,9 +2039,56 @@ in range, a rep who left) falls back to company rather than rendering empty.
   - **Nothing moved on the Dashboard**: it already treated `both` as a closer,
     so every figure there is unchanged. On **Advanced stats** an ex-`both`
     person's Close ratio DOES change — to the one the Dashboard has been
-    showing all along. Their individual page also now shows the closer block
-    only, where `both` showed both.
-  - 11 engine assertions (`test/salesRole.test.mjs`), mutation-checked four
+    showing all along.
+  - **IT ALSO TOOK THEIR SETTING NUMBERS AWAY, WHICH WAS NOT INTENDED AND IS
+    NOW UNDONE** (Keaton, the same day, after the migration ran: "i didnt want
+    any stats to change for anyone. So make sure the site reads it just how we
+    had it before"). Two gates on Advanced stats read `isSetterRole`, which is
+    FALSE for a closer, so an ex-`both` person silently lost their **"As a
+    setter" panel** and **dropped off the Setters list**. Nothing warned; the
+    panel simply stopped rendering. The column that told them from a pure
+    closer is gone, so **the work itself is what identifies them now** — two
+    predicates in `src/utils/salesRole.js`, deliberately different:
+    - **`showsSetterPanel(role, stats)`** — the individual page. True when the
+      panel would have something in it: `set`, `doors`, **`deals` or
+      `revenue`**. The last two matter because **the appointment feed is
+      incomplete**, so a rep can own deals with no appointment ever logged;
+      gating on appointments alone would have gone on hiding their revenue,
+      which is the same silent hiding, one step smaller.
+    - **`listsAsSetter(role, stats)`** — the Setters tab. Deliberately
+      NARROWER: a booked appointment or a knocked door, never an owned deal.
+      A deal with no setter recorded credits its CLOSER (`saleOwnerId`), so
+      counting deals here would list every closer and the tab would stop being
+      a list of setters.
+    - **NEITHER IS `isSetterRole`**, which answers a third question — who the
+      Dashboard's **Setters FILTER PILL** selects — and has to stay exclusive
+      to the two roles or the pill picks the whole roster. Verified in the
+      browser: JC Correa and Casey Lederman appear on Advanced stats' Setters
+      list and are still absent from the pill, which shows exactly the five
+      declared setters.
+    - **Restoring the panel does NOT move the Close ratio.** The denominator
+      stays `closeRatioSide`'s; dragging it back is what re-creates the
+      two-screens-disagree bug 066 removed.
+    - A closer with nothing at all still gets no panel — a block of noughts is
+      not a restoration, it is noise.
+    - 8 more assertions in `test/salesRole.test.mjs` (19 total), each paired
+      with a nobody-qualifies control so none can pass vacuously;
+      mutation-checked five ways — a predicate that is always true, the panel
+      back on the role alone, the panel ignoring owned deals, the list
+      counting them, and the page reverted — each fail named tests. Browser
+      pass **run against the unfixed build first** (9/15, the six setter-side
+      assertions failing) then the fix (15/15), plus 12 on the Dashboard
+      pills. **Three of those probe failures were the probe's own fault** and
+      each is a trap worth remembering: the view doors are buttons whose text
+      STARTS with the name (the rest is the card's description, so equality
+      never matches); `PersonPicker`'s options fire on **`onMouseDown`**, which
+      a DOM `.click()` does not dispatch — drive them with a real mouse click;
+      and the leaderboard's **first cell is the rank**, so the name is the
+      SECOND `td`. An earlier version of the pill test also passed two
+      assertions VACUOUSLY, reading an empty name list — it now asserts the
+      board is populated and that Setters genuinely narrows it.
+  - 11 engine assertions for the narrowing itself (`test/salesRole.test.mjs`,
+    now 19 with the restoration above), mutation-checked four
     ways: accepting `'both'` again, making a closer count as a setter, letting
     Advanced stats roll its own expression, and a demo user back on `'both'`
     each fail named tests. Two of those guards had to be SHARPENED after they
