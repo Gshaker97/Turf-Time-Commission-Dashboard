@@ -21,6 +21,7 @@ import { toast } from "../lib/toast";
 import { PersonPicker } from "../components/DealModal";
 import { competitionStandings, competitionStatus, fmtScore } from "../utils/competition";
 import { SURFACE, GOLD_WASH, Card, LoadingBlock, EmptyBlock, IconButton } from "../components/ui";
+import { SALES_ROLE_LABEL } from "../utils/salesRole";
 
 const money = (n) => "$" + Math.round(Number(n) || 0).toLocaleString("en-US");
 const SELLER = (u) => ["rep", "manager", "director", "vp"].includes(u.role);
@@ -46,8 +47,6 @@ function getMonths(n = 12) {
   return months;
 }
 
-// Sales role (setter / closer / both) is display-only; deal credit comes from each deal.
-const SALES_ROLE_LABEL = { setter: "Setter", closer: "Closer", both: "Setter & closer" };
 // Closing-rate tone on the tokens: strong = sage, middling = amber, weak = rose.
 // Returned as CSS values for the page and as hex for the canvas card.
 const RATE_HEX = { pos: "#a9c4b2", warn: "#d2a074", neg: "#d98c80", mu: "#a19e97" };

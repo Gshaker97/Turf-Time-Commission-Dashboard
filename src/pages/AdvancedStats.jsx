@@ -10,6 +10,7 @@ import { buildPerformance } from '../utils/perfSummary'
 import { repActivity } from '../utils/repActivity'
 import { repDeals } from '../utils/scorecard'
 import { getPresetRange } from '../utils/dateRanges'
+import { SALES_ROLE_LABEL, isSetterRole, isCloserRole, closeRatioSide } from '../utils/salesRole'
 import DateRangeFilter from '../components/DateRangeFilter'
 import { PersonPicker } from '../components/DealModal'
 import { RepDealsInline } from './Dashboard'
@@ -26,7 +27,7 @@ import { SURFACE, GOLD_WASH, Card, Eyebrow, KpiFigure, SecondaryButton, LoadingB
 // how many of those sets closed. Closer view: revenue of the deals they
 // closed · appointments ran · closed · close rate (closed ÷ HELD) · avg
 // markup · commission. A person's page shows the group that fits their
-// sales role (both groups for "both" or unset), then every appointment
+// sales role (both groups when it is unset), then every appointment
 // involving them with its status, disposition and notes, then their deals.
 //
 // Door counts come from the RepCard field_activity feed. They never fully
@@ -36,7 +37,7 @@ import { SURFACE, GOLD_WASH, Card, Eyebrow, KpiFigure, SecondaryButton, LoadingB
 
 const pct = (v) => (v == null ? '—' : `${v.toFixed(0)}%`)
 const pct1 = (v) => (v == null ? '—' : `${v.toFixed(1)}%`)
-const SALES_ROLE = { setter: 'Setter', closer: 'Closer', both: 'Setter & closer' }
+const SALES_ROLE = SALES_ROLE_LABEL
 const OUTCOME = {
   sold:      { label: 'Sold',      color: 'var(--pos)' },
   completed: { label: 'Ran',       color: 'var(--tx)' },
@@ -53,7 +54,7 @@ const whenLabel = (iso) => {
   if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10)
   return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
-const isSetter = (role) => role === 'setter' || role === 'both' || !role
+const isSetter = isSetterRole
 
 // The last load, kept for the life of the tab. Five reads (deals, people, team
 // changes, every appointment, every door-knock day) take a few seconds on
@@ -61,7 +62,7 @@ const isSetter = (role) => role === 'setter' || role === 'both' || !role
 // paints the previous data at once and refreshes underneath. Lost on a full
 // reload, which is also how to force a clean read.
 let lastLoad = null
-const isCloser = (role) => role === 'closer' || role === 'both' || !role
+const isCloser = isCloserRole
 
 // ── Column sets ─────────────────────────────────────────────────────────────
 // Each column: label, value(row) → string, and `sub` for the small line under it.
@@ -225,10 +226,8 @@ export default function AdvancedStats() {
     return [...seen.values()]
   }, [perf, isAdmin, usersById])
   const setters = useMemo(() => people.filter(p => isSetter(p.salesRole) && (p.salesRole || p.set > 0 || p.doors > 0))
-    .map(p => ({ ...p, badge: p.salesRole === 'both' ? 'both' : null }))
     .sort((a, b) => b.revenue - a.revenue || b.set - a.set || a.name.localeCompare(b.name)), [people])
   const closers = useMemo(() => people.filter(p => isCloser(p.salesRole) && (p.salesRole || p.assigned > 0 || p.closes > 0))
-    .map(p => ({ ...p, badge: p.salesRole === 'both' ? 'both' : null }))
     .sort((a, b) => (b.closesRevenue ?? 0) - (a.closesRevenue ?? 0) || b.closes - a.closes || a.name.localeCompare(b.name)), [people])
   const teams = useMemo(() => perf.teams.filter(t => !t.unassigned || t.rows.length)
     .map(t => ({ id: t.key, name: t.label, ...t.totals, rows: t.rows.filter(r => !r.ghost || isAdmin) })), [perf, isAdmin])
@@ -323,8 +322,13 @@ export default function AdvancedStats() {
                     cols={SETTER_COLS.slice(0, 1).concat([
                       { key: 'deals', label: 'Deals', value: r => String(r.deals) },
                       SETTER_COLS[1], SETTER_COLS[2],
-                      { key: 'ratio', label: 'Close ratio', value: r => isCloser(usersById[r.id]?.sales_role) && !isSetter(usersById[r.id]?.sales_role) ? pct(r.closerCloseRate) : pct(r.heldCloseRate),
-                        sub: r => isCloser(usersById[r.id]?.sales_role) && !isSetter(usersById[r.id]?.sales_role) ? ((r.ran ?? 0) > 0 ? `${r.closes ?? 0} of ${r.ran} held` : 'nothing held') : ((r.setRan ?? 0) > 0 ? `${r.deals} of ${r.setRan} held` : (r.set ? 'none held yet' : 'nothing set')) },
+                      // SAME RULE AS THE DASHBOARD (`closeRatioSide`). This
+                      // used to be its own expression and read the retired
+                      // 'both' as a setter while the Dashboard read it as a
+                      // closer, so one person's Close ratio differed between
+                      // the two pages.
+                      { key: 'ratio', label: 'Close ratio', value: r => closeRatioSide(usersById[r.id]?.sales_role, r) === 'closer' ? pct(r.closerCloseRate) : pct(r.heldCloseRate),
+                        sub: r => closeRatioSide(usersById[r.id]?.sales_role, r) === 'closer' ? ((r.ran ?? 0) > 0 ? `${r.closes ?? 0} of ${r.ran} held` : 'nothing held') : ((r.setRan ?? 0) > 0 ? `${r.deals} of ${r.setRan} held` : (r.set ? 'none held yet' : 'nothing set')) },
                       { key: 'commission', label: 'Commission', value: r => fmt(r.commission) },
                     ])}
                     onOpen={openPerson} nameLabel="Person" emptyText="Nobody on this team in this range." />

@@ -152,9 +152,8 @@ export default function UserModal({ user, allUsers = [], teamChanges = [], onSav
                 <option value="">Not set</option>
                 <option value="setter">Setter — books appointments</option>
                 <option value="closer">Closer — runs and closes them</option>
-                <option value="both">Both</option>
               </Sel>
-              <p className="text-[13px] text-bank-fa mt-1">Shown on the roster and My Card, and filters the leaderboard. Deal credit still comes from each deal's setter and closer.</p>
+              <p className="text-[13px] text-bank-fa mt-1">A closer sets as well, so there is no third option. Shown on the roster and My Card, and filters the leaderboard. Deal credit still comes from each deal's setter and closer.</p>
             </Field>
             {/* ON the team vs IN the headcount (migration 062). Separate from
                 Site Access below, which is whether they can sign in at all. */}

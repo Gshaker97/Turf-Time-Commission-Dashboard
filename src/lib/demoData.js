@@ -139,9 +139,10 @@ export const DEMO_DEALS_JOINED = [
 ]
 
 // Who sets and who closes (Garrison, Nov 14 2026). Display/filter only.
+// Two values since 066 — a closer is understood to set as well.
 const DEMO_SALES_ROLE = {
-  'u-garrison': 'both', 'u-jared': 'closer', 'u-jordan': 'closer', 'u-conner': 'closer', 'u-ricky': 'closer',
-  'u-danny': 'both', 'u-colt': 'both', 'u-jeremy': 'both', 'u-jc': 'both', 'u-casey': 'both',
+  'u-garrison': 'closer', 'u-jared': 'closer', 'u-jordan': 'closer', 'u-conner': 'closer', 'u-ricky': 'closer',
+  'u-danny': 'closer', 'u-colt': 'closer', 'u-jeremy': 'closer', 'u-jc': 'closer', 'u-casey': 'closer',
   'u-stephen': 'setter', 'u-charlieh': 'setter', 'u-tylerm': 'setter', 'u-johnk': 'setter', 'u-bryan': 'setter',
 }
 for (const u of DEMO_USERS) u.sales_role = DEMO_SALES_ROLE[u.id] ?? null
