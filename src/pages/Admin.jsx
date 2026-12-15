@@ -4,16 +4,24 @@ import {
   fetchUsers, insertUser, updateUser, deleteUser, fetchDeals,
   userAdmin, userAdminConfigured, fetchTeamChanges, fetchLeads,
   fetchPendingTeamMoves, moveTeamMembers, applyDueTeamMoves, cancelPendingTeamMove,
-  setTeamChangeDate, deleteTeamChange,
+  setTeamChangeDate, deleteTeamChange, fetchCompetitions, updateCompetition,
 } from '../lib/db'
 import { toast } from '../lib/toast'
-import { confirmDialog, choiceDialog, revealDialog } from '../lib/dialog'
+import { confirmDialog, choiceDialog, revealDialog, pickDialog } from '../lib/dialog'
 import UserModal from '../components/UserModal'
 import ManagerBackfillModal from '../components/ManagerBackfillModal'
 import PeopleChart from '../components/PeopleChart'
 import TeamMoveModal from '../components/TeamMoveModal'
 import { useAuth } from '../contexts/AuthContext'
 import { changeDay, localDay, teamLabel, isAway } from '../utils/team'
+import { liveCompsWithRep, joinableComps, removeRepPatch, addRepPatch } from '../utils/compRoster'
+
+// The LOCAL calendar day. Never `.toISOString().slice(0, 10)` — Arizona is
+// UTC-7, so after 5pm that returns tomorrow (see the timestamps rule).
+const todayISO = () => {
+  const d = new Date(), p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
 import { azToday, fmtDay, previewDateChange, teamKeyLabel } from '../utils/teamMove'
 import { leadFeedHealth } from '../utils/feedHealth'
 import SettingsPanel from '../components/SettingsPanel'
@@ -345,7 +353,7 @@ export default function Admin() {
       const newLead = (data.manager_id ?? null) ? users.find(u => u.id === data.manager_id) : null
       if (movedTeams && newLead && newLead.role === 'manager') setBackfill({ rep: editUser, manager: newLead })
     } else {
-      const { error } = await insertUser(data)
+      const { data: made, error } = await insertUser(data)
       if (error) { toast.error('Could not create profile: ' + error.message); return }
       if (!DEMO_MODE) {
         toast.info(
@@ -353,6 +361,12 @@ export default function Admin() {
           'Login Password field — their email becomes their sign-in.'
         )
       }
+      // Offer the running contests (per Keaton: "if a new rep is added, ask me
+      // if i should add them to any active competitions and let me select
+      // active competitions to add them to"). Asked AFTER the profile is
+      // safely created, so a dismissed prompt never costs the person.
+      const row = Array.isArray(made) ? made[0] : made
+      if (row?.id) await offerLiveComps(row)
     }
     setUserModal(false); setEditUser(null); loadAll()
   }
@@ -461,6 +475,63 @@ export default function Admin() {
       const r = await userAdmin('set_active', { email: u.email, active: next })
       if (!r.ok) toast.error('Profile updated, but the login toggle failed: ' + (r.error || '') + '\nThey may still be able to sign in until fixed.')
     }
+    // Pull them out of contests that have not finished (per Keaton: "if a rep
+    // is deactivated, they should be removed from any competition"). FINISHED
+    // ones are left exactly as they are — editing those rewrites their
+    // standings, and with them who won, months after the fact. Their deals go
+    // on counting everywhere either way.
+    if (!next) await pullFromLiveComps(u)
+  }
+
+  // Which running contests could this new person join? Asked, never assumed —
+  // a new hire does not belong in every contest, and silently entering them
+  // would change standings nobody chose to change.
+  async function offerLiveComps(u) {
+    const { data, error } = await fetchCompetitions()
+    if (error || !Array.isArray(data)) return
+    const open = joinableComps(data, u.id, todayISO())
+    if (!open.length) return
+    const chosen = await pickDialog({
+      title: `Add ${u.name} to a competition?`,
+      message: `${open.length} ${open.length === 1 ? 'contest is' : 'contests are'} running or about to start. Tick the ones they should be entered in — you can change this later in the contest itself.`,
+      options: open.map(c => ({
+        key: c.id,
+        label: c.name || 'Untitled competition',
+        description: [c.start_date && c.end_date ? `${c.start_date} → ${c.end_date}` : null,
+                      c.goal_mode === 'locker' ? 'prize locker' : null].filter(Boolean).join(' · '),
+      })),
+      confirmLabel: 'Add to selected',
+      cancelLabel: 'Not now',
+    })
+    // null = backed out, [] = "none of them" — both mean nothing to do here,
+    // but they are different answers and the dialog keeps them apart.
+    if (!chosen || !chosen.length) return
+    let done = 0
+    for (const id of chosen) {
+      const c = open.find(x => x.id === id)
+      const patch = c && addRepPatch(c, u.id)
+      if (!patch) continue
+      const r = await updateCompetition(c.id, patch)
+      if (!r?.error) done++
+    }
+    if (done) toast.success(`${u.name} entered in ${done} ${done === 1 ? 'competition' : 'competitions'}.`)
+    if (done < chosen.length) toast.error(`Could not update ${chosen.length - done} competition(s) — add them by hand.`)
+  }
+
+  async function pullFromLiveComps(u) {
+    const { data, error } = await fetchCompetitions()
+    if (error || !Array.isArray(data)) return
+    const mine = liveCompsWithRep(data, u.id, todayISO())
+    if (!mine.length) return
+    let done = 0
+    for (const c of mine) {
+      const patch = removeRepPatch(c, u.id)
+      if (!patch) continue
+      const r = await updateCompetition(c.id, patch)
+      if (!r?.error) done++
+    }
+    if (done) toast.info(`${u.name} was taken out of ${done} running ${done === 1 ? 'competition' : 'competitions'}. Finished ones are untouched.`)
+    if (done < mine.length) toast.error(`Could not update ${mine.length - done} competition(s) — check them by hand.`)
   }
 
   const card  = SURFACE.card

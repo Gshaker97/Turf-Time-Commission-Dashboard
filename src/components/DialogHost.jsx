@@ -28,6 +28,7 @@ export default function DialogHost() {
   const d = queue[0] ?? null
   const [value, setValue] = useState('')
   const [copied, setCopied] = useState(false)
+  const [picked, setPicked] = useState([])   // 'pick': the ticked keys
   const inputRef = useRef(null)
   const okRef = useRef(null)
 
@@ -42,6 +43,7 @@ export default function DialogHost() {
     if (!d) return
     setValue(d.defaultValue ?? '')
     setCopied(false)
+    setPicked(Array.isArray(d.selected) ? d.selected : [])
     const t = setTimeout(() => {
       if (d.kind === 'prompt') inputRef.current?.focus()
       else okRef.current?.focus()
@@ -59,7 +61,10 @@ export default function DialogHost() {
   const isReveal = d.kind === 'reveal'
   const isAlert  = d.kind === 'alert'
   const isChoice = d.kind === 'choice'
+  const isPick   = d.kind === 'pick'
   const blocked  = isPrompt && d.required && !String(value).trim()
+  // A 'pick' with nothing ticked is still a real answer — [] means "none of
+  // them", which is different from Cancel's null. So it is never blocked.
 
   const close = (answer) => {
     try { d.resolve(answer) } catch { /* caller vanished */ }
@@ -68,7 +73,7 @@ export default function DialogHost() {
   const cancel  = () => close(d.kind === 'confirm' ? false : (isReveal || isAlert ? true : null))
   const confirm = () => {
     if (blocked) return
-    close(d.kind === 'confirm' ? true : (isPrompt ? String(value) : true))
+    close(d.kind === 'confirm' ? true : isPrompt ? String(value) : isPick ? picked : true)
   }
 
   const onKeyDown = (e) => {
@@ -126,6 +131,35 @@ export default function DialogHost() {
                 </li>
               ))}
             </ul>
+          )}
+
+          {isPick && (
+            <div className="mt-3.5">
+              {(d.options || []).length === 0 ? (
+                <p className="text-[13px] text-bank-mu px-3 py-2.5 rounded-xl"
+                  style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+                  {d.emptyLabel || 'Nothing to choose from.'}
+                </p>
+              ) : (
+                <div className="rounded-xl overflow-hidden" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+                  {(d.options || []).map(o => {
+                    const on = picked.includes(o.key)
+                    return (
+                      <label key={o.key}
+                        className="flex items-start gap-2.5 px-3 py-2.5 cursor-pointer border-b last:border-b-0 hover:bg-bank-raise transition-colors"
+                        style={{ borderColor: 'var(--line)' }}>
+                        <input type="checkbox" checked={on} className="mt-[3px] w-4 h-4 accent-[#bfa46c] flex-shrink-0"
+                          onChange={() => setPicked(p => on ? p.filter(k => k !== o.key) : [...p, o.key])} />
+                        <span className="min-w-0">
+                          <span className="block text-[13px] font-semibold text-bank-tx">{o.label}</span>
+                          {o.description && <span className="block text-[12px] text-bank-mu mt-0.5">{o.description}</span>}
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
           )}
 
           {isPrompt && (
@@ -196,7 +230,7 @@ export default function DialogHost() {
             {!isChoice && <button ref={okRef} onClick={confirm} disabled={blocked}
               className="px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl text-[13px] font-bold transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
               style={{ background: tone.btn, color: tone.btnText }}>
-              {d.confirmLabel || (isReveal || isAlert ? 'Done' : isPrompt ? 'Save' : 'Confirm')}
+              {d.confirmLabel || (isReveal || isAlert ? 'Done' : isPrompt ? 'Save' : isPick ? 'Add' : 'Confirm')}
             </button>}
           </div>
         </div>

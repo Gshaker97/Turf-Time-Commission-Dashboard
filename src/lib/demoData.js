@@ -264,15 +264,18 @@ export const DEMO_COMPETITIONS = (() => {
       rules: 'Self-gens and set leads count in full; closing someone else’s lead counts half on top.',
       type: 'individual', metric: 'revenue', prize: 'Scottsdale golf weekend',
       goal_mode: 'locker', credit_mode: 'lead_bonus', credit_split_pct: 0.5,
+      // A METRIC PER PRIZE (067) — two of these are won on deal COUNT, the
+      // rest on revenue, so demo exercises a genuinely mixed ladder. Smallest
+      // first: that is the stored order, and the rep's view reverses it.
       tiers: [
-        { id: 'tl1', at: 25000,  prize: 'Turf Time hoodie' },
-        { id: 'tl2', at: 50000,  prize: 'Yeti cooler' },
-        { id: 'tl3', at: 80000,  prize: 'AirPods Pro' },
-        { id: 'tl4', at: 115000, prize: 'Traeger grill' },
-        { id: 'tl5', at: 155000, prize: '$500 cash' },
-        { id: 'tl6', at: 200000, prize: 'Two Suns tickets' },
-        { id: 'tl7', at: 250000, prize: 'Apple Watch' },
-        { id: 'tl8', at: 310000, prize: 'Scottsdale golf weekend' },
+        { id: 'tl1', at: 25000,  metric: 'revenue', prize: 'Turf Time hoodie' },
+        { id: 'tl2', at: 2,      metric: 'deals',   prize: 'Yeti cooler' },
+        { id: 'tl3', at: 80000,  metric: 'revenue', prize: 'AirPods Pro' },
+        { id: 'tl4', at: 115000, metric: 'revenue', prize: 'Traeger grill' },
+        { id: 'tl5', at: 5,      metric: 'deals',   prize: '$500 cash' },
+        { id: 'tl6', at: 200000, metric: 'revenue', prize: 'Two Suns tickets' },
+        { id: 'tl7', at: 250000, metric: 'revenue', prize: 'Apple Watch' },
+        { id: 'tl8', at: 310000, metric: 'revenue', prize: 'Scottsdale golf weekend' },
       ],
       // Starts six weeks back so the board has a LAST WEEK to compare
       // against — the movement arrows and the pace line are both suppressed

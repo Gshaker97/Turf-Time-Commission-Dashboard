@@ -84,3 +84,23 @@ export const alertDialog = (o) => ask({ ...o, kind: 'alert' })
  *   Listed in order; the first is the recommended one.
  */
 export const choiceDialog = (o) => ask({ ...o, kind: 'choice' })
+
+/**
+ * TICK SEVERAL THINGS AND CONFIRM. Resolves an ARRAY of the chosen keys, or
+ * NULL when dismissed — so `[]` ("none of them, deliberately") and `null`
+ * ("backed out") stay different answers, the same distinction promptDialog
+ * draws between '' and null.
+ *
+ * A confirm cannot ask "which of these", and nor can choiceDialog, which is
+ * one-of-N. Adding it here rather than building a bespoke modal keeps the one
+ * rule intact: every question the site asks goes through this module.
+ *
+ * @param {object} o
+ * @param {string} o.title
+ * @param {string} [o.message]
+ * @param {{key:string,label:string,description?:string}[]} o.options
+ * @param {string[]} [o.selected=[]]  Ticked when it opens.
+ * @param {string} [o.confirmLabel='Add']
+ * @param {string} [o.emptyLabel]  Shown instead of the list when it is empty.
+ */
+export const pickDialog = (o) => ask({ ...o, kind: 'pick' })

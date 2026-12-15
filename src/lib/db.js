@@ -379,8 +379,11 @@ export async function insertUser(data) {
     return { data: newUser, error: null }
   }
   // Live: profile row only. The matching auth user must be created in Studio.
+  // `.select()` so the caller gets the NEW ROW BACK — the id is what the
+  // "add them to a running competition?" prompt needs, and without it the
+  // only way to find the person you just created is to guess by email.
   const { password, ...rest } = data
-  return writeWithSchemaFallback(p => supabase.from('profiles').insert([p]), rest)
+  return writeWithSchemaFallback(p => supabase.from('profiles').insert([p]).select(), rest)
 }
 
 // ── Deal notes (threads) + notifications ─────────────────────

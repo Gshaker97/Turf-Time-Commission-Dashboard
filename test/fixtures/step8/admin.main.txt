@@ -162,7 +162,7 @@ export default function Admin() {
       const newLead = (data.manager_id ?? null) ? users.find(u => u.id === data.manager_id) : null
       if (movedTeams && newLead && newLead.role === 'manager') setBackfill({ rep: editUser, manager: newLead })
     } else {
-      const { error } = await insertUser(data)
+      const { data: made, error } = await insertUser(data)
       if (error) { toast.error('Could not create profile: ' + error.message); return }
       if (!DEMO_MODE) {
         toast.info(
@@ -170,6 +170,12 @@ export default function Admin() {
           'Login Password field — their email becomes their sign-in.'
         )
       }
+      // Offer the running contests (per Keaton: "if a new rep is added, ask me
+      // if i should add them to any active competitions and let me select
+      // active competitions to add them to"). Asked AFTER the profile is
+      // safely created, so a dismissed prompt never costs the person.
+      const row = Array.isArray(made) ? made[0] : made
+      if (row?.id) await offerLiveComps(row)
     }
     setUserModal(false); setEditUser(null); loadAll()
   }
