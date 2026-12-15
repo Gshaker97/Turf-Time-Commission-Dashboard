@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { format as dfFormat } from "date-fns";
 import { Trophy, Award, Target, Flame, Share2, Check, X, Pencil } from "lucide-react";
 import { fetchDeals, fetchCompetitions, fetchUsers, fetchWeeklyStats, fetchLeads, fetchTeamChanges,
-  fetchPersonalGoals, upsertPersonalGoal } from "../lib/db";
+  fetchPersonalGoals, upsertPersonalGoal, saveRepGoal } from "../lib/db";
 import { headIdSet, teamKeyFor, buildChangesByProfile, saleOwnerId, teamLabel } from "../utils/team";
 import { onClickUnlessSelecting } from "../utils/selection";
 import { getUserCommission, countsInTotals, fmt } from "../utils/commission";
@@ -328,6 +328,16 @@ export default function Home() {
     setSavingGoal(null);
     setEditGoal(null);
     if (res?.error) { toast.error("Could not save that target: " + (res.error.message || "unknown error")); return; }
+    // MONTHLY REVENUE ALSO MIRRORS INTO `rep_goals`, which is what the
+    // Dashboard's per-rep Goal column and its team goal (the sum of members')
+    // read. This moved here from the Goals page when that page was removed —
+    // without it `rep_goals` would have no writer left, so the Dashboard's
+    // goals would freeze at whatever was already stored and silently ignore
+    // every goal set from this card afterwards.
+    if (period === "month" && field === "revenue" && n != null) {
+      const d = new Date(periods[period].start + "T12:00:00");
+      saveRepGoal(me, "rep", d.getFullYear(), d.getMonth() + 1, n);
+    }
     reloadGoals();
   }
 
@@ -647,9 +657,9 @@ export default function Home() {
           <p className={`${EYEBROW} flex items-center gap-1.5`}>
             <Target size={13} className="text-bank-mu" aria-hidden="true" /> Your goals
           </p>
-          {canEditGoals
-            ? null
-            : <Link to="/goals" className="text-[13px] text-bank-gold-tx hover:underline min-h-[44px] md:min-h-0 inline-flex items-center">Goals →</Link>}
+          {/* The "Goals →" link went with the Goals page. Someone who cannot
+              edit the target they are looking at now simply reads it here;
+              there is nowhere else for it to point. */}
         </div>
 
         {goalLines.map(g => {

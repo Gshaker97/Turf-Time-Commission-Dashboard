@@ -14,7 +14,6 @@ const TITLES = {
   '/commissions': 'Commissions',
   '/leads':       'Leads',
   '/myteam':      'Bonus',
-  '/goals':       'Goals',
   '/performance': 'Performance',
   '/admin':       'Admin Panel',
   '/audit':       'Requires Audit',

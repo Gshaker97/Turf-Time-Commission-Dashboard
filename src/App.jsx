@@ -32,7 +32,6 @@ const Deals       = lazyWithReload(() => import('./pages/Deals'))
 const Dashboard   = lazyWithReload(() => import('./pages/Dashboard'))
 const AdvancedStats = lazyWithReload(() => import('./pages/AdvancedStats'))
 const Commissions = lazyWithReload(() => import('./pages/Commissions'))
-const Goals       = lazyWithReload(() => import('./pages/Goals'))
 const Admin       = lazyWithReload(() => import('./pages/Admin'))
 const Home        = lazyWithReload(() => import('./pages/Home'))
 const Payroll     = lazyWithReload(() => import('./pages/Payroll'))
@@ -93,12 +92,15 @@ function AppRoutes() {
         {/* Requires Audit: Keaton or admin only — the page self-guards by identity
             (Keaton is a VP, not an admin), so no role-based Guard here. */}
         <Route path="audit"       element={<RequiresAudit />} />
-        {/* The Team page retired into Goals (the commitment workspace); the
-            analysis half now lives on the Dashboard. */}
-        <Route path="team"  element={<Navigate to="/goals" replace />} />
-        <Route path="goals" element={
-          <Guard roles={['rep','manager','director','vp','admin']}><Goals /></Guard>
-        } />
+        {/* The standalone Goals page was REMOVED (per Keaton, Dec 2026: never
+            used). Goals themselves are untouched — a rep's targets are edited
+            in place on My Card, which also mirrors a monthly revenue goal into
+            `rep_goals` so the Dashboard's Goal column keeps being fed, and the
+            company/office goals are still edited on the Dashboard.
+            Both old paths redirect rather than 404, so bookmarks and the Team
+            page's long-standing redirect still land somewhere real. */}
+        <Route path="team"  element={<Navigate to="/home" replace />} />
+        <Route path="goals" element={<Navigate to="/home" replace />} />
         {/* Performance MERGED into the Dashboard — same numbers, one scope
             bar, no second vocabulary. Kept as a redirect so old links and
             bookmarks still land somewhere useful. */}
