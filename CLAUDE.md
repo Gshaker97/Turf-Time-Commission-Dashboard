@@ -3519,6 +3519,81 @@ adapter. It adds no data, no permission and no write path.
   verbatim rather than stubbing them — a stub could say yes where production
   says no, certifying an access model that is not the one running.
 
+## The analyst feeds: the bundle is a CAPPED SNAPSHOT (Dec 2026)
+
+Requested through Keaton by the outside assistant, to "fill gaps in the
+read-only analyst API so my assistant can see everything the site shows".
+Read-only throughout: no commission math, payroll logic or write path moved.
+
+- **A ROUTE FILTER CANNOT REACH ROWS THE BUNDLE NEVER FETCHED, and that is the
+  whole lesson.** `siteSnapshot()` is rebuilt hourly and held in memory, so it
+  bounds what it reads: `deal_history` is the newest **3,000 of 276k+** rows,
+  notes and leads stop at 180 days, field activity at 90, field knocks at 90,
+  client errors at 30. Adding `since` to a route alone would have answered
+  "nothing older" — which a model reads as ABSENCE, not as a cap, and then
+  reports as fact.
+  - So an explicit **`since` switches that feed to a bounded DIRECT read**
+    (`siteTableQuery`): a date range is an indexed query, so a narrow window is
+    cheap even on a huge table, and `limit`/`offset` page through it.
+  - **Every response carries `served_from: 'bundle' | 'direct'`**, because the
+    difference decides whether `total` means "in the table" or "in the
+    snapshot". Do not drop that field, and do not add a feed that can serve
+    either way without it.
+  - **A CALLER NAMES VALUES, NEVER A TABLE, A COLUMN OR AN OPERATOR.**
+    `siteTableQuery` never touches `req`; the table comes from
+    `SITE_TABLE_FEEDS`, the date column from `SITE_DATE_KEY`, the `eq` column
+    names from the feed definition — and every interpolated value is
+    `encodeURIComponent`'d (asserted with a path-escape payload).
+  - It asks for `limit + 1` rows, which is how `more` / `next_offset` are known
+    without a second count query.
+- **A NEW FEED IS THREE EDITS, AND MISSING ONE FAILS QUIETLY**: the table in
+  `siteSnapshot`, the entry in `SITE_TABLE_FEEDS`, and the path in
+  `analystSpec`. A feed whose table the snapshot never fetches answers 200 with
+  `rows: []` forever; a route with no spec entry is invisible as an MCP tool.
+  `test/analyst-expansion.test.mjs` asserts all three line up — and that is how
+  **`team-changes` and `pending-team-moves` were found**, which had had working
+  routes and no spec entry all along.
+- **`analystSpec` IS the MCP tool list**, so a path with a `{param}` needs
+  `mcpRunTool` to substitute it. It used to build `${mcpSelfBase()}${tool._path}`
+  verbatim, so the first such route would have been requested with the braces
+  intact and the id hung on the query string. Path params are now substituted
+  and encoded, `mcpTools` marks them `required`, and a missing one returns a
+  message naming it rather than a broken request.
+- **A bad PARAMETER answers 400, naming it** (`badRequest`; `analystRoute`
+  passes any 4xx through). A model handed a 500 retries the same call.
+- **`since` REPLACES `days` rather than stacking with it** — two date floors on
+  one query silently returns less than either asked for. `date_field`
+  (`sold` | `install` | `pay`) is a closed set, so a caller cannot filter on an
+  arbitrary column.
+- **`/api/analyst/deals` deliberately has NO `offset`**: it is grouped by
+  month, and an offset into a nested shape reads as a row count while skipping
+  whole groups. `/site/deals` is the flat paginated view of the same deals.
+- **`/site/deals/{id}`** takes a deal id OR an ArcSite `project_id`, and reads
+  its checklist, notes, history and audit overrides **per-deal, straight from
+  their tables** — sliced out of the capped bundle, a deal from last spring
+  looks like it was never edited or discussed.
+- **`/site/data-issues` is REPORT ONLY** and counts each gap twice: `all`, and
+  `counting` (excluding canceled and hidden deals — the number worth acting
+  on). **A blank office is the expensive one BECAUSE fixing it changes money**:
+  `dealAmounts` falls back to the DEFAULT director/VP rate when the office is
+  unknown, 5% where Tucson should be 3.75%, so stamping an office *rewrites
+  that deal's override commission*. **Keaton decided against any backfill**
+  (Dec 15 2026: "yeah no need to backfill") — do not add one; an already-paid
+  deal would have its override rewritten, and on a locked run the trigger
+  rejects it anyway.
+- **`/api/mcp/:key` was asked to be removed and was KEPT, deliberately.** It is
+  the route the connector pairs through, and the header form is unproven with
+  that client, so removing it first loses the connector with no way back. The
+  order is: confirm a header-based connector pairs, THEN remove the path route.
+  The concern itself is sound — a key in a URL lands in logs.
+- 14 assertions (`test/analyst-expansion.test.mjs`), mutation-checked four
+  ways: dropping a table from the snapshot, removing a spec entry,
+  interpolating a filter value unencoded, and reverting the path-param fix each
+  fail named tests. One pre-existing guard in `analyst-access` was UPDATED, not
+  loosened — it pinned the literal URL construction, and the replacement keeps
+  that intent while adding two assertions it never had (the path still comes
+  from the spec; path params are encoded).
+
 ## API keys live in Admin → Settings, not in `app_settings` (migration 065)
 
 Per Keaton: "Can the api just exist in the admin settings?" — the SCREEN does;
