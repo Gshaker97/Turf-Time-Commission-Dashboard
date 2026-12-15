@@ -1200,7 +1200,8 @@ making selections."
   width this app holds anywhere.
 
 Fixed in passing, same session, same fault class as the People-chart badges:
-**`chip()` in `Payroll.jsx` and `tag()` in `RequiresAudit.jsx` appended a hex
+**`chip()` in `Payroll.jsx` and `tag()` in the since-deleted `RequiresAudit.jsx`
+appended a hex
 alpha suffix to a `var()`** — `1px solid var(--warn)66` — which is invalid CSS,
 so the browser dropped the whole declaration. EVERY caller of both passes a
 variable, so the deduction-status chips and the audit tags had been rendering
@@ -2433,6 +2434,47 @@ reason this was not a pure deletion:**
   added, 0 removed, all 5 named writers intact) by a script that refuses
   otherwise.
 
+**THE REQUIRES-AUDIT PAGE WAS ALSO REMOVED** (per Keaton, same day: "can we
+remove… the audit page from the site. They are never used"). He asked whether
+it would be a mistake, which was the right question — **the answer turned on
+one fact: whether it was currently listing anything.** It was empty, so it
+went. `/audit` redirects to `/deals`.
+
+- **What it caught, and why it mattered**: deals where a **stored**
+  `setter_amount` / `closer_amount` / `manager_amount` / `director_amount` /
+  `vp_amount` disagreed with the engine by more than `AUDIT_TOLERANCE` ($1),
+  plus Tucson deals whose stored director/VP amount reflected the 5% DEFAULT
+  instead of the 3.75% office rate. Per convention #2 a stored `*_amount`
+  **WINS over the computed value**, so such a deal pays a commission the
+  engine disagrees with — silently, on every page, in payroll and in the
+  backup spreadsheet. Those stored values came from the retired
+  `scripts/Sync.gs`; nothing writes them now, which is why the list had
+  emptied out.
+- **THE ENGINE IS KEPT — only the screen went.** `dealAudit` and
+  `dealsRequiringAudit` stay in `commission.js` (pure, cutoff-aware). The
+  check therefore still exists and has no surface: if a stored amount is ever
+  written again, nothing will report it. **Do not delete them as dead code**
+  without first putting the check somewhere — folding stored-vs-computed into
+  `/api/analyst/site/data-issues` was offered and is the obvious home.
+- `audit_overrides` (migration 023) and its feed
+  (`/api/analyst/site/audit-overrides`) remain; the page was its only WRITER,
+  so the table is now read-only history.
+- **Nothing else covered this.** The Deals "Needs review" tab checks different
+  things (missing fields, gold check, change alerts) and the Watchdog
+  deliberately checks no deal money at all — which is exactly why the
+  empty/not-empty question had to be answered before deleting.
+- Removed with it: the nav item, the page-title entry, its step-8 write-logic
+  guard entry + fixture, and **`isKeaton` from `Layout.jsx`**, which existed
+  only to show this tab. `Deals.jsx` keeps its OWN `isKeaton` → `canAudit` for
+  the Needs-review strip; that is a different gate and is untouched.
+- Verified in the browser **as Keaton** — the one identity that could see the
+  page — 14 assertions: no link to `/audit` anywhere, the nav no longer lists
+  it, the redirect lands on `/deals`, and **all ten other routes still
+  render**. That last group is there because a careless regex in this change
+  briefly deleted every main route and the `Layout` wrapper; the parse error
+  caught it, `git checkout` restored it, and the edit was redone with an exact
+  string match. **Never regex a JSX route block.**
+
 **COMPANY-WIDE PAGES READ A DIFFERENT DEAL FEED — `fetchCompanyDeals()`,
 never `fetchDeals()`.** `deals_select` (002_rls) shows a REP only the deals
 they set, closed or hold an override on. That is correct for the Deals page,
@@ -2566,7 +2608,8 @@ distinct:
 - **Dashboard + Competitions are company-wide for everyone** (full leaderboards
   / standings), by design — ghost names still hidden from non-admins.
 - Payroll/Import are route-guarded to `vp`/admin; Admin page to `admin`;
-  Requires-Audit self-guards to `isAdmin || isKeaton`.
+  The Requires-Audit PAGE is gone (below); `isKeaton` survives only in
+  `Deals.jsx` (`canAudit`, for the Needs-review strip), not in `Layout.jsx`.
 - **There is no Performance page** — it merged into the Dashboard, which every
   role can reach. Commission figures on it stay admin/VP-gated as before.
 
@@ -2682,8 +2725,9 @@ dataStartDate`) predate our atomized data (office/pay date/payment weren't
 captured until June 1), so they're treated as "it is what it is": they STILL
 count in every historical total, but background nags leave them alone —
 excluded from the Deals "Needs review" staging (`dealNeedsReview(deal,
-dataStartDate)`), the Payroll overdue list (`overdueDeals`), the Requires-Audit
-panel (`dealsRequiringAudit(deals, dataStartDate)`), and the Watchdog's
+dataStartDate)`), the Payroll overdue list (`overdueDeals`),
+`dealsRequiringAudit(deals, dataStartDate)` (whose PAGE is gone — see below —
+though the engine still honours the cutoff), and the Watchdog's
 "overdue" + "negative pool" checks (`wdDataStart_`). What's deliberately KEPT
 (pay-time prompts, so old deals get corrected as they approach payout): the
 Payroll current-run banners, the amber missing-field flags, and the Watchdog's
@@ -3789,6 +3833,6 @@ Per Garrison. These override anything else in this file while the redesign is in
 1. **Branch:** work only on `redesign/private-bank`. Never commit to `main`, never merge, never deploy, never touch live Supabase data or Railway settings without his explicit approval.
 2. **UI only.** Allowed: JSX markup, Tailwind classes, inline styles, CSS. **Not allowed:** anything in `src/utils/`, `src/lib/`, `src/contexts/`, `server.js`, `scripts/`, `supabase/`, or any commission, payroll, permission, routing, or data-fetching logic. If a visual change seems to require touching logic, STOP and ask.
 3. **Nothing disappears.** Never remove a field, column, filter, button, export, tab, modal, or menu option. If something must move, list where it moved to. `docs/redesign-inventory.md` is the checklist; verify every page against it after restyling.
-4. **Role visibility is frozen** exactly as it is: rep / manager / director / vp / admin, plus the Keaton and team-lead special cases in `Layout.jsx` (`isKeaton`, `canSeeTeam`), the `vp`/`admin` route guards (Payroll, Import), and the admin-only Admin page.
+4. **Role visibility is frozen** exactly as it is: rep / manager / director / vp / admin, plus the team-lead special case in `Layout.jsx` (`canSeeTeam`; the `isKeaton` one went with the Requires-Audit page in Dec 2026), the `vp`/`admin` route guards (Payroll, Import), and the admin-only Admin page.
 5. **Numbers never change.** `test/redesign-baseline.test.mjs` runs every demo deal through `src/utils/commission.js` for every demo user and compares against the committed snapshot `test/fixtures/redesign-baseline.json`. It must pass before and after every restyle. The snapshot is regenerated ONLY when the engine itself is intentionally changed on `main`, never from this branch.
 6. **One dates-only exception (step 4, Nov 13 2026).** Garrison granted a single narrow exception to rule 2 for `src/lib/demoData.js`: ONLY `sale_date`, `install_date` and `pay_date` values may be changed, relative to today, so demo mode always shows at least two upcoming paydays, at least one deal each in Projected / Finalized / Paid, a Sales Issue deal, and the existing deduction deal. No amount, person, status, split, override or other field changes; no deals added or removed; the baseline fixture must stay byte-for-byte unchanged (it carries no dates). This is NOT general permission to edit `src/lib/`.

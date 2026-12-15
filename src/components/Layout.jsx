@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard, BarChart2, DollarSign,
   ShieldCheck, Eye, X,
-  Contact, Wallet, Trophy, Upload, ScanSearch, CalendarCheck, Users,
+  Contact, Wallet, Trophy, Upload, CalendarCheck, Users,
 } from 'lucide-react'
 import NavBar from './NavBar'
 import Notices from './Notices'
@@ -27,14 +27,10 @@ const NAV = [
   { to: '/admin',       icon: ShieldCheck,     label: 'Admin',       short: 'Admin',   roles: ['admin'] },
 ]
 
-// Keaton (by identity) or any admin sees the Requires-Audit tab. Keaton is a VP,
-// not an admin, so this can't be expressed as a plain role on NAV above.
-const AUDIT_NAV = { to: '/audit', icon: ScanSearch, label: 'Requires Audit', short: 'Audit' }
 // "My Team" — the private team-bonus view. Shown only to a sales-team LEAD or an
 // admin, which is data-driven (a lead is a plain rep), so it can't live in the
 // role-based NAV list above.
 const MY_TEAM_NAV = { to: '/myteam', icon: Users, label: 'Bonus', short: 'Bonus' }
-const isKeaton = (p) => p?.email?.toLowerCase() === 'keaton@turftime.com' || p?.name === 'Keaton Shaker'
 
 export default function Layout() {
   // The window must not scroll while the shell is mounted (see h-dvh below).
@@ -64,7 +60,6 @@ export default function Layout() {
     const dash = items.findIndex(n => n.to === '/dashboard')
     items.splice(dash >= 0 ? dash + 1 : items.length, 0, MY_TEAM_NAV)
   }
-  if (isAdmin || isKeaton(profile)) items.push(AUDIT_NAV)
 
   return (
     // h-dvh, not h-screen: on a phone, 100vh is the viewport WITH the browser
