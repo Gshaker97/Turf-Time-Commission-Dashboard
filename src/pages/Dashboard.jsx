@@ -15,6 +15,7 @@ import { fmt, dealAmounts, activeDeals } from '../utils/commission'
 import { headIdSet, buildChangesByProfile, rosterStatus } from '../utils/team'
 import { buildRecordBook, periodEnd } from '../utils/records'
 import { buildPerformance, repFlags } from '../utils/perfSummary'
+import { salesRole, closeRatioSide } from '../utils/salesRole'
 import {
   COMPANY, isCompany, pickScope, scopeFilter, resolveScopeGoal,
   scopeToParam, scopeFromParam, repDeals as repDealsFor, leaderboard, sortLeaderboard,
@@ -151,9 +152,11 @@ function closeRatio(st, { isPerson = false, role = null } = {}) {
   // describe a rule the engine no longer follows.
   const asCloser = { pct: st.closerCloseRate, sub: (st.ran ?? 0) > 0 ? `${st.closes ?? 0} of ${st.ran} held` : 'nothing held' }
   if (!isPerson) return asSetter
-  if (role === 'closer' || role === 'both') return asCloser
-  if (role === 'setter') return asSetter
-  return (st.set ?? 0) > 0 ? asSetter : asCloser
+  // WHICH SIDE a person reads comes from `closeRatioSide`, not from a test
+  // written out here. Advanced stats renders the same column and used to
+  // decide it with its own expression, which disagreed on the retired 'both'
+  // (066) — one rule is what stops that happening again.
+  return closeRatioSide(role, st) === 'closer' ? asCloser : asSetter
 }
 const pctOrDash = (v) => (v == null ? '—' : `${v.toFixed(0)}%`)
 
@@ -543,12 +546,15 @@ export default function Dashboard() {
   const toggleBoardSort = (key) =>
     setBoardSort(v => (v.key === key ? { key, dir: v.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' }))
   // Setters / Closers filter (Garrison, Nov 14 2026). Reads profiles.sales_role
-  // — display only. "both" appears under either filter; a rep with no sales
-  // role set only appears under All, so nobody is silently sorted into a job.
+  // — display only. A rep with no sales role set only appears under All, so
+  // nobody is silently sorted into a job.
+  // THE TWO BUCKETS ARE EXCLUSIVE since 066 retired 'both'. A closer sets too,
+  // which is WHY that value went — but listing every closer under "Setters"
+  // would leave that pill selecting the whole roster, which is no filter.
   const [boardRole, setBoardRole] = useState('all')
   const repBoard = useMemo(() => {
     const rows = boardRole === 'all' ? repBoardRaw
-      : repBoardRaw.filter(r => { const sr = usersById[r.id]?.sales_role; return sr === boardRole || sr === 'both' })
+      : repBoardRaw.filter(r => salesRole(usersById[r.id]?.sales_role) === boardRole)
     return sortLeaderboard(rows, boardSort.key, boardSort.dir)
   }, [repBoardRaw, boardSort, boardRole, usersById])
 

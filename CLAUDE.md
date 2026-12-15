@@ -353,6 +353,9 @@ setup + deploy steps.
   `063` adds `competitions.tiers` (jsonb
   `[{ id, at, prize }]`) + the `locker` goal mode — a ladder of prizes, see
   "Prize locker" below;
+  `066` narrows `profiles.sales_role` to `setter` | `closer` | NULL, moving
+  everyone on the retired `both` to `closer` — see the sales_role notes under
+  the Dashboard section for why that value was not merely cosmetic;
   `064` adds `competitions.prize` (TEXT, nullable) — the contest's headline
   stake, in a few words, shown as the gold band under its name. Before it, a
   plain race's prize existed only inside the `rules` paragraph, which nothing
@@ -1788,7 +1791,7 @@ in range, a rep who left) falls back to company rather than rendering empty.
   closed · close rate = closed ÷ assigned · avg markup · commission), Teams
   (team totals, expand to people), Individual (PersonPicker). A person's page
   shows the setter group, the closer group, or both (by `sales_role`; unset =
-  both), then EVERY appointment involving them in range with status,
+  both; there is no 'both' role since 066), then EVERY appointment involving them in range with status,
   disposition and notes (tap to open), then their deals. Everything comes
   from `buildPerformance` (new `closesRevenue` / `closeMarkupPct`) and
   `repActivity`, so it cannot disagree with the Dashboard. **Doors are back on
@@ -1882,14 +1885,60 @@ in range, a rep who left) falls back to company rather than rendering empty.
   from 50% back to 33% and the blank back into 0%, failing two named tests. Avg deal left the table;
   the Avg Deal Size KPI tile stays. Pinned by test/perf-close-ratio.test.mjs.
   Demo mode now carries 12 appointments (`DEMO_LEADS`) so the columns show.
-- **`profiles.sales_role`** (migration 061, Nov 14 2026): `setter` | `closer` |
-  `both` | NULL, set in the Add/Edit person form, shown as a tag on the Admin
-  roster and after the team name on My Card, and the Dashboard leaderboard's
-  All / Setters / Closers pills filter on it (`both` shows under either; NULL
-  only under All). DISPLAY AND FILTER ONLY — deal credit, overrides, payroll
-  and permissions still come from each deal's setter_id / closer_id. Seeded
-  from Garrison's roster by display name, NULL rows only. Not stored on the
-  person before this: the site could not say what a rep's job was.
+- **`profiles.sales_role`** (migration 061, Nov 14 2026; narrowed by **066**,
+  Dec 15 2026): **`setter` | `closer` | NULL**, set in the Add/Edit person
+  form, shown as a tag on the Admin roster and after the team name on My Card,
+  and the Dashboard leaderboard's All / Setters / Closers pills filter on it
+  (NULL only under All). Mostly DISPLAY AND FILTER ONLY — deal credit,
+  overrides, payroll and permissions all still come from each deal's
+  setter_id / closer_id. Seeded from Garrison's roster by display name, NULL
+  rows only. Not stored on the person before 061: the site could not say what
+  a rep's job was.
+  - **THERE IS NO `both`** (per Keaton: "we dont need the 'both.' just need
+    setters and closers. Closers also set so theres no need for both to
+    exist"). 066 moves everyone on it to `closer` and narrows the CHECK.
+  - **IT WAS NEVER ONLY A LABEL, which is why removing it fixed a live bug.**
+    The Close ratio picks its DENOMINATOR from this column, and the two pages
+    that render that column each decided it with their OWN expression:
+    the Dashboard's `closeRatio` read `role === 'closer' || role === 'both'`
+    → the CLOSER view (closes ÷ ran); Advanced stats read
+    `isCloser(role) && !isSetter(role)`, which is FALSE for `both` → the
+    SETTER view (deals ÷ setRan). **So one person's Close ratio read two
+    different numbers on two screens** — reproduced in the browser on JC
+    Correa: `dash 100% vs adv 50%`. `both` was the ONLY value they differed
+    on; `setter` and `closer` already resolved the same way under both. That
+    is why deleting it fixed the disagreement instead of moving it.
+  - **`closeRatioSide(role, stats)` in `src/utils/salesRole.js` is now the ONE
+    rule**, called by both pages, so they cannot drift apart again. A GROUP
+    (team / office / company) never calls it — a group is always the setting
+    unit, and that stays a `!isPerson` branch in each page. **`TEAM_COLS` on
+    Advanced stats therefore has a Close ratio that reads no role at all, and
+    that is correct** (a first test asserted every column called "Close ratio"
+    was role-aware and failed on good code).
+  - `salesRole(v)` reads a stale `'both'` — a browser holding pre-066 data, a
+    row written before the migration ran — as **UNSET**, not as its old self.
+    So it falls through to the unset rule, which both pages share.
+  - **A closer DOES set; that is WHY the third value was redundant.** But
+    `isSetterRole('closer')` is false, because listing every closer under the
+    "Setters" pill would leave it selecting the whole roster, which is no
+    filter. The two buckets are exclusive.
+  - **Nothing moved on the Dashboard**: it already treated `both` as a closer,
+    so every figure there is unchanged. On **Advanced stats** an ex-`both`
+    person's Close ratio DOES change — to the one the Dashboard has been
+    showing all along. Their individual page also now shows the closer block
+    only, where `both` showed both.
+  - 11 engine assertions (`test/salesRole.test.mjs`), mutation-checked four
+    ways: accepting `'both'` again, making a closer count as a setter, letting
+    Advanced stats roll its own expression, and a demo user back on `'both'`
+    each fail named tests. Two of those guards had to be SHARPENED after they
+    passed a mutation — one checked only that `closeRatioSide` appeared in the
+    file (the import line satisfied it) and one required the literal text
+    `sales_role` beside `=== 'both'` (the real line says `role === 'both'`).
+  - **The browser pass was checked against the UNFIXED code first** and caught
+    the disagreement; against the fix, 15 rep rows match across both pages, 5
+    with a real percentage. It also names the ex-`both` people it must cover,
+    because the first version asked for "at least one" and silently compared
+    one fewer when JC Correa's `BOTH` badge broke the name match.
 - The **record-moments card defaults to COLLAPSED** (`tt_records_open`, 'on' to
   open). Six record types × company/team/rep means a dozen-plus can be live at
   once; expanded they filled the entire first screen before a single figure.
