@@ -4625,7 +4625,10 @@ function analystRoute(path, sourceKey, pick, { jarvisOnly = false } = {}) {
         // last_fetch_mode describe the data itself.
         ...(sourceKey ? { source: { name: sourceKey, served, mode: served, served_at: new Date().toISOString(), ...meta, ...(liveNote ? { note: liveNote } : {}) } } : {}),
       })
-    } catch (e) { res.status(500).json(err(e.message || 'feed failed')) }
+    // A view may mark an error as the CALLER's (a malformed parameter) with
+    // e.status — a model handed a 500 retries, where a 400 naming the
+    // parameter gets corrected.
+    } catch (e) { res.status(e && e.status >= 400 && e.status < 500 ? e.status : 500).json(err(e.message || 'feed failed')) }
   })
 }
 
@@ -4645,15 +4648,22 @@ analystRoute('/api/analyst/summary', null, d => {
     change_order_audit: audit ? { day: audit.day, checked: audit.checked, ok: audit.ok, gaps: (audit.gaps || []).length, fixed: (audit.fixed || []).length, failed: (audit.failed || []).length, sheet_gaps: (audit.sheet_gaps || []).length } : null,
   }
 })
+// Grouped BY MONTH, so there is deliberately no `offset` here: an offset into
+// a nested shape reads as a row count while actually skipping whole groups.
+// Narrow with since / until instead, or use /site/deals, which is the flat,
+// offset-paginated view of the same deals.
 analystRoute('/api/analyst/deals', 'deals', (d, req) => {
-  const days = clampInt(req.query.days, 30, 400), limit = clampInt(req.query.limit, 300, 2000), floor = dayFloor(days)
+  const days = clampInt(req.query.days, 30, 400), limit = clampInt(req.query.limit, 300, 2000)
+  const since = String(req.query.since || ''), until = String(req.query.until || '')
+  if ((since && !isDay(since)) || (until && !isDay(until))) throw badRequest('since / until must be YYYY-MM-DD')
+  const floor = since || dayFloor(days)
   const q = String(req.query.q || '').toLowerCase()
   const months = (d.deals && d.deals.months || [])
-    .map(m => ({ month: m.key, label: m.label, rows: m.rows.filter(r => String(r.closing_date || '') >= floor && matchesQ(r, q)) }))
+    .map(m => ({ month: m.key, label: m.label, rows: m.rows.filter(r => String(r.closing_date || '') >= floor && (!until || String(r.closing_date || '') <= until) && matchesQ(r, q)) }))
     .filter(m => m.rows.length)
   let n = 0
   for (const m of months) { m.rows = m.rows.slice(0, Math.max(0, limit - n)); n += m.rows.length }
-  return { days, since: floor, returned: n, months }
+  return { days: since ? undefined : days, since: floor, until: until || null, returned: n, months }
 })
 analystRoute('/api/analyst/sheet', 'sheet', (d, req) => {
   const tab = String(req.query.tab || 'jobs').toLowerCase() === 'schedule' ? 'schedule' : 'jobs'
@@ -4696,6 +4706,48 @@ async function restAll(path, max = Infinity) {
   }
   return rows
 }
+// ── Paging past the bundle ────────────────────────────────────────────────
+// THE BUNDLE IS A CAPPED SNAPSHOT, so a route filter alone cannot reach rows
+// it never fetched: `deal_history` is the newest 3,000 of 276k+ rows, notes and
+// leads stop at 180 days, field activity at 90. Adding `since` to the route
+// without this would silently return "nothing older" — which a model reads as
+// absence rather than as a cap.
+//
+// So an explicit `since` switches that feed to a DIRECT, BOUNDED read: a date
+// range is an indexed query, so a narrow window is cheap even on a huge table,
+// and `limit`/`offset` page through it. Every response says `served_from`
+// ('bundle' | 'direct'), because the difference decides whether `total` means
+// "in the table" or "in the snapshot".
+//
+// SAFETY: the table and column names are taken from the maps below, NEVER from
+// the request — only VALUES come from the caller, and those are encoded. A
+// caller cannot name a table, a column or an operator.
+const SITE_DATE_KEY = {
+  deals: 'sale_date', deal_notes: 'created_at', deal_history: 'changed_at',
+  leads: 'appointment_at', field_activity: 'activity_date', field_knocks: 'knock_at',
+  client_errors: 'at', deal_checklist: 'checked_at', deal_checklist_history: 'at',
+  lead_history: 'changed_at', notifications: 'created_at', audit_overrides: 'corrected_at',
+  payroll_adjustments: 'pay_date', payroll_locks: 'pay_date', targets: 'effective',
+  team_changes: 'changed_at', weekly_stats: 'week_start', competitions: 'start_date',
+}
+// Which deal date `date_field` selects. Only these three; anything else is a 400.
+const DEAL_DATE_FIELDS = { sold: 'sale_date', install: 'install_date', pay: 'pay_date' }
+const isUuid = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || ''))
+const isDay = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))
+// Reads ONE page and asks for one extra row, which is how `more` is known
+// without a second count query.
+async function siteTableQuery(table, { dateKey, since, until, eq = {}, limit = 300, offset = 0, desc = true } = {}) {
+  const col = dateKey || SITE_DATE_KEY[table]
+  const parts = ['select=*']
+  if (col && since) parts.push(`${col}=gte.${encodeURIComponent(since)}`)
+  if (col && until) parts.push(`${col}=lte.${encodeURIComponent(until)}`)
+  for (const [k, v] of Object.entries(eq)) if (v !== undefined && v !== null && v !== '') parts.push(`${k}=eq.${encodeURIComponent(v)}`)
+  if (col) parts.push(`order=${col}.${desc ? 'desc' : 'asc'}`)
+  const rows = await restGet(`/rest/v1/${table}?${parts.join('&')}&limit=${limit + 1}&offset=${offset}`)
+  const page = Array.isArray(rows) ? rows : []
+  const more = page.length > limit
+  return { rows: more ? page.slice(0, limit) : page, more, next_offset: more ? offset + limit : null }
+}
 const SITE_SETTINGS_KEYS = ['deal_statuses', 'statuses', 'payment_methods', 'offices', 'override_rates', 'pay_date_rule', 'data_start_date', 'weekly_goal', 'override_exclusion_items', 'sync_excluded_reps', 'sync_skip_names', 'estimates_from_leads_date', 'feed_non_reps', 'perf_default_team', 'perf_floors', 'note_notify', 'payroll_unlocks', 'sync_heartbeat', 'watchdog_heartbeat', 'arcsite_contract_audit', 'arcsite_last_result']
 const SITE_FINALIZED = /pay finalized|^paid$/i
 const siteCanceled = d => /cancel/i.test(String(d.status || ''))
@@ -4707,7 +4759,7 @@ async function siteSnapshot() {
     const cfg = await restGet(`/rest/v1/app_settings?select=value&key=eq.override_rates`)
     if (Array.isArray(cfg[0]?.value) && cfg[0].value.length) setOverrideRateSchedule(cfg[0].value)
   } catch { /* legacy constants apply */ }
-  const d90 = dayFloor(90), d180 = dayFloor(180)
+  const d30 = dayFloor(30), d90 = dayFloor(90), d180 = dayFloor(180)
   const tables = {
     profiles: `/rest/v1/profiles?select=*&order=name.asc`,
     deals: `/rest/v1/deals?select=${encodeURIComponent('*,setter:setter_id(name),closer:closer_id(name),manager:manager_id(name),director:director_id(name),vp:vp_id(name)')}&order=sale_date.desc`,
@@ -4729,6 +4781,20 @@ async function siteSnapshot() {
     sales_teams: `/rest/v1/sales_teams?select=*`,
     team_members: `/rest/v1/team_members?select=*`,
     bonus_tiers: `/rest/v1/bonus_tiers?select=*`,
+    // Tables the site uses that had no analyst feed. BOUNDS ARE DELIBERATE on
+    // the three that grow per-event: the bundle is rebuilt hourly and held in
+    // memory, so an unbounded per-door or per-error log would make every feed
+    // slower for data almost nobody asks for. A caller who needs further back
+    // passes `since`, which switches that feed to a bounded DIRECT read — see
+    // siteTableQuery.
+    deal_checklist: `/rest/v1/deal_checklist?select=*`,
+    deal_checklist_history: [`/rest/v1/deal_checklist_history?select=*&order=at.desc`, 3000],
+    targets: `/rest/v1/targets?select=*`,
+    audit_overrides: `/rest/v1/audit_overrides?select=*&order=corrected_at.desc`,
+    lead_history: [`/rest/v1/lead_history?select=*&order=changed_at.desc`, 3000],
+    notifications: [`/rest/v1/notifications?select=*&order=created_at.desc`, 3000],
+    field_knocks: `/rest/v1/field_knocks?select=*&knock_at=gte.${d90}&order=knock_at.desc`,
+    client_errors: `/rest/v1/client_errors?select=*&at=gte.${d30}&order=at.desc`,
     app_settings: `/rest/v1/app_settings?select=key,value&key=in.(${SITE_SETTINGS_KEYS.join(',')})`,
   }
   const out = { generatedAt: new Date().toISOString(), tables: {}, errors: {} }
@@ -4828,34 +4894,226 @@ analystRoute('/api/analyst/site/roster', 'site', (d, req) => {
   const rows = siteOf(d).roster.filter(p => matchesQ(p, q) && (active === '' || String(p.active !== false) === active))
   return { total: siteOf(d).roster.length, returned: rows.length, error: siteErr(d), rows }
 }, J)
+// The deals table is fetched WHOLE into the bundle (no cap, no date floor), so
+// this feed never needs the direct path — every deal is already here and the
+// only limiter was the 120-day default. since / until / date_field / office /
+// offset therefore all work against the snapshot.
 analystRoute('/api/analyst/site/deals', 'site', (d, req) => {
   const all = siteOf(d).deals
-  const days = clampInt(req.query.days, 120, 2000), limit = clampInt(req.query.limit, 300, 3000), floor = dayFloor(days)
-  const q = String(req.query.q || '').toLowerCase(), status = String(req.query.status || '').toLowerCase(), rep = String(req.query.rep || '').toLowerCase()
-  const rows = all.filter(x => String(x.sale_date || '') >= floor && matchesQ(x, q) && (!status || String(x.status || '').toLowerCase().includes(status)) && (!rep || [x.setter, x.closer].some(n => n && n.toLowerCase().includes(rep))))
-  return { days, since: floor, total: all.length, matched: rows.length, returned: Math.min(rows.length, limit), error: siteErr(d), rows: rows.slice(0, limit) }
+  const days = clampInt(req.query.days, 120, 2000), limit = clampInt(req.query.limit, 300, 3000)
+  const offset = clampInt(req.query.offset, 0, 1e6)
+  const since = String(req.query.since || ''), until = String(req.query.until || '')
+  if ((since && !isDay(since)) || (until && !isDay(until))) throw badRequest('since / until must be YYYY-MM-DD')
+  const df = String(req.query.date_field || 'sold')
+  if (!(df in DEAL_DATE_FIELDS)) throw badRequest(`date_field must be one of ${Object.keys(DEAL_DATE_FIELDS).join(', ')}`)
+  const key = DEAL_DATE_FIELDS[df]
+  // `since` REPLACES the rolling window rather than stacking with it — two
+  // date floors on one query is the kind of thing that silently returns less
+  // than either asked for.
+  const floor = since || dayFloor(days)
+  const q = String(req.query.q || '').toLowerCase(), status = String(req.query.status || '').toLowerCase()
+  const rep = String(req.query.rep || '').toLowerCase(), office = String(req.query.office || '').toLowerCase()
+  const rows = all.filter(x =>
+    String(x[key] || '') >= floor && (!until || String(x[key] || '') <= until) &&
+    matchesQ(x, q) &&
+    (!status || String(x.status || '').toLowerCase().includes(status)) &&
+    (!office || String(x.office || '').toLowerCase().includes(office)) &&
+    (!rep || [x.setter, x.closer].some(n => n && n.toLowerCase().includes(rep))))
+  const page = rows.slice(offset, offset + limit)
+  const more = offset + limit < rows.length
+  return {
+    days: since ? undefined : days, date_field: df, since: floor, until: until || null,
+    total: all.length, matched: rows.length, offset, returned: page.length,
+    more, next_offset: more ? offset + limit : null,
+    error: siteErr(d), rows: page,
+  }
 }, J)
 analystRoute('/api/analyst/site/payroll', 'site', (d, req) => {
   const all = siteOf(d).payroll
-  const payDate = String(req.query.pay_date || ''), days = clampInt(req.query.days, 120, 2000), limit = clampInt(req.query.limit, 12, 200), floor = dayFloor(days)
-  const runs = all.filter(r => payDate ? r.pay_date === payDate : String(r.pay_date) >= floor)
+  const payDate = String(req.query.pay_date || ''), days = clampInt(req.query.days, 120, 2000), limit = clampInt(req.query.limit, 12, 200)
+  const offset = clampInt(req.query.offset, 0, 1e6)
+  const since = String(req.query.since || ''), until = String(req.query.until || '')
+  if ((since && !isDay(since)) || (until && !isDay(until))) throw badRequest('since / until must be YYYY-MM-DD')
+  const floor = since || dayFloor(days)
+  const runs = all.filter(r => payDate ? r.pay_date === payDate : (String(r.pay_date) >= floor && (!until || String(r.pay_date) <= until)))
   const summary = runs.map(r => ({ pay_date: r.pay_date, finalized_deals: r.finalized_deals, pending_deals: r.pending_deals, payout_finalized: r.payout_finalized, adjustments: r.adjustments, total_net: r.total_net, unassigned: r.unassigned, locked: r.locked }))
-  return { runs_total: all.length, returned: Math.min(runs.length, limit), error: siteErr(d), summary, runs: String(req.query.detail || '1') === '0' ? undefined : runs.slice(0, limit) }
+  const page = runs.slice(offset, offset + limit)
+  const more = offset + limit < runs.length
+  return { runs_total: all.length, matched: runs.length, since: floor, until: until || null, offset, returned: page.length, more, next_offset: more ? offset + limit : null, error: siteErr(d), summary, runs: String(req.query.detail || '1') === '0' ? undefined : page }
 }, J)
 analystRoute('/api/analyst/site/ledger', 'site', (d, req) => {
   const q = String(req.query.q || '').toLowerCase(), status = String(req.query.status || '').toLowerCase()
   const rows = siteOf(d).ledger.filter(l => matchesQ(l, q) && (!status || l.status === status))
   return { total: siteOf(d).ledger.length, returned: rows.length, error: siteErr(d), rows }
 }, J)
-for (const [name, table, dateKey] of [['adjustments', 'payroll_adjustments', 'pay_date'], ['locks', 'payroll_locks', 'pay_date'], ['lock-overrides', 'payroll_lock_overrides', null], ['payments', 'payments', null], ['notes', 'deal_notes', 'created_at'], ['history', 'deal_history', null], ['leads', 'leads', 'appointment_at'], ['competitions', 'competitions', null], ['team-changes', 'team_changes', null], ['pending-team-moves', 'pending_team_moves', null], ['weekly-stats', 'weekly_stats', null], ['field-activity', 'field_activity', 'activity_date']]) {
-  analystRoute(`/api/analyst/site/${name}`, 'site', (d, req) => {
+// A bad PARAMETER is the caller's fault, so it answers 400, not the 500 that
+// analystRoute gives a genuine failure — a model told "server error" retries,
+// where "since must be YYYY-MM-DD" gets fixed.
+const badRequest = msg => { const e = new Error(msg); e.status = 400; return e }
+const notFound = msg => { const e = new Error(msg); e.status = 404; return e }
+// Declared ABOVE the feed list because the list CALLS it while being built. A
+// `const` read above its own declaration passes lint and build and throws at
+// module load — the documented trap that white-screened Leads.
+const repFilter = (...fields) => (rows, req) => {
+  const rep = String(req.query.rep || '').toLowerCase()
+  return rep ? rows.filter(r => fields.some(f => r[f] && String(r[f]).toLowerCase().includes(rep))) : rows
+}
+// name → [table, dateKey, extra?]. `extra(rows, req, d)` applies the per-feed
+// filters Grok's spec asks for; `eq` names the columns a caller may pin on the
+// DIRECT path (values encoded, column names from here only).
+const SITE_TABLE_FEEDS = [
+  ['adjustments', 'payroll_adjustments', 'pay_date'],
+  ['locks', 'payroll_locks', 'pay_date'],
+  ['lock-overrides', 'payroll_lock_overrides', null],
+  ['payments', 'payments', null],
+  ['notes', 'deal_notes', 'created_at', { eq: { deal_id: isUuid } }],
+  // deal_history had NO date key, which is why it could not be paged past its
+  // 3,000-row cap. `days` still defaults to 0, so the DEFAULT response is
+  // unchanged — the key only enables since/until.
+  ['history', 'deal_history', 'changed_at', { eq: { deal_id: isUuid } }],
+  ['leads', 'leads', 'appointment_at'],
+  ['competitions', 'competitions', null],
+  ['team-changes', 'team_changes', null],
+  ['pending-team-moves', 'pending_team_moves', null],
+  ['weekly-stats', 'weekly_stats', null],
+  ['field-activity', 'field_activity', 'activity_date'],
+  // ── feeds added for tables the site uses that nothing exposed ──
+  ['checklists', 'deal_checklist', 'checked_at', { eq: { deal_id: isUuid }, extra: checklistFilter }],
+  ['checklist-history', 'deal_checklist_history', 'at', { eq: { deal_id: isUuid } }],
+  ['targets', 'targets', 'effective'],
+  ['audit-overrides', 'audit_overrides', 'corrected_at', { eq: { deal_id: isUuid } }],
+  ['lead-history', 'lead_history', 'changed_at', { eq: { lead_id: isUuid }, extra: leadHistoryFilter }],
+  ['notifications', 'notifications', 'created_at', { eq: { deal_id: isUuid } }],
+  ['field-knocks', 'field_knocks', 'knock_at', { extra: repFilter('rep_name', 'rep_email') }],
+  ['client-errors', 'client_errors', 'at'],
+]
+// `pay_date`, `project_id` and `open_only` are properties of the DEAL, not of
+// the checklist row, so they resolve through the bundle's deals — there is no
+// payroll-checklist table, and "a pay run's checklist" can only mean "the
+// checklists of the deals on that run".
+function checklistFilter(rows, req, d) {
+  const payDate = String(req.query.pay_date || ''), projectId = String(req.query.project_id || '')
+  const openOnly = String(req.query.open_only || '') === '1'
+  let out = openOnly ? rows.filter(r => r.checked === false) : rows
+  if (payDate || projectId) {
+    const deals = (siteOf(d).tables || {}).deals || []
+    const ids = new Set(deals.filter(x =>
+      (!payDate || String(x.pay_date || '') === payDate) &&
+      (!projectId || String(x.project_id || '') === projectId)).map(x => x.id))
+    out = out.filter(r => ids.has(r.deal_id))
+  }
+  return out
+}
+function leadHistoryFilter(rows, req, d) {
+  const rep = String(req.query.rep || '').toLowerCase()
+  if (!rep) return rows
+  const leads = (siteOf(d).tables || {}).leads || []
+  const ids = new Set(leads.filter(l => [l.setter_name, l.closer_name].some(n => n && String(n).toLowerCase().includes(rep))).map(l => l.id))
+  return rows.filter(r => ids.has(r.lead_id))
+}
+for (const [name, table, dateKey, opts = {}] of SITE_TABLE_FEEDS) {
+  analystRoute(`/api/analyst/site/${name}`, 'site', async (d, req) => {
+    const q = String(req.query.q || '').toLowerCase()
+    const limit = clampInt(req.query.limit, 300, 3000), offset = clampInt(req.query.offset, 0, 1e6)
+    const since = String(req.query.since || ''), until = String(req.query.until || '')
+    if ((since && !isDay(since)) || (until && !isDay(until))) throw badRequest('since / until must be YYYY-MM-DD')
+    if (since && !dateKey) throw badRequest(`${name} has no date column, so since / until do not apply`)
+    // An explicit `since` means "go past the snapshot", so it reads the table
+    // directly within those bounds. Without one, nothing about this feed moves.
+    if (since) {
+      const eq = {}
+      for (const [col, ok] of Object.entries(opts.eq || {})) { const v = String(req.query[col] || ''); if (v) { if (!ok(v)) throw badRequest(`${col} must be a uuid`); eq[col] = v } }
+      const page = await siteTableQuery(table, { dateKey, since, until, eq, limit, offset })
+      let rows = page.rows.filter(r => matchesQ(r, q))
+      if (opts.extra) rows = opts.extra(rows, req, d)
+      return { table, served_from: 'direct', since, until: until || null, offset, returned: rows.length, more: page.more, next_offset: page.next_offset, note: 'Read straight from the table within these bounds, so it is not limited by the hourly snapshot. `total` is not reported here — counting the whole table would cost a second query.', error: (siteOf(d).errors || {})[table], rows }
+    }
     const all = (siteOf(d).tables || {})[table] || []
-    const q = String(req.query.q || '').toLowerCase(), limit = clampInt(req.query.limit, 300, 3000)
     const days = dateKey ? clampInt(req.query.days, 0, 2000) : 0, floor = days ? dayFloor(days) : ''
-    const rows = all.filter(r => matchesQ(r, q) && (!floor || String(r[dateKey] || '').slice(0, 10) >= floor))
-    return { table, total: all.length, matched: rows.length, returned: Math.min(rows.length, limit), error: siteErr(d) || (siteOf(d).errors || {})[table], rows: rows.slice(0, limit) }
+    let rows = all.filter(r => matchesQ(r, q) && (!floor || String(r[dateKey] || '').slice(0, 10) >= floor))
+    for (const [col, ok] of Object.entries(opts.eq || {})) { const v = String(req.query[col] || ''); if (v) { if (!ok(v)) throw badRequest(`${col} must be a uuid`); rows = rows.filter(r => String(r[col] || '') === v) } }
+    if (opts.extra) rows = opts.extra(rows, req, d)
+    const page = rows.slice(offset, offset + limit)
+    return { table, served_from: 'bundle', total: all.length, matched: rows.length, offset, returned: page.length, more: offset + limit < rows.length, next_offset: offset + limit < rows.length ? offset + limit : null, error: siteErr(d) || (siteOf(d).errors || {})[table], rows: page }
   }, J)
 }
+// ── One deal, everything about it ─────────────────────────────────────────
+// Takes a deal id OR an ArcSite project_id, because those are the two handles
+// anyone actually has: the site uses the uuid, the sheet and ArcSite use the
+// project id.
+//
+// The checklist, notes and history are read DIRECTLY by deal_id rather than
+// sliced out of the bundle. For a single deal that is three tiny indexed
+// queries, and it is the only way the answer is COMPLETE: the bundle holds the
+// newest 3,000 history rows and 180 days of notes, so a deal from last spring
+// would come back looking like it had never been edited or discussed.
+analystRoute('/api/analyst/site/deals/:id', 'site', async (d, req) => {
+  const key = String(req.params.id || '').trim()
+  if (!key) throw badRequest('give a deal id (uuid) or an ArcSite project_id')
+  const byId = isUuid(key)
+  const deal = (siteOf(d).deals || []).find(x => byId ? x.id === key : String(x.project_id || '') === key)
+  if (!deal) throw notFound(`no deal with that ${byId ? 'id' : 'project_id'} in the snapshot (deals with no sale_date are not included)`)
+  const one = async (table, col = 'deal_id', limit = 500) => {
+    try { return (await siteTableQuery(table, { eq: { [col]: deal.id }, limit })).rows }
+    catch (e) { return { error: e.message || 'read failed' } }
+  }
+  const [checklist, notes, history, overrides] = await Promise.all([
+    one('deal_checklist'), one('deal_notes'), one('deal_history', 'deal_id', 1000), one('audit_overrides'),
+  ])
+  return {
+    matched_on: byId ? 'deal id' : 'project_id',
+    deal,
+    // Named so nothing reads as "the deal has no history" when a read failed.
+    checklist, notes, history, audit_overrides: overrides,
+    counts: { checklist: Array.isArray(checklist) ? checklist.length : null, notes: Array.isArray(notes) ? notes.length : null, history: Array.isArray(history) ? history.length : null, audit_overrides: Array.isArray(overrides) ? overrides.length : null },
+    note: 'checklist / notes / history / audit_overrides are read straight from their tables for this one deal, so they are complete rather than limited by the hourly snapshot.',
+    error: siteErr(d),
+  }
+}, J)
+
+// ── Data quality, REPORT ONLY ─────────────────────────────────────────────
+// Per Keaton's instruction: list them, change nothing. A blank office is the
+// one that costs money — `dealAmounts` falls back to the DEFAULT director/VP
+// rate when the office is unknown, which is 5% where Tucson should be 3.75%.
+analystRoute('/api/analyst/site/data-issues', 'site', (d, req) => {
+  const all = siteOf(d).deals || []
+  const limit = clampInt(req.query.limit, 300, 3000), offset = clampInt(req.query.offset, 0, 1e6)
+  const only = String(req.query.issue || '').toLowerCase()
+  const flagsFor = x => {
+    const f = []
+    if (!String(x.office || '').trim()) f.push('no_office')
+    if (!x.setter_id) f.push('no_setter')
+    if (!x.setter_id && !x.closer_id) f.push('no_rep_at_all')
+    if (!String(x.project_id || '').trim()) f.push('no_project_id')
+    return f
+  }
+  const rows = []
+  for (const x of all) {
+    const issues = flagsFor(x)
+    if (!issues.length || (only && !issues.includes(only))) continue
+    rows.push({ id: x.id, project_id: x.project_id || null, deal_name: x.deal_name || null, sale_date: x.sale_date, install_date: x.install_date || null, pay_date: x.pay_date || null, office: x.office || null, setter: x.setter, closer: x.closer, status: x.status, counts_in_totals: x.counts_in_totals, finalized: x.finalized, baseline: x.engine ? x.engine.baseline : null, issues })
+  }
+  // TWO counts per issue, because they answer different questions: `all` is
+  // every row in the table, `counting` excludes canceled and hidden deals —
+  // which is the number worth acting on, since the others reach no total.
+  const tally = key => ({ all: rows.filter(r => r.issues.includes(key)).length, counting: rows.filter(r => r.issues.includes(key) && r.counts_in_totals).length })
+  const page = rows.slice(offset, offset + limit)
+  const more = offset + limit < rows.length
+  return {
+    deals_total: all.length,
+    counts: { no_office: tally('no_office'), no_setter: tally('no_setter'), no_rep_at_all: tally('no_rep_at_all'), no_project_id: tally('no_project_id') },
+    affected_deals: { all: rows.length, counting: rows.filter(r => r.counts_in_totals).length },
+    why_it_matters: {
+      no_office: 'The director/VP override falls back to the DEFAULT rate when the office is blank — 5% where Tucson should be 3.75%, so the override is overstated on those deals.',
+      no_setter: 'Allowed since migration 060 so a sold job always imports; the deal sits in Needs review and its setter share pays nobody until someone is assigned.',
+      no_rep_at_all: 'Neither setter nor closer resolved, so the deal is credited to no one on any leaderboard or team breakdown (it still counts in company totals).',
+      no_project_id: 'Hand-entered, or split off a change alert. The sheet sync matches a deal with no project_id BY CUSTOMER NAME, so an unrelated job can later adopt it.',
+    },
+    report_only: true,
+    offset, returned: page.length, more, next_offset: more ? offset + limit : null,
+    error: siteErr(d), rows: page,
+  }
+}, J)
 analystRoute('/api/analyst/site/goals', 'site', d => {
   const t = siteOf(d).tables || {}
   return { error: siteErr(d), monthly_goals: t.monthly_goals || [], rep_goals: t.rep_goals || [], personal_goals: t.personal_goals || [] }
@@ -5317,6 +5575,17 @@ function analystSpec(base) {
   const q = qp('q', 'Case-insensitive text filter across every field (customer, rep, PM, city…).', { type: 'string' })
   const refresh = qp('refresh', 'Set to 1 to rebuild the bundle from live sources in the background (the current one is returned now).')
   const live = qp('live', 'Set to 1 to read this source fresh from its system of record instead of the hourly copy (30 s budget; the response says which you got).')
+  // since / until / offset were added so a caller is not stuck inside the
+  // bundle's caps. On a feed whose snapshot is capped, `since` switches to a
+  // DIRECT read of the table within the given bounds (response says
+  // served_from: direct); on an uncapped one it just filters.
+  const since = qp('since', 'Only rows on/after this day, YYYY-MM-DD. On a capped feed this reads the table DIRECTLY within these bounds instead of the hourly snapshot, so you can page past the cap — the response says served_from: bundle | direct. It REPLACES `days` rather than stacking with it.', { type: 'string' })
+  const until = qp('until', 'Only rows on/before this day, YYYY-MM-DD.', { type: 'string' })
+  const offset = qp('offset', 'Skip this many matching rows. Page by passing back the `next_offset` the response gives; `more` says whether another page exists.')
+  const office = qp('office', 'Office name contains (e.g. tucson).', { type: 'string' })
+  const repQ = qp('rep', 'Rep name contains.', { type: 'string' })
+  const dealId = qp('deal_id', 'Exact deal id (uuid).', { type: 'string' })
+  const page = [since, until, offset]
   return {
     openapi: '3.1.0',
     info: { title: 'Turf Time analyst feed', version: '1.2.1', description: 'Read-only daily-analysis data: commission-site deals, the AI Commissions Sheet (Jobs + Schedule), the install / estimator / PM calendar, the GHL pipeline, and the ArcSite change-order audit. By default each feed serves an hourly COPY. Every response carries a `source` block with two kinds of fields. About THIS response: `served` (live | cached copy) and `served_at`. About the DATA: `fetched_at` (when we last read it) and `last_fetch_mode` (bundle | live), `data_as_of` (the OLDEST timestamp the upstream itself reports — e.g. the 6-hour GHL crawl behind calendar_sales, or the "won index" behind calendar_estimates — falling back to fetched_at), `age_seconds` (how old that is right now), `upstream_generated_at` / `upstream_cache_built_at` / `upstream_error` as reported by the upstream, and `status`: ok | degraded: <the upstream reported an error inside a successful call> | failed: <our call failed>. Treat degraded, failed, or a large age as incomplete data, never as current. Feeds whose source.live_supported is true accept live=1 for a fresh read.' },
@@ -5325,7 +5594,7 @@ function analystSpec(base) {
     security: [{ apiKey: [] }],
     paths: {
       '/api/analyst/summary': op('getSummary', 'Counts and freshness for every source', 'Start here: which sources loaded, deal counts per month, sheet sizes and columns, calendar counts, pipeline stage totals, and the latest change-order audit summary.', [refresh]),
-      '/api/analyst/deals': op('getDeals', 'Deals with commission math (commission site)', 'Rows computed by the commission engine, grouped by closing month: job price, baseline, markup, setter/closer, overrides, status, pay date, deductions. Canceled deals included and marked. Supports live=1.', [days(30, 400), limit(300), q, live]),
+      '/api/analyst/deals': op('getDeals', 'Deals with commission math (commission site)', 'Rows computed by the commission engine, grouped by closing month: job price, baseline, markup, setter/closer, overrides, status, pay date, deductions. Canceled deals included and marked. Grouped BY MONTH, so there is no offset here — narrow with since / until, or use /api/analyst/site/deals for the flat, offset-paginated view. Supports live=1.', [days(30, 400), limit(300), q, since, until, live]),
       '/api/analyst/sheet': op('getSheet', 'AI Commissions Sheet rows', 'Raw rows from the Google Sheet — tab=jobs (every ArcSite signed proposal: approved date, project id, customer, rep, baseline, sale price, commission; ONE ROW PER SIGNED PROPOSAL, so a change order is a newer row under the same Project ID — the first row for a Project ID is the current contract) or tab=schedule (booked installs: date, customer, payment, BOOKED flag). Rows are newest first. Supports live=1.', [qp('tab', 'jobs (default) or schedule', { type: 'string', enum: ['jobs', 'schedule'] }), limit(300), q, live]),
       '/api/analyst/calendar/jobs': op('getCalendarJobs', 'Install calendar jobs (PM calendar)', 'Every active install job: customer, PM, install date, value, subcontractor, contract line items/sqft, setter/closer, GHL ids. Supports live=1.', [days(0, 400), limit(300), q, live]),
       '/api/analyst/calendar/estimates': op('getEstimates', 'Estimator appointments', 'Estimate appointments from the reps\' calendars for the last 6 months, each with whether it sold and why (soldBy signals). Hourly copy only — its export can take minutes.', [days(0, 400), limit(300), q]),
@@ -5343,21 +5612,36 @@ function analystSpec(base) {
       '/api/analyst/ghl/reconcile': op('getGhlReconcile', 'Double-check: GHL vs AI sheet vs contact vs calendar', 'JARVIS KEY ONLY. For every open opportunity with a Project ID installing on/after install_since (default 2026-10-13, the start of the sync/backfill work; set install_since=2020-01-01 for everything), the money and dates compared across GHL (value, Price / Baseline Price / Commission fields, contracts attached), the AI sheet (sale price, baseline, commission — the source of truth), the GHL contact (New Price / Job Price), the install calendar (job value, install date) and the commission site (job price). Each row lists its `issues` in plain words; `issue_counts` totals them; `skipped_historical` says how many older jobs were left out. issues_only=1 returns only rows with a problem. Sorted worst first.', [qp('install_since', 'Only installs on/after this date (YYYY-MM-DD); default 2026-10-13', { type: 'string' }), qp('issues_only', '1 = only opportunities with at least one issue'), days(0, 2000), limit(300), q]),
       // ── The commission site, read-only, Jarvis key only ──
       '/api/analyst/site/roster': op('getSiteRoster', 'Commission-site roster', 'Every profile on the commission site (JARVIS KEY ONLY): name, email, title/role, admin flag, active, who they report to, director, VP, team name, ghost flag. The login link is withheld. Supports live=1.', [qp('active', 'true or false', { type: 'string' }), q, live]),
-      '/api/analyst/site/deals': op('getSiteDeals', 'Every deal with the engine\'s commission math', 'JARVIS KEY ONLY. Every deal row as stored (people, prices, overrides, deductions, financing, bonus fields, status, pay date, gold-check, change alert, hidden/canceled) PLUS `engine`: the commission engine\'s result for that deal — baseline, job price, setter/closer pay, rep commission + %, manager/director/VP overrides, deductions, bonuses, override exclusions. `counts_in_totals` is the site\'s one rule for aggregates. Supports live=1.', [days(120, 2000), limit(300), q, qp('status', 'Status contains', { type: 'string' }), qp('rep', 'Setter or closer name contains', { type: 'string' }), live]),
-      '/api/analyst/site/payroll': op('getSitePayroll', 'Payroll runs with payee lines', 'JARVIS KEY ONLY. One run per pay date, computed the way the Payroll page does: finalized deals (Pay Finalized/Paid) make the payout, with every payee\'s deal pay, dated adjustments and net; not-yet-finalized deals listed separately; unassigned money; lock state. `summary` is the compact list; `runs` carries each deal\'s per-role lines. Supports live=1.', [qp('pay_date', 'One run, YYYY-MM-DD', { type: 'string' }), days(120, 2000), limit(12), qp('detail', '0 = summary only'), live]),
+      '/api/analyst/site/deals': op('getSiteDeals', 'Every deal with the engine\'s commission math', 'JARVIS KEY ONLY. Every deal row as stored (people, prices, overrides, deductions, financing, bonus fields, status, pay date, gold-check, change alert, hidden/canceled) PLUS `engine`: the commission engine\'s result for that deal — baseline, job price, setter/closer pay, rep commission + %, manager/director/VP overrides, deductions, bonuses, override exclusions. `counts_in_totals` is the site\'s one rule for aggregates. Supports live=1.', [days(120, 2000), limit(300), q, qp('status', 'Status contains', { type: 'string' }), qp('rep', 'Setter or closer name contains', { type: 'string' }), office, qp('date_field', 'Which deal date since / until / days filter on: sold (sale_date, the default), install, or pay.', { type: 'string', enum: ['sold', 'install', 'pay'] }), ...page, live]),
+      '/api/analyst/site/payroll': op('getSitePayroll', 'Payroll runs with payee lines', 'JARVIS KEY ONLY. One run per pay date, computed the way the Payroll page does: finalized deals (Pay Finalized/Paid) make the payout, with every payee\'s deal pay, dated adjustments and net; not-yet-finalized deals listed separately; unassigned money; lock state. `summary` is the compact list; `runs` carries each deal\'s per-role lines. Supports live=1.', [qp('pay_date', 'One run, YYYY-MM-DD', { type: 'string' }), days(120, 2000), limit(12), qp('detail', '0 = summary only'), ...page, live]),
       '/api/analyst/site/ledger': op('getSiteLedger', 'Deductions owed (ledger)', 'JARVIS KEY ONLY. Debts logged after payout (adjustments with no pay date), each with owed / recovered / remaining, status open | partial | settled | written_off, and its recoveries. Supports live=1.', [qp('status', 'open | partial | settled | written_off', { type: 'string' }), q, live]),
-      '/api/analyst/site/adjustments': op('getSiteAdjustments', 'Payroll adjustments (raw)', 'JARVIS KEY ONLY. Every payroll_adjustments row. Supports live=1.', [days(0, 2000), limit(300), q, live]),
-      '/api/analyst/site/locks': op('getSiteLocks', 'Payroll locks', 'JARVIS KEY ONLY. Locked pay runs with their payee snapshots.', [days(0, 2000), limit(300), q, live]),
-      '/api/analyst/site/lock-overrides': op('getSiteLockOverrides', 'Locked-run overrides', 'JARVIS KEY ONLY. Every admin edit that was pushed through a locked pay run (who, deal, reason, patch).', [limit(300), q, live]),
-      '/api/analyst/site/payments': op('getSitePayments', 'Payments recorded', 'JARVIS KEY ONLY. The payments table.', [limit(300), q, live]),
-      '/api/analyst/site/notes': op('getSiteNotes', 'Deal note threads', 'JARVIS KEY ONLY. Per-deal comment threads from the last 180 days.', [days(0, 2000), limit(300), q, live]),
-      '/api/analyst/site/history': op('getSiteHistory', 'Deal edit history', 'JARVIS KEY ONLY. The deal_history audit log (every insert/update diff, any path; editor null = the sync); latest 3000 rows.', [limit(300), q, live]),
-      '/api/analyst/site/leads': op('getSiteLeads', 'Appointments fed from RepCard', 'JARVIS KEY ONLY. The leads table (one row per appointment, last 180 days): setter, closer, status, disposition, times, pinned/ignored flags.', [days(0, 2000), limit(300), q, live]),
-      '/api/analyst/site/competitions': op('getSiteCompetitions', 'Sales competitions', 'JARVIS KEY ONLY. Competition definitions (type, dates, goal, credit mode, rounds, sides, exclusions).', [limit(300), q, live]),
+      '/api/analyst/site/adjustments': op('getSiteAdjustments', 'Payroll adjustments (raw)', 'JARVIS KEY ONLY. Every payroll_adjustments row. Supports live=1.', [days(0, 2000), limit(300), q, ...page, live]),
+      '/api/analyst/site/locks': op('getSiteLocks', 'Payroll locks', 'JARVIS KEY ONLY. Locked pay runs with their payee snapshots.', [days(0, 2000), limit(300), q, ...page, live]),
+      '/api/analyst/site/lock-overrides': op('getSiteLockOverrides', 'Locked-run overrides', 'JARVIS KEY ONLY. Every admin edit that was pushed through a locked pay run (who, deal, reason, patch).', [limit(300), q, offset, live]),
+      '/api/analyst/site/payments': op('getSitePayments', 'Payments recorded', 'JARVIS KEY ONLY. The payments table.', [limit(300), q, offset, live]),
+      '/api/analyst/site/notes': op('getSiteNotes', 'Deal note threads', 'JARVIS KEY ONLY. Per-deal comment threads. The hourly snapshot holds the last 180 days; pass `since` to read the table directly and go further back.', [days(0, 2000), limit(300), q, dealId, ...page, live]),
+      '/api/analyst/site/history': op('getSiteHistory', 'Deal edit history', 'JARVIS KEY ONLY. The deal_history audit log (every insert/update diff, any path; editor null = the sync). The hourly snapshot holds only the NEWEST 3,000 rows of 276k+, so pass `since` (and page with offset) to read the table directly within a date range — that is the only way to see older edits. For one deal, /api/analyst/site/deals/{id} returns its complete history.', [limit(300), q, dealId, ...page, live]),
+      '/api/analyst/site/leads': op('getSiteLeads', 'Appointments fed from RepCard', 'JARVIS KEY ONLY. The leads table (one row per appointment): setter, closer, status, disposition, times, pinned/ignored flags. The hourly snapshot holds the last 180 days; pass `since` to read the table directly and go further back.', [days(0, 2000), limit(300), q, ...page, live]),
+      '/api/analyst/site/competitions': op('getSiteCompetitions', 'Sales competitions', 'JARVIS KEY ONLY. Competition definitions (type, dates, goal, credit mode, rounds, sides, exclusions).', [limit(300), q, offset, live]),
       '/api/analyst/site/goals': op('getSiteGoals', 'Goals', 'JARVIS KEY ONLY. Company/office monthly revenue goals, team/rep goals and personal weekly/monthly goals.', [live]),
+      // These two had working ROUTES and no spec entry, so they existed over
+      // REST and were invisible as MCP tools — found by the wiring test.
+      '/api/analyst/site/team-changes': op('getSiteTeamChanges', 'Reports-to change log', 'JARVIS KEY ONLY. team_changes — every reports-to move with its effective_date (the day it COUNTS FROM for attribution) alongside changed_at (the day it was recorded). Team attribution replays this log, so a sale belongs to the team its owner was on as of the sale date.', [limit(300), q, offset, live]),
+      '/api/analyst/site/pending-team-moves': op('getSitePendingTeamMoves', 'Scheduled team moves', 'JARVIS KEY ONLY. pending_team_moves — moves dated in the future that have not been applied yet. Until applied they change nothing: not the roster, not attribution.', [limit(300), q, offset, live]),
       '/api/analyst/site/teams': op('getSiteTeams', 'Teams and bonus pods', 'JARVIS KEY ONLY. Bonus pods (sales_teams, members, tiers) and the reports-to change log + scheduled moves.', [live]),
-      '/api/analyst/site/field-activity': op('getSiteFieldActivity', 'Door-knock activity', 'JARVIS KEY ONLY. field_activity rows (doors per rep per Arizona day), last 90 days.', [days(0, 2000), limit(300), q, live]),
-      '/api/analyst/site/weekly-stats': op('getSiteWeeklyStats', 'Legacy weekly stats', 'JARVIS KEY ONLY. Hand-entered weekly estimate stats kept for pre-cutover history.', [limit(300), q, live]),
+      '/api/analyst/site/field-activity': op('getSiteFieldActivity', 'Door-knock activity', 'JARVIS KEY ONLY. field_activity rows (doors per rep per Arizona day). The hourly snapshot holds the last 90 days; pass `since` to read the table directly and go further back.', [days(0, 2000), limit(300), q, ...page, live]),
+      '/api/analyst/site/weekly-stats': op('getSiteWeeklyStats', 'Legacy weekly stats', 'JARVIS KEY ONLY. Hand-entered weekly estimate stats kept for pre-cutover history.', [limit(300), q, offset, live]),
+      // ── Added so the assistant can see everything the site stores ──
+      '/api/analyst/site/deals/{id}': { get: { operationId: 'getSiteDeal', summary: 'One deal, with its commission math, checklist, notes and history', description: 'JARVIS KEY ONLY. Takes EITHER a deal id (uuid) OR an ArcSite project_id — the two handles anyone actually has. Returns the deal exactly as /site/deals renders it (including `engine`, the commission breakdown) plus its checklist, note thread, full edit history and any audit overrides. Those four are read STRAIGHT FROM THEIR TABLES for this deal, so they are complete rather than cut off by the hourly snapshot: /site/history alone holds only the newest 3,000 rows site-wide, so an older deal looks unedited there. 404 if no deal matches (deals with no sale_date are not in the snapshot).', parameters: [{ name: 'id', in: 'path', required: true, description: 'Deal id (uuid) or ArcSite project_id.', schema: { type: 'string' } }, live], responses: { 200: { description: 'OK' }, 401: { description: 'Bad or missing key' }, 404: { description: 'No deal with that id or project_id' }, 503: { description: 'Feed still building — retry in a minute' } } } },
+      '/api/analyst/site/data-issues': op('getSiteDataIssues', 'Deals with missing office, rep or project id', 'JARVIS KEY ONLY. REPORT ONLY — nothing is changed or back-filled. Lists every deal missing an office, a setter, both people, or a project_id, with `counts` per issue given two ways: `all` (every row) and `counting` (excluding canceled and hidden deals — the number worth acting on, since the rest reach no total). `why_it_matters` says what each gap actually costs: a blank office is the expensive one, because the director/VP override falls back to the DEFAULT rate (5%) where Tucson should be 3.75%.', [qp('issue', 'Only one kind: no_office | no_setter | no_rep_at_all | no_project_id', { type: 'string', enum: ['no_office', 'no_setter', 'no_rep_at_all', 'no_project_id'] }), limit(300), offset, live]),
+      '/api/analyst/site/checklists': op('getSiteChecklists', 'Needs-review checklist state per deal', 'JARVIS KEY ONLY. deal_checklist rows: item_key, checked true/false, source (audit | manual), checked_by, checked_at, note. NOTE there is no separate payroll checklist table — `pay_date` here means "the checklists of the deals on that pay run", resolved through the deals table.', [dealId, qp('project_id', 'ArcSite project_id of the deal.', { type: 'string' }), qp('pay_date', 'Deals on this pay run, YYYY-MM-DD.', { type: 'string' }), qp('open_only', '1 = only unchecked items'), days(0, 2000), limit(300), q, ...page, live]),
+      '/api/analyst/site/checklist-history': op('getSiteChecklistHistory', 'Checklist changes over time', 'JARVIS KEY ONLY. deal_checklist_history — who ticked or un-ticked which item, when, and from which source. The snapshot holds the newest 3,000; pass `since` to read further back.', [dealId, days(0, 2000), limit(300), q, ...page, live]),
+      '/api/analyst/site/targets': op('getSiteTargets', 'Activity targets', 'JARVIS KEY ONLY. The `targets` table behind Goals / My Card: scope (org | team | office | rep), subject, metric (revenue | deals | estimates | close_rate | cancel_rate | markup_pct), period, value, effective date.', [days(0, 2000), limit(300), q, ...page, live]),
+      '/api/analyst/site/audit-overrides': op('getSiteAuditOverrides', 'Hand-corrected commission fields', 'JARVIS KEY ONLY. audit_overrides — each time a stored commission field was corrected by hand: the field, the original (sheet) value, the corrected value, the note, who and when.', [dealId, days(0, 2000), limit(300), q, ...page, live]),
+      '/api/analyst/site/lead-history': op('getSiteLeadHistory', 'Appointment edit history', 'JARVIS KEY ONLY. lead_history — every change to an appointment as a { field: { from, to } } diff, with who made it (null = the CRM feed). The snapshot holds the newest 3,000; pass `since` to read further back.', [qp('lead_id', 'Exact appointment id (uuid).', { type: 'string' }), repQ, days(0, 2000), limit(300), q, ...page, live]),
+      '/api/analyst/site/notifications': op('getSiteNotifications', 'Bell notifications', 'JARVIS KEY ONLY. The notifications table: user_id, deal_id, body, read, created_at. (The columns are `body` and `read` — there is no separate type or message column.) The snapshot holds the newest 3,000.', [dealId, days(0, 2000), limit(300), q, ...page, live]),
+      '/api/analyst/site/field-knocks': op('getSiteFieldKnocks', 'Per-door knock log', 'JARVIS KEY ONLY. field_knocks — the raw per-door events behind the daily field_activity rollup: rep (profile, name, email), knock_at, office, source and the raw payload. The snapshot holds the last 90 days; pass `since` to read further back. Note the Dashboard deliberately shows no door counts — the feed records them, nothing displays them.', [repQ, days(0, 2000), limit(300), q, ...page, live]),
+      '/api/analyst/site/client-errors': op('getSiteClientErrors', 'Frontend crash reports', 'JARVIS KEY ONLY. client_errors — browser crashes and unhandled rejections reported by the app: path, message, stack, user agent, who hit it, when. The snapshot holds the last 30 days; pass `since` to read further back.', [days(0, 2000), limit(300), q, ...page, live]),
       '/api/analyst/site/settings': op('getSiteSettings', 'Site settings + snapshot summary', 'JARVIS KEY ONLY. Admin-configured settings (statuses, payment methods, offices, override rate eras, pay-date rule, data start date, weekly goal, exclusion items, feed lists) and the snapshot\'s row counts and any table that failed to read.', [live]),
     },
   }
@@ -5408,7 +5692,9 @@ function mcpTools(base) {
       // The model picks a tool from this text alone, so it carries the route
       // AND the summary AND the long description — not just a label.
       description: `${g.summary}. ${g.description} (GET ${path})`,
-      inputSchema: { type: 'object', properties, required: [] },
+      // A PATH parameter is required — the route does not exist without it,
+      // and a model that omits it would otherwise send the literal "{id}".
+      inputSchema: { type: 'object', properties, required: (g.parameters || []).filter(p => p.in === 'path').map(p => p.name) },
       _path: path,
     }
   })
@@ -5418,12 +5704,19 @@ function mcpTools(base) {
 // MCP can never see more than that key's REST access: the jarvisOnly gate,
 // the per-source freshness block and the 401/403 all apply unchanged.
 async function mcpRunTool(tool, args, key) {
+  // A PATH PARAMETER IS SUBSTITUTED INTO THE PATH, never appended as a query
+  // string: a spec path like /site/deals/{id} would otherwise be requested
+  // with the braces intact and the id hung on the end, which 404s.
+  let path = tool._path
   const qs = new URLSearchParams()
   for (const [k, v] of Object.entries(args || {})) {
     if (v === undefined || v === null || v === '') continue
+    if (path.includes(`{${k}}`)) { path = path.replace(`{${k}}`, encodeURIComponent(String(v))); continue }
     qs.set(k, String(v))
   }
-  const url = `${mcpSelfBase()}${tool._path}${qs.toString() ? `?${qs}` : ''}`
+  const missing = path.match(/\{([^}]+)\}/)
+  if (missing) return { isError: true, text: `This tool needs ${missing[1]} — call it again with that argument. (GET ${tool._path})` }
+  const url = `${mcpSelfBase()}${path}${qs.toString() ? `?${qs}` : ''}`
   const r = await fetch(url, { headers: { 'x-api-key': key }, signal: AbortSignal.timeout(60_000) })
   const body = await r.text()
   if (body.length <= MCP_MAX_CHARS) return { text: body, isError: !r.ok }
