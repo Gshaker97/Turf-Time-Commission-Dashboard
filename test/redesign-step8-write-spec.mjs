@@ -81,15 +81,6 @@ export const SPEC = [
       'function stripWhiteBackground', 'settingKey="data_start_date"', 'settingKey="estimates_from_leads_date"'],
   },
   {
-    file: 'src/pages/RequiresAudit.jsx', fixture: 'requires-audit',
-    blocks: [
-      ['const isKeaton = (p)', 'const fmtDate ='],
-      ['export default function RequiresAudit() {', '  // Access guard'],
-      ['function CorrectionModal({', '\n  return (\n'],
-    ],
-    writers: ['async function save', 'updateDeal(deal.id, patch)', 'insertAuditOverrides(rows)', 'const allowed = isAdmin || isKeaton(profile)'],
-  },
-  {
     file: 'src/pages/Login.jsx', fixture: 'login',
     blocks: [['export default function Login() {', '  const inputCls']],
     writers: ['signIn(email, password)', 'sendPasswordReset(email)'],

@@ -16,7 +16,6 @@ const TITLES = {
   '/myteam':      'Bonus',
   '/performance': 'Performance',
   '/admin':       'Admin Panel',
-  '/audit':       'Requires Audit',
 }
 
 const ROLE_ORDER = ['vp', 'director', 'manager', 'rep', 'admin']

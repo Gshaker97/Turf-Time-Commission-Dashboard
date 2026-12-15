@@ -37,7 +37,6 @@ const Home        = lazyWithReload(() => import('./pages/Home'))
 const Payroll     = lazyWithReload(() => import('./pages/Payroll'))
 const Competitions = lazyWithReload(() => import('./pages/Competitions'))
 const ImportDeals = lazyWithReload(() => import('./pages/ImportDeals'))
-const RequiresAudit = lazyWithReload(() => import('./pages/RequiresAudit'))
 const SetPassword = lazyWithReload(() => import('./pages/SetPassword'))
 const Leads       = lazyWithReload(() => import('./pages/Leads'))
 const MyTeam      = lazyWithReload(() => import('./pages/MyTeam'))
@@ -89,9 +88,13 @@ function AppRoutes() {
         <Route path="home"        element={<Home />} />
         <Route path="payroll"     element={<Guard roles={['vp','admin']}><Payroll /></Guard>} />
         <Route path="import"      element={<Guard roles={['vp','admin']}><ImportDeals /></Guard>} />
-        {/* Requires Audit: Keaton or admin only — the page self-guards by identity
-            (Keaton is a VP, not an admin), so no role-based Guard here. */}
-        <Route path="audit"       element={<RequiresAudit />} />
+        {/* The Requires-Audit page was REMOVED (per Keaton, Dec 15 2026: never
+            used, and he checked that it was listing nothing). It reconciled a
+            STORED *_amount against the engine; the ENGINE is kept (`dealAudit`
+            / `dealsRequiringAudit` in commission.js), so the check itself was
+            not deleted — only its screen. Redirects to Deals, whose
+            Needs-review tab is the nearest remaining worklist. */}
+        <Route path="audit" element={<Navigate to="/deals" replace />} />
         {/* The standalone Goals page was REMOVED (per Keaton, Dec 2026: never
             used). Goals themselves are untouched — a rep's targets are edited
             in place on My Card, which also mirrors a monthly revenue goal into
