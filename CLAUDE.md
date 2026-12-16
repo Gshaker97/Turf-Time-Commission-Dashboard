@@ -2465,13 +2465,38 @@ and the gap tallies are all still exactly as written:
   is 0 and flagging them all would be noise; set/ran floors always apply.
   Field columns show "—" for a rep with no activity rows while the feed is
   dark.
-- **There is NO data-quality banner** (removed per Keaton — it said the same
-  three things on every load and dominated the top of the page). The engine
-  still returns `gaps` (noSetter/noSetterRan/unmatchedSetter) and `unmatched`
-  (door knocks for names not on the roster — their doors count in the org
-  total, on no team); nothing renders them. Do not re-add a standing banner:
-  gaps belong where they can be acted on — the Leads page's "Needs attention"
-  filter, and the `feed_non_reps` list for names that will never match.
+- **There is NO data-quality banner, and it has now been removed TWICE.**
+  The first version said the same three things on every load and dominated the
+  top of the page. It came back anyway as three amber lines under the goal card
+  — past due with no outcome, appointments set by someone not on the roster,
+  and likely duplicates — each linking to `/leads?missing=info`. Keaton killed
+  it again on sight (Dec 16 2026, from his phone): **"i hate that. Remove those
+  alerts from the dashboard"**. Removed with it: the three `<a>` blocks, the
+  `apptIssues` memo that fed them, and the `likelyDuplicateGroups` / `apptDay` /
+  `AlertCircle` imports that nothing else on the page used.
+  - **Why it keeps coming back is the trap**: each line is individually TRUE and
+    individually useful, so it always looks like an improvement. The objection
+    is not accuracy, it is that **this page is the company's scoreboard** and a
+    standing amber list sits above the numbers on every single load, whether or
+    not anyone intends to act on it today. Three lines is worse than one, not
+    better.
+  - **The engine is untouched** — `buildPerformance` still returns `gaps`
+    (`noSetter` / `noSetterRan` / `unmatchedSetter` / `unmatchedSetters`) and
+    `unmatched`, and `stats.pastDue` is still computed. Nothing on the Dashboard
+    renders them. Re-surfacing them is re-adding JSX, not re-deriving anything.
+  - **Gaps belong where they can be ACTED ON**: the Leads page's "Needs
+    attention" filter, which states the reason under each customer's name
+    (`gapReasons` in `leadGaps.js` — the surviving "not on the roster" wording
+    lives there and is correct), and the `feed_non_reps` list for names that
+    will never match. `/api/analyst/site/data-issues` is the other reader.
+  - **Do not re-add a banner to the Dashboard.** If a gap genuinely needs a
+    home on this page, ask first — the answer has been no twice.
+  - Proved by the BUNDLE, not the browser: the Dashboard chunk carried 3
+    occurrences of those strings before and 0 after. **A browser assertion
+    would have passed vacuously** — demo data produces no past-due appointment,
+    no unmatched setter and no duplicate, so the lines never rendered there in
+    the first place. The browser pass was kept only to show the page still
+    renders with no errors at phone width.
 
 ## Field activity feed (door knocks, migration 048)
 
