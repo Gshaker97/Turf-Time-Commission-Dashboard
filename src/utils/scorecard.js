@@ -29,8 +29,10 @@
 // because neither half identifies it alone, and it inherits the office's
 // funnel rule for the asymmetry above.
 
-import { saleOwnerId, teamOfSale } from './team'
-import { countsInTotals } from './commission'
+// Extensions spelled out so the import chain resolves under bare node for
+// tests, the same reason estimates.js / needsReview.js / dealAudit7.js do.
+import { saleOwnerId, teamOfSale } from './team.js'
+import { countsInTotals } from './commission.js'
 
 export const COMPANY = { level: 'company', key: null }
 

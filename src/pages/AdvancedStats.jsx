@@ -10,7 +10,7 @@ import { buildPerformance } from '../utils/perfSummary'
 import { repActivity } from '../utils/repActivity'
 import { repDeals } from '../utils/scorecard'
 import { getPresetRange } from '../utils/dateRanges'
-import { SALES_ROLE_LABEL, isSetterRole, isCloserRole, closeRatioSide } from '../utils/salesRole'
+import { SALES_ROLE_LABEL, showsSetterPanel, listsAsSetter, isCloserRole, closeRatioSide } from '../utils/salesRole'
 import DateRangeFilter from '../components/DateRangeFilter'
 import { PersonPicker } from '../components/DealModal'
 import { RepDealsInline } from './Dashboard'
@@ -54,7 +54,6 @@ const whenLabel = (iso) => {
   if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10)
   return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
-const isSetter = isSetterRole
 
 // The last load, kept for the life of the tab. Five reads (deals, people, team
 // changes, every appointment, every door-knock day) take a few seconds on
@@ -225,7 +224,10 @@ export default function AdvancedStats() {
     }
     return [...seen.values()]
   }, [perf, isAdmin, usersById])
-  const setters = useMemo(() => people.filter(p => isSetter(p.salesRole) && (p.salesRole || p.set > 0 || p.doors > 0))
+  // A closer who HAS set belongs on this list -- before 066 the people on
+  // 'both' were here, and the column that told them apart from a pure closer
+  // no longer exists, so the setting work is what identifies them now.
+  const setters = useMemo(() => people.filter(p => listsAsSetter(p.salesRole, p))
     .sort((a, b) => b.revenue - a.revenue || b.set - a.set || a.name.localeCompare(b.name)), [people])
   const closers = useMemo(() => people.filter(p => isCloser(p.salesRole) && (p.salesRole || p.assigned > 0 || p.closes > 0))
     .sort((a, b) => (b.closesRevenue ?? 0) - (a.closesRevenue ?? 0) || b.closes - a.closes || a.name.localeCompare(b.name)), [people])
@@ -361,7 +363,7 @@ export default function AdvancedStats() {
 
           {me && meRow && (
             <>
-              {isSetter(me.sales_role) && (
+              {showsSetterPanel(me.sales_role, meRow) && (
                 <Card>
                   <Eyebrow className="mb-3">As a setter</Eyebrow>
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
