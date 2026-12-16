@@ -1807,6 +1807,44 @@ in range, a rep who left) falls back to company rather than rendering empty.
   it was MEANT to run and credited to whoever SET it, so it follows the scope.
   `nowISO` is a full timestamp threaded into `accumulate` — never a sliced
   day, or anything later today reads as overdue.
+- **APPOINTMENT ACTIVITY COUNTS AS ACTIVITY IN THE TEAM BREAKDOWN — and
+  deliberately NOT on the leaderboard.** `teamRepRows` in Dashboard.jsx (the
+  company-level team row that expands in place) filtered on
+  `deals || leadCloses || revenue || commission`, which is DEAL-side only, so
+  a rep whose whole contribution in range was appointments **vanished from
+  their own team's breakdown**. Found by a test run, not by eye: Jared
+  Aguilar's team row read **"3 reps" and listed two** — the missing one being
+  the LEAD, who had sat 2 appointments and closed none. His row renders
+  `0% · 0 of 2 held`, which is precisely what a manager opens that table for,
+  and the **drill table at team scope was already listing him**, so two views
+  of one team disagreed. The filter now also keeps `set`, `ran` and `closes`.
+  - **The fields were ADDED, not swapped**: a rep with revenue and no logged
+    appointment must not drop out in exchange (pinned by its own test, since
+    swapping reads as a fix and passes the first assertion).
+  - **`assigned` is deliberately left out.** An appointment handed to someone
+    that has not run yet puts nothing in any column — Set is the setter's, and
+    the Close ratio reads "nothing held" — so it would add a row of noughts,
+    which is the noise the filter exists to remove.
+  - **THE LEADERBOARD'S FILTER IS THE SAME EXPRESSION AND MUST STAY DEAL-SIDE.**
+    `leaderboard()` in `utils/scorecard.js:353` reads identically to what this
+    was, and merging the two into one shared rule is the obvious tidy-up and
+    is WRONG: every leaderboard column is deal-side (Revenue, Total Revenue,
+    Set **Deals**, Self-Gen, Leads Closed, Commission), so an appointment-only
+    rep would render as noughts there. One expression, two different
+    questions. `test/breakdown-activity.test.mjs` exists to stop that merge —
+    5 assertions, mutation-checked three ways (reverting the breakdown,
+    swapping instead of adding, and giving the leaderboard the appointment
+    fields each fail named tests). Browser pass run against the unfixed build
+    first (8/13, the five rows-and-count assertions failing) then the fix
+    (13/13), with the leaderboard asserted at 15 rows either way.
+  - The **"N reps" sub-label still will not always equal the rows listed**, and
+    that part is not a bug: it is the counted HEADCOUNT (062), so a flex or
+    away rep shows with their numbers while not being counted. Jordan's team
+    reads 4 and can list 6. Do not "fix" that by changing either number.
+  - `utils/scorecard.js` now imports `./team.js` / `./commission.js` **with
+    extensions** so the chain resolves under bare node for the new test — the
+    same reason `estimates.js`, `needsReview.js` and `dealAudit7.js` already
+    do.
 - **THE REP LEADERBOARD IS BACK**, full width, directly under the drill
   table (per Keaton: "there is no standing leaderboard any more, so at a
   glance I don't have a way to see individuals' performance… I copy and paste

@@ -560,10 +560,26 @@ export default function Dashboard() {
 
   // A team's own rep rows (for the inline accordion) — those with activity in
   // range, ghosts hidden from non-admins, ranked by revenue.
+  //
+  // APPOINTMENT ACTIVITY COUNTS AS ACTIVITY HERE. This table carries a Set
+  // column and a Close ratio, so a closer who sat two appointments and closed
+  // none has a real row -- "0% · 0 of 2 held" -- and the deal-side test used
+  // to drop them. Found live: Jared Aguilar's team row read "3 reps" and
+  // listed two, with the missing one being the lead, whose close ratio is
+  // exactly what a manager opens this for. The drill table at team scope was
+  // already listing him, so the two views of one team disagreed.
+  //
+  // DELIBERATELY NOT the same test as `leaderboard()` in utils/scorecard.js,
+  // which still reads the deal-side fields and looks identical to what this
+  // was. Every column there is deal-side (Revenue, Total Revenue, Set DEALS,
+  // Self-Gen, Leads Closed, Commission), so an appointment-only rep would be
+  // a row of noughts. One expression, two different questions -- do not merge
+  // them into a shared rule.
   const teamRepRows = (key) => {
     const t = perf?.teams.find(x => x.key === key)
     return (t?.rows || [])
-      .filter(r => r.deals || r.leadCloses || r.revenue || r.commission)
+      .filter(r => r.deals || r.leadCloses || r.revenue || r.commission
+                || r.set || r.ran || r.closes)
       .filter(r => isAdmin || !r.ghost)
       .sort((a, b) => b.revenue - a.revenue)
   }
