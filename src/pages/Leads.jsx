@@ -8,7 +8,7 @@ import { headIdSet, buildChangesByProfile, teamOfSale, teamLabel } from '../util
 import { repActivity } from '../utils/repActivity'
 import RepActivityTable from '../components/RepActivityTable'
 import { csvToLeads } from '../utils/leadImport'
-import { gapReasons, duplicateIds, needsAttention, nonRepSet, isNonRep } from '../utils/leadGaps'
+import { gapReasons, duplicateIds, likelyDuplicateIds, needsAttention, nonRepSet, isNonRep } from '../utils/leadGaps'
 import { useRefreshOnFocus } from '../hooks/useRefreshOnFocus'
 import { toast } from '../lib/toast'
 import { confirmDialog } from '../lib/dialog'
@@ -270,7 +270,11 @@ export default function Leads() {
 
   // Duplicates are found across everything in view, not just the current
   // filter — otherwise filtering to one day would hide a row's own twin.
-  const dupes = useMemo(() => duplicateIds(scoped), [scoped])
+  const dupes = useMemo(() => {
+    const ids = duplicateIds(scoped)
+    for (const id of likelyDuplicateIds(scoped)) ids.add(id)
+    return ids
+  }, [scoped])
 
   // Local calendar day — a 6:30pm appointment is tomorrow in UTC.
   const dayOf = (l) => apptDay(l.appointment_at) || ''
@@ -352,7 +356,7 @@ export default function Leads() {
     return m
   }, [users])
   const preview = useMemo(
-    () => (csvText.trim() ? csvToLeads(csvText, profilesByEmail, 'repcard', profilesByName) : null),
+    () => (csvText.trim() ? csvToLeads(csvText, profilesByEmail, 'repcard', profilesByName, { profiles: users }) : null),
     [csvText, profilesByEmail, profilesByName])
   const unmatchedEmails = useMemo(() => {
     if (!preview) return []

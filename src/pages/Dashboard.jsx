@@ -15,6 +15,8 @@ import { fmt, dealAmounts, activeDeals } from '../utils/commission'
 import { headIdSet, buildChangesByProfile, rosterStatus } from '../utils/team'
 import { buildRecordBook, periodEnd } from '../utils/records'
 import { buildPerformance, repFlags } from '../utils/perfSummary'
+import { likelyDuplicateGroups } from '../utils/leadGaps'
+import { apptDay } from '../utils/estimates'
 import { salesRole, closeRatioSide } from '../utils/salesRole'
 import {
   COMPANY, isCompany, pickScope, scopeFilter, resolveScopeGoal,
@@ -480,6 +482,26 @@ export default function Dashboard() {
     // and is not here: this page is the company's revenue number. Hiding a job
     // that should not count is now `deals.hidden` (migration 052).
   }), [deals, leads, users, teamCtx, dateFrom, dateTo, prevPeriod, perfDefaultTeam, feedNonReps])
+
+  // Admin-only. Unmatched setters stay in the company Set total; this names
+  // them. Likely duplicates are flagged and still counted — ignoring one is
+  // a person's decision, made on the Leads page.
+  const apptIssues = useMemo(() => {
+    const names = perf?.gaps?.unmatchedSetters || []
+    const setCount = names.reduce((n, r) => n + r.set, 0)
+    const shown = names.slice(0, 4).map(r => r.name)
+    const extra = names.length - shown.length
+    const nameLabel = shown.join(', ') + (extra > 0 ? ` +${extra} more` : '')
+    const inWindow = (l) => {
+      const setDay = apptDay(l.set_at) || apptDay(l.appointment_at)
+      const day = apptDay(l.appointment_at)
+      const hit = (d) => !!d && (!dateFrom || d >= dateFrom) && (!dateTo || d <= dateTo)
+      return hit(setDay) || hit(day)
+    }
+    const dupes = likelyDuplicateGroups((leads || []).filter(inWindow))
+    const dupeCount = dupes.reduce((n, g) => n + g.ids.length, 0)
+    return { names, setCount, nameLabel, dupes, dupeCount }
+  }, [perf, leads, dateFrom, dateTo])
 
   // A scope can go stale — a team with no sales this range, a rep who left.
   // Fall back to company rather than render an empty page.
@@ -1071,6 +1093,24 @@ export default function Dashboard() {
           className="inline-flex items-start gap-1.5 text-[13px] hover:underline min-h-[44px] md:min-h-0" style={{ color: WARN }}>
           <AlertCircle size={13} className="mt-0.5 flex-shrink-0" />
           <span>{node.stats.pastDue} appointment{node.stats.pastDue === 1 ? '' : 's'} past their date with no outcome logged — they count as neither ran nor cancelled. Fix in Leads →</span>
+        </a>
+      )}
+      {isAdmin && apptIssues.names.length > 0 && (
+        <a href="/leads?missing=info"
+          className="inline-flex items-start gap-1.5 text-[13px] hover:underline min-h-[44px] md:min-h-0" style={{ color: WARN }}>
+          <AlertCircle size={13} className="mt-0.5 flex-shrink-0" />
+          <span>
+            {apptIssues.setCount} appointment{apptIssues.setCount === 1 ? '' : 's'} set by {apptIssues.nameLabel} — not on the roster. Included in the company total. Review in Leads →
+          </span>
+        </a>
+      )}
+      {isAdmin && apptIssues.dupes.length > 0 && (
+        <a href="/leads?missing=info"
+          className="inline-flex items-start gap-1.5 text-[13px] hover:underline min-h-[44px] md:min-h-0" style={{ color: WARN }}>
+          <AlertCircle size={13} className="mt-0.5 flex-shrink-0" />
+          <span>
+            {apptIssues.dupeCount} likely duplicate appointment{apptIssues.dupeCount === 1 ? '' : 's'} (same customer, same time, booked seconds apart). Still counted until someone ignores one. Review in Leads →
+          </span>
         </a>
       )}
 

@@ -5,8 +5,8 @@
 // Deliberately NOT "any empty field". A future appointment with no closer
 // yet is completely normal, so flagging it would bury the real gaps. What
 // actually breaks a number downstream:
-//   • no setter        → credited to nobody; counts as a lead ran for
-//                        whoever sat it and toward nobody's Set
+//   • no setter        → credited to nobody's row; the company and office
+//                        Set totals still include it (see perfSummary)
 //   • ran, no closer   → nobody knows who sat it
 //   • past, still 'scheduled' → the CRM never sent an outcome, so it counts
 //                        as neither ran nor cancelled anywhere on the site
@@ -78,6 +78,86 @@ export function duplicateIds(leads = []) {
   const out = new Set()
   for (const ids of groups.values()) if (ids.length > 1) ids.forEach(id => out.add(id))
   return out
+}
+
+// ── Likely duplicates: same customer, same minute, created seconds apart ─
+// The exact-timestamp groups above catch a reassignment (two records, one
+// appointment time, created many minutes apart). RepCard also writes a
+// second record a few seconds later for the same doorstep, and the two
+// timestamps can differ by those seconds, so the exact key misses the pair.
+// These are FLAGGED, never deleted: only a person can say which row is the
+// leftover. `withinMs` is how close the two created times have to be.
+const createdMs = (l) => {
+  const raw = l?.raw && typeof l.raw === 'object' ? l.raw : {}
+  for (const c of [l?.created_at, l?.set_at, raw.createdAt, raw.created_at]) {
+    const t = Date.parse(c)
+    if (!Number.isNaN(t)) return t
+  }
+  return null
+}
+
+const minuteKey = (l) => {
+  const name = String(l.customer_name || '').trim().toLowerCase()
+  if (!name || !l.appointment_at) return null
+  const t = Date.parse(l.appointment_at)
+  if (Number.isNaN(t)) return `${l.source || 'repcard'}|${name}|${l.appointment_at}`
+  return `${l.source || 'repcard'}|${name}|${Math.floor(t / 60000)}`
+}
+
+export function likelyDuplicateGroups(leads = [], { withinMs = 120000 } = {}) {
+  const groups = new Map()
+  for (const l of leads) {
+    if (l.ignored) continue
+    const k = minuteKey(l)
+    if (!k) continue
+    if (!groups.has(k)) groups.set(k, [])
+    groups.get(k).push(l)
+  }
+  const out = []
+  for (const rows of groups.values()) {
+    if (rows.length < 2) continue
+    const times = rows.map(createdMs).filter(t => t != null).sort((a, b) => a - b)
+    if (times.length < 2) continue
+    let close = false
+    for (let i = 1; i < times.length; i++) if (times[i] - times[i - 1] <= withinMs) close = true
+    if (!close) continue
+    out.push({
+      customer: rows[0].customer_name,
+      appointment_at: rows[0].appointment_at,
+      ids: rows.map(r => r.id),
+      createdApartSec: Math.round((times[times.length - 1] - times[0]) / 1000),
+    })
+  }
+  return out
+}
+
+export function likelyDuplicateIds(leads = [], opts) {
+  const out = new Set()
+  for (const g of likelyDuplicateGroups(leads, opts)) g.ids.forEach(id => out.add(id))
+  return out
+}
+
+// Report-only appointment issues for the data-issues feed and the admin
+// line on the Dashboard. Nothing here writes. Known non-reps are not
+// "unmatched" — they are on the Feed: Not Field Reps list on purpose.
+export function appointmentIssues(leads = [], { nonRepNames = [] } = {}) {
+  const nonReps = nonRepSet(nonRepNames)
+  const unmatched = new Map()
+  for (const l of leads) {
+    if (l.ignored || l.setter_id) continue
+    const name = String(l.setter_name || '').trim()
+    if (!name || isNonRep(name, nonReps)) continue
+    const key = name.toLowerCase()
+    const cur = unmatched.get(key) || { name, appointments: 0 }
+    cur.appointments += 1
+    unmatched.set(key, cur)
+  }
+  const likely_duplicates = likelyDuplicateGroups(leads)
+  return {
+    unmatched_setters: [...unmatched.values()].sort((a, b) => b.appointments - a.appointments || a.name.localeCompare(b.name)),
+    likely_duplicates,
+    report_only: true,
+  }
 }
 
 // One filter, one question: does this row need a human? (per Keaton)
