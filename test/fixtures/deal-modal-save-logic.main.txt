@@ -159,8 +159,11 @@ const overrideDefaults = (office, saleDate) => ({
 
   // Financing dealer fee = financed amount × fee%. Counts as a deduction.
   const financed = parseFloat(form.financed_amount) || 0
-  const dealerFee = financed * (parseFloat(form.dealer_fee_pct) || 0) / 100
-  const totalDeduction = (parseFloat(form.deduction_amount) || 0) + dealerFee
+  // Rounded the same way the engine rounds, or this live preview reads a cent
+  // apart from the deal once it is saved — which is the drift this editor would
+  // otherwise re-introduce one screen over.
+  const dealerFee = cents(financed * (parseFloat(form.dealer_fee_pct) || 0) / 100)
+  const totalDeduction = cents((parseFloat(form.deduction_amount) || 0) + dealerFee)
   const isSplitDeal = !!(form.setter_id && form.closer_id && form.setter_id !== form.closer_id)
   const setterName = users.find(u => u.id === form.setter_id)?.name || 'Setter'
   const closerName = users.find(u => u.id === form.closer_id)?.name || 'Closer'
@@ -172,9 +175,9 @@ const overrideDefaults = (office, saleDate) => ({
   const recipName = (form.bonus_recipient === 'closer' && isSplitDeal) ? closerName : setterName
   // Per-role override $ (gross) for showing the live "5% → 4%" net as bonuses pull from it.
   const overrideGross = {
-    manager:  form.manager_id  ? overrideBaseForm * ((parseFloat(form.manager_override_pct)  || 0) / 100) : 0,
-    director: form.director_id ? overrideBaseForm * ((parseFloat(form.director_override_pct) || 0) / 100) : 0,
-    vp:       form.vp_id       ? overrideBaseForm * ((parseFloat(form.vp_override_pct)        || 0) / 100) : 0,
+    manager:  form.manager_id  ? cents(overrideBaseForm * ((parseFloat(form.manager_override_pct)  || 0) / 100)) : 0,
+    director: form.director_id ? cents(overrideBaseForm * ((parseFloat(form.director_override_pct) || 0) / 100)) : 0,
+    vp:       form.vp_id       ? cents(overrideBaseForm * ((parseFloat(form.vp_override_pct)        || 0) / 100)) : 0,
   }
   // The contributor rows rendered in the Rep Bonus section.
   const bonusRows = [

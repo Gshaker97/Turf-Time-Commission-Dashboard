@@ -13,6 +13,27 @@
 
 const num = (v) => (v == null ? 0 : Number(v) || 0)
 
+// MONEY IS PAID IN WHOLE CENTS, SO THE ENGINE RETURNS WHOLE CENTS.
+//
+// This used to round nowhere: every amount stayed a raw float and `fmt` rounded
+// only at display. A 50/50 split of a pool with odd cents is a HALF cent each,
+// so both halves displayed rounded UP while the whole displayed one cent less —
+// $3,500.01 + $3,500.01 against a $7,000.01 pool. Keaton reported it as "many
+// commissions pulling 1 cent off", and it appeared only RECENTLY because a
+// whole-dollar price cannot produce a fractional cent: the drift starts the
+// moment prices carry cents, or an odd baseline meets the 3.75% office rate.
+//
+// Rounds half AWAY FROM ZERO, because a rep pool goes negative when a job sells
+// below baseline and a debt of half a cent must round to a cent owed, not to
+// zero — `Math.round(-0.5)` is -0, which would quietly forgive it. The 1e-6 nudge
+// absorbs binary error: 3500.005 is stored as 3500.00499999…, so rounding the
+// bare product gives $3,500.00 for a figure a person would write as $3,500.01.
+export const cents = (v) => {
+  const n = Number(v) || 0
+  const r = Math.round(Math.abs(n) * 100 + 1e-6) / 100
+  return n < 0 ? -r : r
+}
+
 // Director & VP override rate defaults BY OFFICE. Used only as a FALLBACK when a
 // deal carries no explicit per-deal override % (e.g. a manual deal the sync
 // hasn't stamped yet). Tucson books at 3.75%, every other office at 5%. A stored
@@ -75,23 +96,28 @@ export function dealAmounts(deal) {
   // Deduction = the manual amount + a financing dealer fee (financed × fee%).
   const manualDeduction = num(deal.deduction_amount)
   const financed   = num(deal.financed_amount)
-  const dealerFee  = financed * num(deal.dealer_fee_pct)
-  const deduction  = manualDeduction + dealerFee
+  const dealerFee  = cents(financed * num(deal.dealer_fee_pct))
+  const deduction  = cents(manualDeduction + dealerFee)
 
   // Stored amounts win when present (sheet sync / manual entry — already NET of
   // deductions). Otherwise compute the split and net the deduction off whoever
   // absorbs it. Solo deals → the setter. Split deals → deduction_paid_by:
   // 'closer' (default), 'setter', or 'split' (50/50). Overrides are never reduced.
-  const rawSetter = repPool * (solo ? 1 : split)
-  const rawCloser = solo ? 0 : repPool * (1 - split)
+  // THE SECOND SHARE IS THE REMAINDER, never its own multiplication — that is
+  // what makes the two halves add back to the pool to the cent. Multiplying both
+  // sides independently and rounding each is exactly how a cent appears from
+  // nowhere.
+  const poolCents = cents(repPool)
+  const rawSetter = solo ? poolCents : cents(repPool * split)
+  const rawCloser = solo ? 0 : cents(poolCents - rawSetter)
   const paidBy = deal.deduction_paid_by || 'closer'
   let setterDed = 0, closerDed = 0
   if (solo)                     setterDed = deduction
   else if (paidBy === 'setter') setterDed = deduction
   else if (paidBy === 'split')  {
     const dsp = deal.deduction_split_pct == null ? 0.5 : num(deal.deduction_split_pct)  // setter's share
-    setterDed = deduction * dsp
-    closerDed = deduction * (1 - dsp)
+    setterDed = cents(deduction * dsp)
+    closerDed = cents(deduction - setterDed)      // remainder, so the two add back
   }
   else                          closerDed = deduction          // 'closer' (default)
   // Override exclusions (migration 030): subcontracted line items (Electrical,
@@ -109,22 +135,24 @@ export function dealAmounts(deal) {
   // missing; manager has no such default (sync stamps 0.03 at deal creation).
   const dirVpRate = officeOverrideRate(deal)
   const computed = {
-    setter:   rawSetter - setterDed,
-    closer:   rawCloser - closerDed,
-    manager:  overrideBase * num(deal.manager_override_pct),
-    director: overrideBase * (deal.director_override_pct != null ? num(deal.director_override_pct) : dirVpRate),
-    vp:       overrideBase * (deal.vp_override_pct       != null ? num(deal.vp_override_pct)       : dirVpRate),
+    setter:   cents(rawSetter - setterDed),
+    closer:   cents(rawCloser - closerDed),
+    // Each override is its own payment to its own person, not a split of one
+    // pot, so each rounds independently.
+    manager:  cents(overrideBase * num(deal.manager_override_pct)),
+    director: cents(overrideBase * (deal.director_override_pct != null ? num(deal.director_override_pct) : dirVpRate)),
+    vp:       cents(overrideBase * (deal.vp_override_pct       != null ? num(deal.vp_override_pct)       : dirVpRate)),
   }
 
   // Stored *_amount (sheet sync / manual entry — already NET of deductions) wins
   // when present; otherwise use the computed value. An override only counts when
   // its person is actually assigned — a stranded override % / amount with no
   // manager/director/vp pays nobody, so it must not inflate any total.
-  let setter   = deal.setter_amount   != null ? num(deal.setter_amount)   : computed.setter
-  let closer   = deal.closer_amount   != null ? num(deal.closer_amount)   : computed.closer
-  let manager  = deal.manager_id  ? (deal.manager_amount  != null ? num(deal.manager_amount)  : computed.manager)  : 0
-  let director = deal.director_id ? (deal.director_amount != null ? num(deal.director_amount) : computed.director) : 0
-  let vp       = deal.vp_id       ? (deal.vp_amount       != null ? num(deal.vp_amount)       : computed.vp)       : 0
+  let setter   = deal.setter_amount   != null ? cents(deal.setter_amount)   : computed.setter
+  let closer   = deal.closer_amount   != null ? cents(deal.closer_amount)   : computed.closer
+  let manager  = deal.manager_id  ? (deal.manager_amount  != null ? cents(deal.manager_amount)  : computed.manager)  : 0
+  let director = deal.director_id ? (deal.director_amount != null ? cents(deal.director_amount) : computed.director) : 0
+  let vp       = deal.vp_id       ? (deal.vp_amount       != null ? cents(deal.vp_amount)       : computed.vp)       : 0
 
   // Optional rep bonus: several management roles and/or the company can each
   // chip in a $ amount (the editor resolves % of baseline → $). Each management
@@ -132,13 +160,13 @@ export function dealAmounts(deal) {
   // 'company' is an extra on top, from nobody. The rep (setter by default, or
   // closer) receives the total. Baked into the per-role amounts here so every
   // roll-up (payroll, leaderboards, getUserCommission) reflects it.
-  const fromManager  = deal.manager_id  ? Math.min(manager,  Math.max(0, num(deal.bonus_manager)))  : 0
-  const fromDirector = deal.director_id ? Math.min(director, Math.max(0, num(deal.bonus_director))) : 0
-  const fromVp       = deal.vp_id       ? Math.min(vp,       Math.max(0, num(deal.bonus_vp)))       : 0
-  const fromCompany  = Math.max(0, num(deal.bonus_company))
-  manager  -= fromManager
-  director -= fromDirector
-  vp       -= fromVp
+  const fromManager  = deal.manager_id  ? Math.min(manager,  Math.max(0, cents(deal.bonus_manager)))  : 0
+  const fromDirector = deal.director_id ? Math.min(director, Math.max(0, cents(deal.bonus_director))) : 0
+  const fromVp       = deal.vp_id       ? Math.min(vp,       Math.max(0, cents(deal.bonus_vp)))       : 0
+  const fromCompany  = Math.max(0, cents(deal.bonus_company))
+  manager  = cents(manager  - fromManager)
+  director = cents(director - fromDirector)
+  vp       = cents(vp       - fromVp)
   // Who receives it — bonus_recipient: 'setter' (default), 'closer', or 'split'
   // (migration 044; bonus_split_pct = the setter's share, null = 50/50). Both
   // 'closer' and 'split' need a DISTINCT closer; on a solo deal the whole
@@ -150,17 +178,19 @@ export function dealAmounts(deal) {
     const recip = deal.bonus_recipient || 'setter'
     if (recip === 'split' && hasCloser) {
       const bsp = deal.bonus_split_pct == null ? 0.5 : Math.min(1, Math.max(0, num(deal.bonus_split_pct)))
-      bonusSetter = bonus * bsp
-      bonusCloser = bonus - bonusSetter
+      bonusSetter = cents(bonus * bsp)
+      bonusCloser = cents(bonus - bonusSetter)   // remainder, as above
     } else if (recip === 'closer' && hasCloser) bonusCloser = bonus
     else bonusSetter = bonus
-    setter += bonusSetter
-    closer += bonusCloser
+    setter = cents(setter + bonusSetter)
+    closer = cents(closer + bonusCloser)
   }
 
-  const repCommission = setter + closer
-  const overrides     = manager + director + vp
-  const totalCommission = repCommission + overrides
+  // Sums of whole-cent figures, wrapped to clear binary dust (0.01 + 0.02 is
+  // 0.030000000000000002), so a total can never disagree with its own parts.
+  const repCommission = cents(setter + closer)
+  const overrides     = cents(manager + director + vp)
+  const totalCommission = cents(repCommission + overrides)
 
   return {
     baseline, job, revenue: baseline, deduction, manualDeduction, dealerFee, financed,

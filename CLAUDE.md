@@ -57,6 +57,62 @@ setup + deploy steps.
    recompute commission inline (e.g. `job_price - baseline`) in a page or
    component. That bypasses overrides and the stored `*_amount` values synced
    from the sheet. The engine is the single source of truth:
+   - **MONEY IS PAID IN WHOLE CENTS, SO THE ENGINE RETURNS WHOLE CENTS —
+     `cents(v)` in commission.js is the ONE rounding rule.** It used to round
+     NOWHERE: every amount stayed a raw float and `fmt` rounded only at display.
+     A 50/50 split of a pool with odd cents is a HALF cent each, so both halves
+     displayed rounded UP while the whole displayed one cent less —
+     `$3,500.01 + $3,500.01` against a `$7,000.01` pool. Keaton reported it as
+     "many commissions pulling with 1 cent off... it only began recently", and
+     **recently is the clue: a WHOLE-DOLLAR price cannot produce a fractional
+     cent.** The drift starts the moment prices carry cents, or an odd baseline
+     meets the 3.75% office rate. Every demo deal is whole dollars, which is
+     exactly why `redesign-baseline.json` did not move and why 533 tests passed
+     straight through the bug — **the suite could not have caught it.**
+     - **THE SECOND SHARE IS THE REMAINDER, never its own multiplication.**
+       `rawCloser = cents(poolCents − rawSetter)`, which is what makes the two
+       add back to the pool to the cent; multiplying both sides and rounding
+       each is precisely how a cent appears from nowhere. Same shape for the
+       deduction split and the bonus split, matching the convention
+       `deductions.js` already used. **The odd cent therefore lands on the
+       FIRST share** — so the setter gains the spare cent of a POOL and
+       absorbs the spare cent of a DEDUCTION. One mechanism, opposite
+       beneficiaries; that is consistent, not a bug.
+     - **Each OVERRIDE rounds independently** — they are separate payments to
+       separate people, not a split of one pot — and `overrides` is the sum of
+       the rounded figures. Sums are wrapped in `cents()` too, because adding
+       cent-exact doubles leaves dust (`0.01 + 0.02` is `0.030000000000000002`).
+       Subtraction does not: 9M cent-pair subtractions produced none, so the
+       wrap on `computed.setter`/`closer` is uniform-by-policy rather than a
+       fault I found there.
+     - **It rounds half AWAY FROM ZERO**, because a rep pool goes negative when
+       a job sells below baseline and half a cent owed must round to a cent
+       owed — `Math.round(-0.5)` is `-0`, which would quietly forgive it. The
+       `1e-6` nudge absorbs binary error: `3500.005` is stored as
+       `3500.00499…`, so rounding the bare product gives `$3,500.00` for a
+       figure a person writes as `$3,500.01`.
+     - **`DealModal`'s live preview rounds the same way.** It computes
+       `dealerFee` / `totalDeduction` / `overrideGross` inline (a standing
+       violation of this convention, pre-existing), so rounding only the engine
+       would have left the editor reading a cent apart from the saved deal —
+       re-introducing the same drift one screen over. Its step-8 fixture was
+       regenerated ONLY after proving the delta is those five preview lines,
+       that all 6 named writers survive, and that `handleSubmit` and `saveDeal`
+       are byte-identical; the regeneration script refuses otherwise.
+     - **Already-paid deals now display a cent differently from what was
+       actually paid out** on the odd deal. Nothing is rewritten — this is
+       computed, not stored, and no write touches a locked run — but a July
+       pay statement reprinted today can read a cent off the cheque that went
+       out. Accepted: the alternative is leaving every future payout a cent
+       wrong.
+     - 9 assertions (`test/commission-cents.test.mjs`) including a 400-deal
+       deterministic sweep of the invariant rather than a handful of prices,
+       and a **whole-dollar control** proving ordinary money did not move.
+       Mutation-checked six ways. **One guard passed a mutation and was
+       sharpened**: unrounding the manager override changed nothing observable,
+       because the bonus pull re-rounds manager/director/vp a few lines later —
+       the test now asserts on `computed.*`, which is part of the return and
+       what `dealAudit` reads.
    - `repPool = job_price − baseline_revenue`, split between setter and closer.
    - Overrides = `baseline × pct` for manager/director/vp, but ONLY when that
      person is assigned — a stranded override %/amount with no manager/director/vp
