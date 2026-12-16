@@ -2184,15 +2184,20 @@ and the gap tallies are all still exactly as written:
   **An appointment with NO SETTER recorded counts as a LEAD ran, never a
   self-gen** (per Keaton) — the old rule credited the runner, which showed a
   closer 10 self-gen ran against 3 set. Same rule in `estimates.js`
-  (`leadEstimates`), so Goals/Home self-gen estimate counts follow. The
-  engine tallies these as `gaps.noSetter` / `noSetterRan` /
-  **`unmatchedSetter`** (the FIXABLE half: the feed DID send a setter name,
-  it just matched no profile — spelling, a nickname, someone off the roster,
-  or a name two profiles share, which resolves to NEITHER by design. The
-  row keeps the name in `setter_name` text while `setter_id` stays null, so
-  the Leads select read "— none —" and the name was invisible; it now shows
-  under the select as "feed: <name>"). The page flags all this in the amber
-  banner, and the link goes to `/leads?missing=info`.
+  (`leadEstimates`), so Goals/Home self-gen estimate counts follow. It is
+  still a SET for the company and for the office named on the row: dropping
+  it there undercounted Set and inflated the close ratio (`deals / setRan`).
+  It is not credited to a rep. It lands on the Unassigned team row — not on
+  `defaultTeamId` — so the team rows still add up to the company and a
+  stranger's appointments never move a real team's rate. The engine lists
+  the named ones on `gaps.unmatchedSetters` (the admin line on the
+  Dashboard, and `/api/analyst/site/data-issues`). A name two profiles share
+  still resolves to NEITHER. Matching itself is `rosterMatch.js`: RepCard
+  user id, then email, then an alias, then the normalized name. Rows
+  RepCard has deleted are `ignored` and drop out of every metric; likely
+  duplicates (same customer, same minute, created seconds apart) are
+  flagged and not auto-ignored. The Leads select still shows "feed: <name>"
+  under an empty setter. The link goes to `/leads?missing=info`.
   **The Leads page has ONE "Missing info" filter** (per Keaton — not one per
   field), backed by `hasGap`/`gapReasons` in `src/utils/leadGaps.js`: no
   setter, OR it RAN with no closer recorded, OR its time has passed and the

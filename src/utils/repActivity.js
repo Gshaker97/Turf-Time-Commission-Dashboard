@@ -103,6 +103,11 @@ export function repActivity(leads = [], deals = [], opts = {}) {
 
     const ran    = RAN_STATUSES.has(l.status)
     const setter = l.setter_id
+    // The distinct total is the group's own appointment count. An unmatched
+    // setter has no person row to land on, but the appointment still happened
+    // and the summary under the board must not drop it. Per-person columns
+    // below stay roster-only.
+    if (!seenAppts.has(l.id)) seenAppts.add(l.id)
     // An appointment that RAN is credited to whoever sat it; with no closer
     // recorded the setter sat their own. Same resolution as perfSummary.
     const ranBy  = l.closer_id || l.setter_id

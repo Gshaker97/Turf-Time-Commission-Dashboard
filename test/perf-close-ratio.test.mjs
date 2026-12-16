@@ -114,7 +114,10 @@ test('a no-show and a future booking no longer count against the close ratio', (
 test('a TEAM and the COMPANY divide by held, not booked', () => {
   const team = perf.teams.find(t => t.key === 'M').totals
   assert.equal(Math.round(team.heldCloseRate), 100, 'team: 2 deals of 2 held')
-  assert.equal(Math.round(perf.org.heldCloseRate), 100)
+  // L5 ran with no setter. The company denominator includes it; the team
+  // does not, because it is credited to no rep. 2 deals / 3 held.
+  assert.equal(perf.org.setRan, 3)
+  assert.equal(Math.round(perf.org.heldCloseRate), 67)
   // Against everything booked both would have read 2 of 4 = 50%.
   assert.equal(team.set, 4)
   assert.equal(team.deals, 2)

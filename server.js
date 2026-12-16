@@ -46,6 +46,9 @@ import {
   AUDIT_ITEM_KEYS, MANUAL_ITEM_KEYS,
 } from './src/utils/dealAudit7.js'
 import { dealNeedsReview } from './src/utils/needsReview.js'
+import { buildRosterIndex, matchRosterPerson } from './src/utils/rosterMatch.js'
+import { crmPerson, crmAppointmentDeleted, PERSON_PATHS } from './src/utils/leadIngest.js'
+import { appointmentIssues } from './src/utils/leadGaps.js'
 
 const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist')
 const SUPABASE_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '')
@@ -469,6 +472,16 @@ const LEAD_STATUSES = ['scheduled', 'completed', 'sold', 'no_show', 'canceled']
 // configuring it first. The admin's mapping still wins.
 const LEAD_DEFAULTS = {
   set_at: ['createdAt', 'created_at', 'dateCreated', 'created', 'date_set', 'setDate'],
+  // RepCard puts the rep on `user` / `setter`, not on a top-level
+  // setter_email. Without these, matching fell through to the exact name
+  // and "Zackary Fisher" never met "Zack Fisher" even when the emails
+  // matched. An admin mapping still wins — these run only when unset.
+  setter_email: PERSON_PATHS.setter.email,
+  setter_name: PERSON_PATHS.setter.name,
+  setter_user_id: PERSON_PATHS.setter.userId,
+  closer_email: PERSON_PATHS.closer.email,
+  closer_name: PERSON_PATHS.closer.name,
+  closer_user_id: PERSON_PATHS.closer.userId,
 }
 // Common CRM dispositions → our lifecycle. Anything unrecognized stays
 // 'scheduled' and keeps its raw text in `disposition` for review.
@@ -579,25 +592,24 @@ async function recordLastPayload(sample, key = 'lead_last_payload') {
 // ownerless. Names ("Garrison Shaker") do match, and the roster is small
 // enough to fetch whole. A name shared by two people resolves to NEITHER —
 // no owner beats the wrong owner.
-async function loadRosterResolver() {
-  const normName = (n) => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ')
-  const byEmail = {}, byName = {}
-  const dupes = new Set()
+async function loadRosterIndex() {
   const profs = await restGet('/rest/v1/profiles?select=id,name,email')
-  for (const p of profs) {
-    if (p.email) byEmail[String(p.email).toLowerCase()] = p.id
-    const n = normName(p.name)
-    if (!n) continue
-    if (byName[n] && byName[n] !== p.id) dupes.add(n)
-    byName[n] = p.id
-  }
-  for (const n of dupes) delete byName[n]
-  return (email, name) => {
-    const e = email ? String(email).trim().toLowerCase() : ''
-    if (e && byEmail[e]) return byEmail[e]
-    const n = normName(name)
-    return (n && byName[n]) || null
-  }
+  let aliases = [], userIds = {}
+  try {
+    const rows = await restGet('/rest/v1/app_settings?select=key,value&key=in.(roster_aliases,repcard_user_ids)')
+    for (const r of rows || []) {
+      if (r.key === 'roster_aliases' && Array.isArray(r.value)) aliases = r.value
+      if (r.key === 'repcard_user_ids' && r.value && typeof r.value === 'object' && !Array.isArray(r.value)) userIds = r.value
+    }
+  } catch { /* email and name still match when the setting isn't there yet */ }
+  return buildRosterIndex(profs, { aliases, userIds })
+}
+
+// (email, name, userId) → profile id, or null. Shared by the appointment
+// feed and the door-knock feed so the two can't resolve a rep differently.
+async function loadRosterResolver() {
+  const index = await loadRosterIndex()
+  return (email, name, userId) => matchRosterPerson(index, { email, name, userId })
 }
 
 // Our field ← whatever the admin mapped it to, else the same-named field.
@@ -639,16 +651,22 @@ async function ingestLeads(rawBody) {
   const rows = []
   const unmatched = []
   for (const i of items) {
-    const se = pick(i, 'setter_email'), ce = pick(i, 'closer_email')
-    const setterEmail = se ? String(se).trim().toLowerCase() : null
-    const closerEmail = ce ? String(ce).trim().toLowerCase() : null
-    const setterNamed = pick(i, 'setter_name')
-    const closerNamed = pick(i, 'closer_name')
-    const setterId = resolvePerson(setterEmail, setterNamed)
-    const closerId = resolvePerson(closerEmail, closerNamed)
-    if ((setterEmail || setterNamed) && !setterId) unmatched.push(setterNamed || setterEmail)
-    if ((closerEmail || closerNamed) && !closerId) unmatched.push(closerNamed || closerEmail)
+    const setter = crmPerson(i, 'setter', {
+      email: pick(i, 'setter_email'), name: pick(i, 'setter_name'), userId: pick(i, 'setter_user_id'),
+    })
+    const closer = crmPerson(i, 'closer', {
+      email: pick(i, 'closer_email'), name: pick(i, 'closer_name'), userId: pick(i, 'closer_user_id'),
+    })
+    const setterId = resolvePerson(setter.email, setter.name, setter.userId)
+    const closerId = resolvePerson(closer.email, closer.name, closer.userId)
+    const setterNamed = setter.name, setterEmail = setter.email
+    const closerNamed = closer.name, closerEmail = closer.email
+    if ((setterEmail || setterNamed || setter.userId) && !setterId) unmatched.push(setterNamed || setterEmail || setter.userId)
+    if ((closerEmail || closerNamed || closer.userId) && !closerId) unmatched.push(closerNamed || closerEmail || closer.userId)
     const extId = pick(i, 'external_id')
+    // A delete event with no id cannot be matched to a row, and inserting
+    // one would create a ghost appointment. Skip it.
+    if (crmAppointmentDeleted(i) && (extId == null || extId === '')) continue
     const rawStatus = pick(i, 'status')
     const disposition = pick(i, 'disposition') ?? rawStatus
 
@@ -686,9 +704,15 @@ async function ingestLeads(rawBody) {
     if (setterNamed || setterEmail) row.setter_name = setterNamed ?? setterEmail
     if (closerId) row.closer_id = closerId
     if (closerNamed || closerEmail) row.closer_name = closerNamed ?? closerEmail
+    // Deleted in RepCard: mark ignored so every metric drops it, and do not
+    // also write a status. `deleted` is not one of the lead statuses, and a
+    // normal outcome must not be wiped by the delete event's wording.
+    // ignored is only ever set, never cleared — a later update that doesn't
+    // say "deleted" leaves a human restore in place.
+    if (crmAppointmentDeleted(i)) row.ignored = true
     // Same rule for the outcome: most events carry an empty disposition, and
     // writing the 'scheduled' default from those would wipe a real Sold/Ran.
-    if (disposition != null && String(disposition).trim() !== '') {
+    else if (disposition != null && String(disposition).trim() !== '') {
       row.status = normalizeStatus(rawStatus, disposition, statusMap)
       row.disposition = disposition
     }
@@ -785,6 +809,7 @@ async function ingestFieldActivity(rawBody) {
   const summaries = [], knocks = [], unmatched = new Set(), skipped = [], detail = []
   for (const i of items) {
     const email = pick(i, 'rep_email'), name = pick(i, 'rep_name')
+    const repUserId = pick(i, 'rep_user_id') || crmPerson(i, 'setter', { email, name }).userId
     const who = name || email || '(no rep on the event)'
     // RepCard posts the same contact shape for every door interaction; only
     // events flagged as a knock count. No flag at all = trust the webhook.
@@ -792,7 +817,7 @@ async function ingestFieldActivity(rawBody) {
     if (flag !== null && ['0', 'false', 'no', 'n'].includes(String(flag).trim().toLowerCase())) {
       skipped.push('not a door knock'); detail.push({ who, did: 'skipped', why: 'not a door knock (knock flag was 0/false)' }); continue
     }
-    const profileId = resolvePerson(email, name)
+    const profileId = resolvePerson(email, name, repUserId)
     if ((email || name) && !profileId) unmatched.add(name || email)
     if (!profileId && !name && !email) { skipped.push('no rep on the event'); detail.push({ who, did: 'skipped', why: 'no rep name or email on the event' }); continue }
     const source = String(pick(i, 'source') || 'repcard')
@@ -5112,6 +5137,13 @@ analystRoute('/api/analyst/site/data-issues', 'site', (d, req) => {
     report_only: true,
     offset, returned: page.length, more, next_offset: more ? offset + limit : null,
     error: siteErr(d), rows: page,
+    // Appointments the Set total now keeps even when the setter matches
+    // nobody, plus likely duplicates (same customer, same minute, created
+    // seconds apart). Report only — nothing here ignores or deletes a row.
+    // The bundle's leads are the last 180 days.
+    appointments: appointmentIssues((siteOf(d).tables || {}).leads || [], {
+      nonRepNames: (siteOf(d).settings || {}).feed_non_reps || [],
+    }),
   }
 }, J)
 analystRoute('/api/analyst/site/goals', 'site', d => {

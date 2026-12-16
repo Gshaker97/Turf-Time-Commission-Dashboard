@@ -22,8 +22,12 @@
 //     stays a true count, which is what the org funnel uses.
 //     An appointment with NO SETTER recorded counts as a LEAD ran,
 //     never a self-gen (per Keaton) — we don't know who generated it, and
-//     assuming the runner did inflated closers' self-gen counts. Those rows
-//     are tallied as `noSetter` so the page can flag them for fixing.
+//     assuming the runner did inflated closers' self-gen counts. It still
+//     counts in the COMPANY and OFFICE Set totals: dropping it there is
+//     what undercounted Set and inflated the close ratio. It is not
+//     credited to a rep. It lands on the Unassigned team row so the team
+//     rows still add up to the company. Named unmatched setters are
+//     listed on `gaps.unmatchedSetters` for the admin indicator.
 //   • Field activity: day rows credit profile_id on activity_date.
 //   • A rep who moved teams mid-range appears under EACH team with only the
 //     work attributed there, so a team's total row always equals the sum of
@@ -194,12 +198,12 @@ function accumulate({ deals, leads, activity, teamCtx, from, to, defaultTeamId =
   const offices = new Map()          // office key (lc) → stats; '' = no office
   const teams = new Map()            // teamKey → { totals, reps: Map(repId → stats) }
   const unmatched = new Map()        // rep_name → doors (activity rows with no profile)
-  // Appointments we can't credit. `unmatchedSetter` is the FIXABLE case: the
-  // feed sent a setter NAME but it matched no profile (spelling, a nickname,
-  // someone off the roster, or a name two profiles share — which resolves to
-  // neither on purpose), so `setter_id` stayed null and every total ignores
-  // the person the CRM clearly recorded.
+  // Appointments whose setter matched no profile. They stay in the company
+  // and office Set totals (and on the Unassigned team row). `unmatchedSetter`
+  // counts the ones booked in this window that carried a name; the list is
+  // what the admin indicator prints. Known non-reps are not in it.
   const gaps = { noSetter: 0, noSetterRan: 0, unmatchedSetter: 0 }
+  const unmatchedSetters = new Map()
 
   const team = (k) => {
     if (!teams.has(k)) teams.set(k, { totals: newStats(), reps: new Map() })
@@ -332,7 +336,6 @@ function accumulate({ deals, leads, activity, teamCtx, from, to, defaultTeamId =
     if (ranIn && !l.setter_id && !isNonRep(l.setter_name, nonReps)) {
       gaps.noSetter += 1
       if (RAN_STATUSES.has(l.status)) gaps.noSetterRan += 1
-      if (String(l.setter_name || '').trim()) gaps.unmatchedSetter += 1
     }
     const setter = out(l.setter_id) ? null : l.setter_id
     const ran = RAN_STATUSES.has(l.status)
@@ -343,13 +346,49 @@ function accumulate({ deals, leads, activity, teamCtx, from, to, defaultTeamId =
       org.pastDue += 1
       if (setter) { const k = teamOf(setter, day); team(k).totals.pastDue += 1; rep(k, setter).pastDue += 1 }
     }
-    if (setIn && setter) {
-      const k = teamOf(setter, setDay)
-      org.set += 1; team(k).totals.set += 1; rep(k, setter).set += 1
-      // Of what they booked in this window, how much has run — a COHORT rate,
-      // counted whenever it ran. `sgRan / set` would mix two date bases now
-      // that the two columns key off different days.
-      if (ran) { org.setRan += 1; team(k).totals.setRan += 1; rep(k, setter).setRan += 1 }
+    // SET counts every non-ignored appointment booked in the window, matched
+    // or not. A matched setter is credited on their team. An unmatched one
+    // (no roster id — a nickname the matcher missed, or someone who is not
+    // on the roster at all) still counts in the company total and in the
+    // office named on the appointment, and on the Unassigned team row so
+    // the team rows keep summing to the company. It is NOT filed under
+    // defaultTeamId: that would hand a stranger's appointments to a real
+    // team and move that team's close ratio. An excluded profile's
+    // appointments stay out, the same as their deals.
+    if (setIn && !out(l.setter_id)) {
+      const off = office(l.office)
+      const k = setter ? teamOf(setter, setDay) : UNASSIGNED
+      const bump = (obj, key) => { obj[key] += 1 }
+      bump(org, 'set'); bump(off, 'set'); bump(team(k).totals, 'set')
+      const ot = officeTeam(off, k)
+      bump(ot.totals, 'set')
+      if (setter) {
+        bump(rep(k, setter), 'set')
+        bump(officeRep(off, setter), 'set')
+        bump(officeTeamRep(ot, setter), 'set')
+      }
+      // Of what was booked in this window, how much has run — a COHORT,
+      // counted whenever it ran. The close ratio divides by this, so an
+      // unmatched held appointment has to be in it or the rate inflates.
+      if (ran) {
+        bump(org, 'setRan'); bump(off, 'setRan'); bump(team(k).totals, 'setRan'); bump(ot.totals, 'setRan')
+        if (setter) {
+          bump(rep(k, setter), 'setRan')
+          bump(officeRep(off, setter), 'setRan')
+          bump(officeTeamRep(ot, setter), 'setRan')
+        }
+      }
+      if (!setter && !isNonRep(l.setter_name, nonReps)) {
+        const named = String(l.setter_name || '').trim()
+        if (named) {
+          gaps.unmatchedSetter += 1
+          const key = named.toLowerCase()
+          const cur = unmatchedSetters.get(key) || { name: named, set: 0, setRan: 0 }
+          cur.set += 1
+          if (ran) cur.setRan += 1
+          unmatchedSetters.set(key, cur)
+        }
+      }
     }
     // ASSIGNED: the closer's denominator. Every appointment on the calendar
     // with a day and time in range, any status, credited to whoever it was
@@ -398,6 +437,8 @@ function accumulate({ deals, leads, activity, teamCtx, from, to, defaultTeamId =
     rep(k, row.profile_id).activityRows.push(row)
   }
 
+  gaps.unmatchedSetters = [...unmatchedSetters.values()]
+    .sort((a, b) => b.set - a.set || a.name.localeCompare(b.name))
   return { org, offices, teams, unmatched, gaps }
 }
 

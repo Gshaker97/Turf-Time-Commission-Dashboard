@@ -10,6 +10,8 @@
 
 // RFC-ish CSV parse: handles quoted fields containing commas, newlines and
 // escaped ("") quotes.
+import { buildRosterIndex, matchRosterPerson } from './rosterMatch.js'
+
 export function parseCsv(text) {
   const rows = []
   let row = [], field = '', inQuotes = false
@@ -83,19 +85,35 @@ const toIso = (utc, local) => {
 const join = (a, b) => [a, b].map(x => String(x || '').trim()).filter(Boolean).join(' ') || null
 const clean = (v) => { const s = String(v ?? '').trim(); return s && s !== '+1' ? s : null }
 
-// rows → { leads, headers, unmatchedHeaders }. `profilesByEmail` maps a
-// lowercased email to a profile id so setter/closer attach on import;
-// `profilesByName` is the fallback for the common case where the CRM holds a
-// rep's personal address rather than their company one (same rule as the
-// webhook ingest in server.js — keep the two in step).
-const normName = (n) => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ')
-
-export function csvToLeads(text, profilesByEmail = {}, source = 'repcard', profilesByName = {}) {
-  const person = (email, name) => {
-    if (email && profilesByEmail[email]) return profilesByEmail[email]
-    const n = normName(name)
-    return (n && profilesByName[n]) || null
+// rows → { leads, headers, unmatchedHeaders }. People resolve through
+// rosterMatch.js — the same order as the webhook (user id, email, alias,
+// normalized name). Pass `opts.profiles` (the roster rows) so a nickname
+// still matches. The email/name maps remain for callers that only have those.
+function indexFromMaps(byEmail, byName, opts) {
+  if (Array.isArray(opts.profiles) && opts.profiles.length) {
+    return buildRosterIndex(opts.profiles, opts)
   }
+  const profiles = []
+  const byId = new Map()
+  for (const [email, id] of Object.entries(byEmail || {})) {
+    if (!id) continue
+    const row = byId.get(id) || { id, email: '', name: '' }
+    row.email = email
+    byId.set(id, row)
+  }
+  for (const [name, id] of Object.entries(byName || {})) {
+    if (!id) continue
+    const row = byId.get(id) || { id, email: '', name: '' }
+    row.name = name
+    byId.set(id, row)
+  }
+  for (const row of byId.values()) profiles.push(row)
+  return buildRosterIndex(profiles, opts)
+}
+
+export function csvToLeads(text, profilesByEmail = {}, source = 'repcard', profilesByName = {}, opts = {}) {
+  const index = indexFromMaps(profilesByEmail, profilesByName, opts || {})
+  const person = (email, name) => matchRosterPerson(index, { email, name })
   const table = parseCsv(text)
   if (table.length < 2) return { leads: [], headers: [], missing: ['No data rows found'] }
   const headers = table[0].map(h => String(h).trim())
