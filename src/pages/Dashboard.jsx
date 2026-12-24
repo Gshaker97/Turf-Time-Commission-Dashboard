@@ -848,7 +848,6 @@ export default function Dashboard() {
   // table): office-team qualifies itself with the office, since nothing
   // else next to those is saying which one.
   const scopeName = node && node.level !== 'company' ? (node.fullTitle || node.title) : null
-  const label = 'text-[13px] font-semibold text-bank-fa uppercase tracking-wider mb-1'
   const groupTone = { company: WARN, team: 'var(--tx)', rep: 'var(--mu)' }
   const BOARD_COLS = [['revenue', 'Revenue'], ['totalRevenue', 'Total Revenue'], ['setForOthers', 'Set Deals'], ['selfGen', 'Self-Gen'], ['leadCloses', 'Leads Closed'], ['commission', 'Commission'], ['name', 'Rep']]
   const isBoard = grouping === 'rep' && (node?.level === 'company' || node?.level === 'office')
@@ -954,8 +953,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
         <KpiFigure label="Revenue"
           value={fmt(totals.baseline)}    valueLabel="Baseline"
-          value2={fmt(totals.totalPrice)} value2Label="Job Price"
-          sub="Baseline = company's cost basis"
+          value2={fmt(totals.totalPrice)} value2Label="job price"
           trend={<Trend cur={totals.baseline} prev={prevPeriod ? prevTotals.baseline : null} suffix="baseline vs prev" />} />
         {/* The caption used to read "Total price − baseline", which is the
             GROSS rep pool — but the figure is `repCommission`, already NET of
@@ -969,52 +967,56 @@ export default function Dashboard() {
         <KpiFigure label="Avg Comm %" value={`${totals.avgCommPct.toFixed(1)}%`} sub="Of baseline, after deductions"
           trend={<Trend cur={totals.avgCommPct} prev={prevPeriod ? prevTotals.avgCommPct : null} />} />
         <KpiFigure label="Total Deals" value={totals.deals.toString()}
+          sub="Canceled and hidden excluded"
           trend={<Trend cur={totals.deals} prev={prevPeriod ? prevTotals.deals : null} />} />
         <KpiFigure label="Avg Deal Size" className="sm:col-span-2 md:col-span-1"
           value={fmt(totals.avgDeal)} valueLabel="Baseline"
-          value2={fmt(totals.avgJob)} value2Label="Job Price"
+          value2={fmt(totals.avgJob)} value2Label="job price"
           trend={<Trend cur={totals.avgDeal} prev={prevPeriod ? prevTotals.avgDeal : null} suffix="baseline vs prev" />} />
       </div>
 
       {/* ── Monthly Goal ── */}
       <Card>
-        <div className="flex items-start justify-between gap-3 mb-3">
-          <div className="min-w-0">
-            <h3 className="text-[15px] font-bold text-bank-tx">
-              {monthlyGoal.month} Revenue Goal
-              {scopeName && ` — ${scopeName}`}
-            </h3>
-            <p className="text-[13px] text-bank-mu mt-0.5">
+        {/* ONE LINE, A BAR, ONE LINE — per goal.
+            This card was 341px tall on a 13" laptop (43% of the window) for
+            two progress bars, which pushed the team breakdown this page
+            exists for 166px below the fold. The three stacked label/value
+            blocks (revenue / goal / remaining) each cost a caption line and
+            a value line; they read just as well across one row.
+
+            EVERY FIGURE IS STILL HERE, including the month's revenue. It
+            looks like a repeat of the Revenue tile above, and at the default
+            MTD range it is — but the tile follows the DATE RANGE while this
+            follows the MONTH, so on any other range they are different
+            numbers and dropping this one would lose the month entirely. */}
+        <div className="flex items-baseline justify-between gap-x-3 gap-y-1 flex-wrap">
+          <h3 className="text-[15px] font-bold text-bank-tx min-w-0">
+            {monthlyGoal.month} Revenue Goal
+            {scopeName && ` — ${scopeName}`}
+            <span className="text-[13px] font-normal text-bank-mu ml-2">
               {monthlyGoal.isCustom ? 'Custom goal' : 'Auto: 3-month avg ×1.1'}
-            </p>
-          </div>
-          <div className="text-[28px] md:text-[32px] font-bold leading-none tabular-nums" style={{ color: monthlyGoal.pct >= 100 ? POS : 'var(--tx)' }}>
+            </span>
+          </h3>
+          <div className="text-[24px] md:text-[28px] font-bold leading-none tabular-nums" style={{ color: monthlyGoal.pct >= 100 ? POS : 'var(--tx)' }}>
             {monthlyGoal.pct.toFixed(1)}%
           </div>
         </div>
 
-        <div className="flex flex-wrap items-end gap-4 md:gap-8 mb-4">
-          <div>
-            <p className={label}>Month Revenue</p>
+        <div className="mt-2"><Bar pct={monthlyGoal.pct} gold /></div>
+
+        <div className="flex items-center justify-between gap-x-3 gap-y-1 flex-wrap mt-2">
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
             {/* The one gold number on this page. */}
-            <p className="text-[28px] md:text-[34px] font-bold leading-none tabular-nums" style={{ color: 'var(--gold-tx)' }}>{fmt(monthlyGoal.curRevenue)}</p>
-          </div>
-          <div className="text-bank-line text-xl mb-1" aria-hidden="true">/</div>
-          <div>
-            <p className={label}>Goal</p>
+            <span className="text-[22px] md:text-[26px] font-bold leading-none tabular-nums" style={{ color: 'var(--gold-tx)' }}>{fmt(monthlyGoal.curRevenue)}</span>
+            <span className="text-[13px] text-bank-fa">of</span>
             <GoalEditor editing={editingGoal} value={goalInput} onChange={setGoalInput} onBlur={handleGoalBlur}
               onSave={saveGoal} onCancel={cancelGoalEdit} onReset={resetGoal} canEdit={canEditThisGoal} startEdit={startEditGoal}
               isCustom={monthlyGoal.isCustom} amount={monthlyGoal.goal} status={saveStatus} />
           </div>
-          <div className="ml-auto text-right">
-            <p className={label}>Remaining</p>
-            <p className="text-[16px] font-bold text-bank-mu tabular-nums">
-              {monthlyGoal.pct >= 100 ? 'Goal Hit! 🎉' : fmt(Math.max(0, monthlyGoal.goal - monthlyGoal.curRevenue))}
-            </p>
-          </div>
+          <p className="text-[13px] font-semibold text-bank-mu tabular-nums">
+            {monthlyGoal.pct >= 100 ? 'Goal Hit! 🎉' : `${fmt(Math.max(0, monthlyGoal.goal - monthlyGoal.curRevenue))} to go`}
+          </p>
         </div>
-
-        <Bar pct={monthlyGoal.pct} gold />
 
         {/* ── Weekly Goal (always the current week, Sun–Sat) ──
             COMPANY SCOPE ONLY. `app_settings.weekly_goal` is a single
@@ -1022,43 +1024,34 @@ export default function Dashboard() {
             bar would be that team's while the target stayed the company's —
             a comparison that looks precise and means nothing. */}
         {isCompany(scope) && (
-        <div className="mt-4 pt-4 border-t border-bank-line">
-          <div className="flex items-start justify-between gap-3 mb-2">
-            <div className="min-w-0">
-              <h4 className="text-[13px] md:text-[14px] font-semibold text-bank-tx">
-                This Week ({weeklyGoal.label})
-                {scopeName && ` — ${scopeName}`}
-              </h4>
-              <p className="text-[13px] text-bank-mu mt-0.5">
+        <div className="mt-3 pt-3 border-t border-bank-line">
+          <div className="flex items-baseline justify-between gap-x-3 gap-y-1 flex-wrap">
+            <h4 className="text-[13px] md:text-[14px] font-semibold text-bank-tx min-w-0">
+              This Week ({weeklyGoal.label})
+              {scopeName && ` — ${scopeName}`}
+              <span className="text-[13px] font-normal text-bank-mu ml-2">
                 {weeklyGoal.isCustom ? 'Custom weekly goal' : 'Auto: monthly goal ÷ weeks'}
-              </p>
-            </div>
-            <div className="text-[20px] md:text-[24px] font-bold leading-none tabular-nums" style={{ color: weeklyGoal.pct >= 100 ? POS : 'var(--tx)' }}>
+              </span>
+            </h4>
+            <div className="text-[18px] md:text-[20px] font-bold leading-none tabular-nums" style={{ color: weeklyGoal.pct >= 100 ? POS : 'var(--tx)' }}>
               {weeklyGoal.pct.toFixed(1)}%
             </div>
           </div>
 
-          <div className="flex flex-wrap items-end gap-4 md:gap-8 mb-3">
-            <div>
-              <p className={label}>Week Revenue</p>
-              <p className="text-[18px] md:text-[20px] font-bold text-bank-tx tabular-nums">{fmt(weeklyGoal.curRevenue)}</p>
-            </div>
-            <div className="text-bank-line text-lg mb-0.5" aria-hidden="true">/</div>
-            <div>
-              <p className={label}>Goal</p>
+          <div className="mt-2"><Bar pct={weeklyGoal.pct} height="h-2" /></div>
+
+          <div className="flex items-center justify-between gap-x-3 gap-y-1 flex-wrap mt-2">
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
+              <span className="text-[16px] md:text-[18px] font-bold text-bank-tx tabular-nums">{fmt(weeklyGoal.curRevenue)}</span>
+              <span className="text-[13px] text-bank-fa">of</span>
               <GoalEditor size="sm" editing={editingWeekGoal} value={weekGoalInput} onChange={setWeekGoalInput} onBlur={handleWeekGoalBlur}
                 onSave={saveWeekGoal} onCancel={cancelWeekGoalEdit} onReset={resetWeekGoal} canEdit={canEditGoal} startEdit={startEditWeekGoal}
                 isCustom={weeklyGoal.isCustom} amount={weeklyGoal.goal} status={weekSaveStatus} />
             </div>
-            <div className="ml-auto text-right">
-              <p className={label}>Remaining</p>
-              <p className="text-[14px] font-bold text-bank-mu tabular-nums">
-                {weeklyGoal.pct >= 100 ? 'Goal Hit! 🎉' : fmt(Math.max(0, weeklyGoal.goal - weeklyGoal.curRevenue))}
-              </p>
-            </div>
+            <p className="text-[13px] font-semibold text-bank-mu tabular-nums">
+              {weeklyGoal.pct >= 100 ? 'Goal Hit! 🎉' : `${fmt(Math.max(0, weeklyGoal.goal - weeklyGoal.curRevenue))} to go`}
+            </p>
           </div>
-
-          <Bar pct={weeklyGoal.pct} height="h-2" />
         </div>
         )}
       </Card>

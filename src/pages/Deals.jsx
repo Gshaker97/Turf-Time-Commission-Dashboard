@@ -528,23 +528,28 @@ export default function Deals() {
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
         <KpiCard label="Revenue"
           value={fmt(kpis.baseline)}       valueLabel="Baseline"
-          value2={fmt(kpis.totalJobPrice)} value2Label="Job Price" />
-        <KpiCard label="Commissions"   value={fmt(kpis.totalComm)} gold />
+          value2={fmt(kpis.totalJobPrice)} value2Label="job price" />
+        <KpiCard label="Commissions"   value={fmt(kpis.totalComm)} gold
+          sub="Setter + closer, after deductions" />
         <KpiCard label="Deals"         value={kpis.total}
-          sub={kpis.canceled > 0 ? `${kpis.canceled} canceled · ${kpis.canceledPct.toFixed(kpis.canceledPct < 10 ? 1 : 0)}%` : undefined} />
+          sub={kpis.canceled > 0 ? `${kpis.canceled} canceled · ${kpis.canceledPct.toFixed(kpis.canceledPct < 10 ? 1 : 0)}%` : 'Matching these filters'} />
         <KpiCard label="Avg Comm" value={fmt(kpis.avgComm)} sub={`${kpis.avgMarkupPct.toFixed(1)}% markup`} />
         <div className="sm:col-span-2 md:col-span-1">
           <KpiCard label="Avg Deal"
             value={fmt(kpis.avgBaseline)} valueLabel="Baseline"
-            value2={fmt(kpis.avgDeal)}    value2Label="Job Price" />
+            value2={fmt(kpis.avgDeal)}    value2Label="job price" />
         </div>
       </div>
 
       {/* Staging tabs — VP/admin only. New & re-signed deals wait in "Needs
           review" until the commission gets its gold check, then they join
           All deals. */}
-      {canStage && (
-        <div className="flex items-center gap-2 flex-wrap">
+      {/* The tabs, the row count and Export share ONE row. They were three
+          stacked blocks, and on a 13" laptop the first deal row sat at y 631
+          of an 800px window — every row above the table was costing a deal. */}
+      <div ref={tableTopRef} className="flex items-center gap-x-3 gap-y-2 flex-wrap scroll-mt-4">
+        {canStage && (
+          <>
           <PillGroup role="tablist">
             <Pill onClick={() => setReviewTab('review')} active={reviewTab === 'review'} className="flex items-center gap-1.5">
               Needs review
@@ -565,17 +570,18 @@ export default function Deals() {
                 : '🎉 Nothing to review — every deal is verified and complete.'}
             </span>
           )}
-        </div>
-      )}
+          </>
+        )}
 
-      <div ref={tableTopRef} className="flex items-center justify-between gap-3 flex-wrap scroll-mt-4">
-        <p className="text-[13px] text-bank-mu tabular-nums">
-          {shownDeals.length > 0 && <>Showing <span className="text-bank-tx">{pagerProps.from.toLocaleString()}–{pagerProps.to.toLocaleString()}</span> of <span className="text-bank-tx">{shownDeals.length.toLocaleString()}</span></>}
-        </p>
-        <SecondaryButton onClick={exportDeals} disabled={!shownDeals.length}
-          title={`Export all ${shownDeals.length.toLocaleString()} deals in view to a CSV — every page, not just this one`}>
-          <Download size={14} /> Export CSV
-        </SecondaryButton>
+        <div className="flex items-center gap-3 ml-auto">
+          <p className="text-[13px] text-bank-mu tabular-nums">
+            {shownDeals.length > 0 && <>Showing <span className="text-bank-tx">{pagerProps.from.toLocaleString()}–{pagerProps.to.toLocaleString()}</span> of <span className="text-bank-tx">{shownDeals.length.toLocaleString()}</span></>}
+          </p>
+          <SecondaryButton onClick={exportDeals} disabled={!shownDeals.length}
+            title={`Export all ${shownDeals.length.toLocaleString()} deals in view to a CSV — every page, not just this one`}>
+            <Download size={14} /> Export CSV
+          </SecondaryButton>
+        </div>
       </div>
 
       <DealTable

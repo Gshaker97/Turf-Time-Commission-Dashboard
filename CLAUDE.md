@@ -4150,6 +4150,85 @@ privilege escalation dressed as a settings field. Never put a secret in
   so row rendering, reveal and revoke are unit-tested on the server side
   instead.
 
+## Vertical budget: the chrome above the data (Dec 2026)
+
+Per Keaton, from an approved before/after mockup. A screen audit at 1280×800
+(a 13″ laptop — where payroll actually gets run) and 1440×900, measured with
+`getBoundingClientRect` rather than judged by eye. Three changes, each traced
+to a number; everything else was checked and deliberately left alone.
+
+- **THE KPI ROW STRETCHES TO ITS TALLEST CARD, so a card with less to say is
+  padded with nothing.** Measured on Deals: every card 171px, with **100px
+  dead in Commissions and in Deals** and 77px in Avg Comm, because Revenue and
+  Avg Deal carried five lines (label, figure, label, figure, label) against
+  their two. `KpiFigure`'s `value2` now rides in the CAPTION — one headline
+  plus "Baseline · $127,200.00 job price" — and the short cards gained the
+  one-line caption they never had. Row: **171px → 114px, dead space 100px →
+  19px, uniform across all five.**
+  - **Which figure is the headline follows convention #1**: revenue is ALWAYS
+    `baseline_revenue`, and `job_price` is the secondary figure. That is why
+    the pair collapses this way round and not the other.
+  - **The caption WRAPS; it must never truncate.** The old pair carried
+    `truncate` on each figure, which is what rendered "$40,500.00" as
+    "$40,50…" on an iPad — a truncated number reads as a real, smaller one.
+    The headline now has the whole tile to itself, so that failure is gone
+    rather than relocated.
+  - **"Baseline = company's cost basis" came off the Dashboard's Revenue
+    card.** With the caption now reading "Baseline · …" directly under the
+    figure, it was a second explanation of the same word, and it alone made
+    that card 60px taller than its neighbours — which is the exact fault the
+    change exists to remove.
+- **DEALS: 631px of chrome before the first deal.** At 1280×800 the first row
+  sat at y 631 of an 800px window — 79% chrome — with **2 of 12 rows visible**.
+  Four stacked blocks came first, and the date range was stated **three times**
+  (the preset pill, the from/to fields, and a "Filtered by" chip repeating it).
+  - The four `All ___` selects (rep / status / office / payment) fold into one
+    **Filters** button carrying a COUNT; the panel holds `RepPickList` and the
+    three selects. **The preset pills do NOT fold** — they were put on screen
+    deliberately (quick-click like the Dashboard, no hidden sliders toggle),
+    and hiding them is a change this file has already reverted once.
+  - The custom from → to moved onto row 2 beside search (`DateRangeFilter`
+    gets `showCustom={false}`; the shared component is untouched, so the
+    Dashboard is unaffected).
+  - **The date chip is gone from the chip row**; the rep/status/office/payment
+    chips STAY. The date now has two controls showing it and a chip was the
+    third. The field chips are what make a filter set from a column header
+    visible and undoable up top, which is why that row still exists at all —
+    it just renders only when a field filter is on, which is not the common case.
+  - Tabs, the row count and Export CSV share ONE row instead of three.
+  - Result: **first row y 631 → 464 at 1280 (2 rows → 4), → 444 at 1440 (6
+    rows)**. The cost is one click to reach the four selects; everything is
+    still reachable and nothing was removed.
+- **THE DASHBOARD GOAL CARD WAS 341px — 43% of a 13″ window — for two
+  progress bars**, which left the team breakdown the page exists for **166px
+  below the fold**. Each goal is now one title line (with the custom/auto note
+  inline), the bar, then one figures line (`$X of [GoalEditor]` … `$Y to go`).
+  **341px → 236px, and the first team row moved from y 966 to y 780 — above
+  the fold.**
+  - **EVERY FIGURE IS STILL THERE, including the month's revenue.** The audit
+    flagged `$66,600.00` printed twice above the fold (Revenue tile at y 281,
+    "Month revenue" at y 598) and the first plan was to drop the second one.
+    **That was wrong and was reversed before shipping**: the tile follows the
+    DATE RANGE while the goal follows the MONTH, so they coincide only on the
+    default MTD preset. On any other range they are different numbers and
+    dropping it would lose the month entirely. The duplication is real at MTD
+    and is the honest price of keeping both correct.
+  - `GoalEditor` is unchanged and still inline-editable in place.
+- **Checked and deliberately NOT changed**: Payroll (the rebuilt run card,
+  "Before you pay" and the payee table are the strongest screens here), the
+  deals table itself, My Card's phone-shaped column on a laptop (a documented
+  trade), and the preset pills. **No contrast or overflow problem exists** —
+  one `$0k` label measures pure black but sits at `top: -20000px`, which is
+  Recharts' off-screen text-measuring node and is not a bug. The 9–29px
+  sideways scroll at 360px is the shared layout's top-bar user menu (`w-48` in
+  `Layout.jsx`), present on untouched pages too.
+- Verified: 545 tests pass, build clean, and a sweep of Deals + Dashboard at
+  **360 / 390 / 430 / 768 / 820 / 1024 / 1280 / 1440 / 1920** with zero page
+  errors, zero overflow from 768 up and **no money figure clipped at any
+  width**. The Filters panel was driven in the browser: it opens, picking
+  Status = Paid filters the table, the chip appears and the button reads
+  "Filters 1".
+
 ## Build / verify
 
 - `npm install && npm run build` should pass with zero warnings (prebuild
