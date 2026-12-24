@@ -110,27 +110,27 @@ export function KpiFigure({ label, value, color, sub, trend, value2, valueLabel,
   return (
     <div style={{ ...SURFACE.card, borderRadius: 14 }} className={`p-4 min-w-0 ${className}`}>
       <div className="text-[13px] uppercase tracking-wider text-bank-fa font-semibold mb-1.5 leading-tight">{label}</div>
-      {value2 != null ? (
-        // A PAIR OF FIGURES STACKS WHEN IT CANNOT SIT SIDE BY SIDE.
-        // `flex-wrap` was already here and could never fire: both children
-        // were `min-w-0`, so instead of wrapping they SHRANK and the
-        // `truncate` on each figure took over — "$40,500.00" rendered as
-        // "$40,50…" on an iPad (measured: needs 137px, had 100). A truncated
-        // number is worse than no number; it reads as a real, smaller figure.
-        // A min-width just over a full money string is what lets the wrap
-        // happen, and on its own line each figure gets the whole tile.
-        <div className="flex flex-wrap items-start gap-x-5 gap-y-1 min-w-0">
-          <div className="min-w-[9rem] flex-1">
-            <div className={`${big} font-bold leading-none truncate tabular-nums`} style={{ color: color || 'var(--tx)' }}>{value}</div>
-            {valueLabel && <div className="text-[13px] text-bank-fa mt-1 truncate">{valueLabel}</div>}
-          </div>
-          <div className="min-w-[9rem] flex-1">
-            <div className={`${big} font-bold leading-none truncate tabular-nums text-bank-mu`}>{value2}</div>
-            {value2Label && <div className="text-[13px] text-bank-fa mt-1 truncate">{value2Label}</div>}
-          </div>
+      <div className={`${big} font-bold leading-none truncate tabular-nums`} style={{ color: color || 'var(--tx)' }}>{value}</div>
+      {value2 != null && (
+        // THE SECOND FIGURE RIDES IN THE CAPTION, NOT AS A SECOND HEADLINE.
+        // Two big figures side by side made this the tallest card in the row,
+        // and because the row stretches to its tallest, the short cards were
+        // left more than half empty — measured at 171px tall with 100px of
+        // nothing in Commissions and in Deals. One headline plus a caption
+        // brings the row from 171px to about 78px with both numbers intact.
+        // Which figure is the headline follows convention #1: "revenue" is
+        // ALWAYS baseline_revenue, and job price is the secondary figure.
+        //
+        // It WRAPS rather than truncates. The old pair carried `truncate` on
+        // each figure, which rendered "$40,500.00" as "$40,50…" on an iPad —
+        // a truncated number reads as a real, smaller one, which is the worst
+        // way this can fail. The headline now has the whole tile to itself.
+        <div className="text-[13px] text-bank-fa mt-1.5 tabular-nums">
+          {valueLabel}
+          {valueLabel && ' · '}
+          <span className="text-bank-mu">{value2}</span>
+          {value2Label && ` ${value2Label}`}
         </div>
-      ) : (
-        <div className={`${big} font-bold leading-none truncate tabular-nums`} style={{ color: color || 'var(--tx)' }}>{value}</div>
       )}
       {trend && <div className="mt-1.5">{trend}</div>}
       {sub && <div className="text-[13px] text-bank-mu mt-1">{sub}</div>}
