@@ -14,16 +14,37 @@
 //                  or 'lead_bonus' (setter full, closer a part share on top).
 // ============================================================
 import { fmt, isCanceled, isHidden, countsInTotals } from './commission.js'
-import { teamOfSale, teamLabel, headIdSet, countsInHeadcount } from './team.js'
+import { teamOfSale, teamLabel, headIdSet, countsInHeadcount, saleOwnerId } from './team.js'
 
 export const COMP_TYPES = [
   { key: 'individual', label: 'Individual' },
   { key: 'team',       label: 'Team' },
   { key: 'squads',     label: 'Grouped Teams' },
   { key: 'team_avg',   label: 'Team Average (per rep)' },
-  { key: 'company',    label: 'Company-wide' },
+  { key: 'company',    label: 'Company-wide — everyone ranked' },
+  { key: 'org',        label: 'Company goal — everyone combined' },
   { key: 'matchup',    label: 'Head-to-head' },
 ]
+
+// ── THE COMPANY GOAL (type 'org') ─────────────────────────────────────────
+// Per Keaton: "the goal is sell x revenue, and the target is for everyone
+// combined to get us there. So its not individuals trying to hit it, its
+// everyone working towards one goal."
+//
+// IT IS A TYPE, NOT A GOAL MODE, and that follows the same split the locker
+// note below spells out: `type` answers WHO competes, `goal_mode` answers HOW
+// winning works. This changes who — there is exactly ONE entrant and it is the
+// company — so it composes with `target` and `locker` for free and inherits
+// rounds, the drill-down, Present mode and the exports untouched.
+//
+// It sits beside the EXISTING 'company' type rather than replacing it. That
+// one builds its entrants from the roster and ranks each person on their own
+// deals; this one has no ranking at all. Two different contests that both
+// involve the whole company, which is why both labels now say which is which.
+export const isOrgGoal = (comp) => comp?.type === 'org'
+// One entrant, one id. It is a literal rather than a profile id because the
+// entrant is not a person — nothing should ever resolve it against `users`.
+export const ORG_ENTRANT_ID = 'org'
 // A per-rep-average contest: scores are "metric ÷ reps", not raw totals.
 export const perRepComp = (comp) => comp?.type === 'team_avg'
 export const COMP_METRICS = [
@@ -284,6 +305,84 @@ function teamScore(managerId, deals, users, comp) {
   return { score: total, revenue }
 }
 
+// THE COMPANY'S OWN TOTAL — every deal that counts, counted ONCE, at full
+// value. No credit multiplier is applied, for the same reason team scoring
+// doesn't apply one: `lead_bonus` pays the setter a full credit AND the closer
+// a part share on top, so a handed-over lead is worth 1.5 deals to an
+// individual board. On an ORG total that would report more revenue than the
+// company actually sold, and the figure has to match the Dashboard.
+//
+// `credit_mode` still narrows WHICH deals qualify, but only `self_gen` means
+// anything here: at org level there is no team to be inside or outside of, so
+// setter / closer / both all resolve to "everything that sold".
+//
+// Note it does NOT read setter_id or closer_id to decide inclusion. A deal
+// whose setter never matched the roster (060) still sold, so it still counts —
+// dropping it would put the card a deal below the Dashboard with no
+// explanation.
+function orgScore(deals, comp) {
+  const soloOnly = (comp.credit_mode || 'both') === 'self_gen'
+  let total = 0, revenue = 0, count = 0
+  for (const d of deals) {
+    if (!scores(d, comp)) continue   // canceled / hidden / contest-excluded don't count
+    if (soloOnly && d.closer_id && d.closer_id !== d.setter_id) continue
+    total   += dealValue(d, comp.metric)
+    revenue += Number(d.baseline_revenue) || 0
+    count++
+  }
+  return { score: total, revenue, count, total }
+}
+
+// WHO PUT WHAT INTO THE COMPANY'S NUMBER — owner-credited, so the parts add
+// up to the whole EXACTLY. `saleOwnerId` is the site's one ownership rule
+// (setter, falling back to the closer when no setter is recorded), which is
+// also what the Dashboard's Revenue column uses, so a rep's line here equals
+// their line there.
+//
+// Deliberately NOT each person's `personScore`: those apply credit modes and
+// can count one deal on two rows, so the contributions would sum past the
+// total the bar is measuring. A list that doesn't add up is worse than no
+// list on a card whose whole subject is one shared number.
+//
+// The consequence, which the card says out loud: a rep who only CLOSES other
+// people's leads shows a small figure here. That is the honest reading of
+// "whose deal is it", and the Dashboard's Total Revenue column is where the
+// closer's involvement is credited.
+export function orgContributors(deals, users = [], comp = {}, opts = {}) {
+  const soloOnly = (comp.credit_mode || 'both') === 'self_gen'
+  const hidden = opts.hiddenIds
+  const byId = new Map()
+  let unassigned = { score: 0, revenue: 0, count: 0 }
+  for (const d of deals) {
+    if (!scores(d, comp)) continue
+    if (soloOnly && d.closer_id && d.closer_id !== d.setter_id) continue
+    const value = dealValue(d, comp.metric)
+    const rev = Number(d.baseline_revenue) || 0
+    const owner = saleOwnerId(d)
+    if (!owner) { unassigned.score += value; unassigned.revenue += rev; unassigned.count++; continue }
+    const row = byId.get(owner) || { id: owner, score: 0, revenue: 0, count: 0 }
+    row.score += value; row.revenue += rev; row.count++
+    byId.set(owner, row)
+  }
+  const rows = [...byId.values()].map(r => ({
+    ...r, name: users.find(u => u.id === r.id)?.name ?? 'Unknown',
+    ghost: !!users.find(u => u.id === r.id)?.ghost,
+  }))
+  // A ghost's deals stay in the company total — only their NAME is withheld
+  // from non-admins, the same rule every other board follows. So their row is
+  // folded into Unassigned rather than dropped, or the list would stop adding
+  // up for exactly the people who can't see why.
+  const visible = []
+  for (const r of rows) {
+    if (hidden && hidden.size && hidden.has(r.id)) {
+      unassigned.score += r.score; unassigned.revenue += r.revenue; unassigned.count += r.count
+    } else visible.push(r)
+  }
+  visible.sort((a, b) => b.score - a.score)
+  if (unassigned.count > 0) visible.push({ id: '__unassigned', name: 'Unassigned', ...unassigned })
+  return visible
+}
+
 // Whether a team is credited for a deal under the chosen mode (ignores cancel).
 function teamCounts(deal, ids, comp) {
   const setterIn = ids.has(deal.setter_id)
@@ -506,7 +605,11 @@ export function competitionEntryDeals(comp, entrantId, deals = [], users = [], o
   const avgExcluded = new Set(comp.excluded_ids || [])
   for (const d of deals) {
     if (!inWindow(d, comp)) continue
-    const credit = comp.type === 'team'
+    const credit = comp.type === 'org'
+      // Every deal in the window is the company's, at full value — the same
+      // rule orgScore counts by, so the drill-down adds up to the card.
+      ? (((comp.credit_mode || 'both') === 'self_gen' && d.closer_id && d.closer_id !== d.setter_id) ? 0 : 1)
+      : comp.type === 'team'
       ? (teamCounts(d, ids, comp) ? 1 : 0)
       : comp.type === 'squads'
         ? (side && sideCounts(d, side, comp, opts.teamCtx) ? 1 : 0)
@@ -546,7 +649,11 @@ export function competitionStandings(comp, deals = [], users = [], opts = {}) {
   const nameOf = (id) => users.find(u => u.id === id)?.name ?? '—'
   const hidden = opts.hiddenIds
   let entrants = []
-  if (comp.type === 'company') {
+  if (comp.type === 'org') {
+    // ONE entrant, and it is not a person. There is nothing to rank and
+    // nothing to pick — the company is the whole field.
+    entrants = [{ id: ORG_ENTRANT_ID, name: 'Everyone' }]
+  } else if (comp.type === 'company') {
     entrants = users.filter(u => ['rep', 'manager', 'director', 'vp'].includes(u.role)).map(u => ({ id: u.id, name: u.name }))
   } else if (comp.type === 'team' || comp.type === 'team_avg') {
     entrants = (comp.participant_ids || []).map(id => ({ id, name: teamLabel(users.find(u => u.id === id)) }))
@@ -563,7 +670,9 @@ export function competitionStandings(comp, deals = [], users = [], opts = {}) {
   // ONE scorer call, parameterised by the competition — so the second metric a
   // mixed locker needs is the SAME engine run again with `metric` swapped,
   // never a second definition of scoring that could drift from this one.
-  const runScore = (e, c) => c.type === 'team'
+  const runScore = (e, c) => c.type === 'org'
+    ? orgScore(deals, c)
+    : c.type === 'team'
     ? teamScore(e.id, deals, users, c)
     : c.type === 'squads'
       ? sideScore((c.sides || []).find(s => s.id === e.id) || {}, deals, c, opts.teamCtx)
@@ -707,6 +816,9 @@ export function myEntryMatcher(comp, profileId, myTeamKey = null, managerId = nu
   const sides = comp.sides || []
   return (entry) => {
     if (!entry) return false
+    // EVERYONE is in a company goal — that is the entire point of it, and it
+    // is what puts the contest on every rep's "Your spot" strip and My Card.
+    if (comp.type === 'org') return entry.id === ORG_ENTRANT_ID
     if (entry.id === profileId) return true
     if (comp.type === 'team') return managerId != null && entry.id === managerId
     if (comp.type === 'team_avg') return entry.id === myTeamKey && !left.has(profileId)

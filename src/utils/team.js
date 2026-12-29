@@ -217,3 +217,100 @@ export function teamOfSale(ownerId, saleDate, usersById, heads, changesByProfile
   // pre-move deals under Garrison after Garrison's last direct moved).
   return k === 'unassigned' ? mgrId : k
 }
+
+// ── RECRUITING BRANCHES (migration 068) ───────────────────────────────────
+// Order ONE team column so a recruit sits directly under whoever brought them
+// in — one indent deep, and never deeper.
+//
+// Per Keaton: "everyone who is non-recruited rep, i would want in the same
+// line as Jordan, not indented. Then every person who is recruited by someone
+// on the team, has the indent but its not a growing staircase."
+//
+// So `depth` is 0 or 1 and NOTHING ELSE. A recruit's own recruits stay at
+// depth 1, listed immediately beneath them; `by` names the recruiter, because
+// once the indent stops growing the card is the only thing left carrying the
+// chain. A first- and a second-generation recruit look alike at a glance and
+// you read the name to tell them apart — that trade was made deliberately, to
+// fix the width of a column that sits five across a screen.
+//
+// THIS IS NOT THE REPORTS-TO TREE. `manager_id` decides which column someone
+// is in and drives teams, overrides and attribution; this only orders the
+// people already in that column, and changes no number anywhere.
+//
+// Three cases all collapse to "top line", which is what makes an empty column
+// render exactly as it does today:
+//   • nobody recruited them,
+//   • their recruiter is not in this column — a deactivated recruiter sits in
+//     the drawer, so their people fall back to the main line, which is the
+//     rule Keaton asked for and comes free rather than needing its own branch,
+//   • they are in a recruiting CYCLE, which has no top and would otherwise
+//     drop them off the chart entirely.
+export function recruitBranches(people = []) {
+  const byId = new Map(people.map(u => [u.id, u]))
+
+  // Walk up to the top of someone's chain. Returns null when the chain loops,
+  // which is the only way the walk can fail to terminate.
+  const terminates = (u) => {
+    const seen = new Set([u.id])
+    let cur = u
+    while (cur.recruited_by && byId.has(cur.recruited_by)) {
+      if (seen.has(cur.recruited_by)) return false
+      cur = byId.get(cur.recruited_by)
+      seen.add(cur.id)
+    }
+    return true
+  }
+  const recruiterOf = (u) => {
+    const r = u.recruited_by ? byId.get(u.recruited_by) : null
+    if (!r || r.id === u.id || !terminates(u)) return null
+    return r
+  }
+
+  const kids = new Map()
+  const tops = []
+  people.forEach((u, i) => {
+    // THE FIRST PERSON IS ALWAYS A ROOT. The caller pins the team lead there,
+    // and a lead nested under one of their own reps — which a stray
+    // recruited_by would do — reads as a broken chart rather than as data.
+    const r = i === 0 ? null : recruiterOf(u)
+    if (!r) { tops.push(u); return }
+    if (!kids.has(r.id)) kids.set(r.id, [])
+    kids.get(r.id).push(u)
+  })
+
+  const out = []
+  const done = new Set()
+  const downline = (u) => {
+    for (const k of kids.get(u.id) || []) {
+      if (done.has(k.id)) continue
+      done.add(k.id)
+      out.push({ user: k, depth: 1, by: byId.get(k.recruited_by) || null })
+      downline(k)   // their own recruits follow them, STILL at depth 1
+    }
+  }
+  for (const u of tops) {
+    if (done.has(u.id)) continue
+    done.add(u.id)
+    out.push({ user: u, depth: 0, by: null })
+    downline(u)
+  }
+  return out
+}
+
+// Would setting `recruiterId` as `personId`'s recruiter close a loop? The
+// database can only refuse someone recruiting THEMSELVES (068's CHECK); a
+// longer ring (A→B→A) has to be caught before the write, because a cycle has
+// no top and the chart would simply stop listing everyone in it.
+export function wouldLoop(personId, recruiterId, people = []) {
+  if (!personId || !recruiterId) return false
+  if (personId === recruiterId) return true
+  const byId = new Map(people.map(u => [u.id, u]))
+  const seen = new Set([personId])
+  let cur = byId.get(recruiterId)
+  while (cur) {
+    if (seen.has(cur.id)) return true
+    seen.add(cur.id)
+    cur = cur.recruited_by ? byId.get(cur.recruited_by) : null
+  }
+  return false
+}

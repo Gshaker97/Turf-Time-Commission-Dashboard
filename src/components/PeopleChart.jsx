@@ -3,7 +3,7 @@ import {
   Search, Plus, KeyRound, UserPlus, Pencil, Trash2, UserCheck, UserMinus, ShieldCheck,
   ChevronDown, GripVertical, MoreHorizontal, CalendarClock, ArrowRightLeft,
 } from 'lucide-react'
-import { changeDay, headIdSet, teamLabel, isFlex, isAway } from '../utils/team'
+import { changeDay, headIdSet, teamLabel, isFlex, isAway, recruitBranches } from '../utils/team'
 import { fmtDay } from '../utils/teamMove'
 import { SURFACE, GOLD_WASH, Input, PrimaryButton, SecondaryButton, IconButton } from '../components/ui'
 
@@ -176,43 +176,83 @@ export default function PeopleChart({
   const moveTargets = teams.map(t => ({ value: t.head.id, label: teamLabel(t.head) }))
 
   // ── One person card ──
-  function Person({ u, inTeam = true }) {
+  // THREE BANDS, NOT ONE WRAPPING LINE. The name used to share a line with up
+  // to six chips, so on the people carrying the most information — a manager
+  // who is also an admin, a flex rep with no login — the chips shoved the name
+  // around and it landed at a different x on every row. Giving the chips their
+  // own band pins the name; the card grew 44px → 52px as a consequence of
+  // that, not as the goal (per Keaton: "the squares a little small and
+  // crowded"). Every badge that existed before still renders.
+  //
+  // `depth` is 0 or 1 and comes from `recruitBranches` (068). At depth 1 the
+  // row carries a gold trunk and an elbow back to the recruiter above it, and
+  // drops its top border — a full-width rule there reads as a flat list and
+  // drowns the branch.
+  function Person({ u, inTeam = true, depth = 0, by = null, branchEnd = false }) {
     const isHead = heads.has(u.id)
     const since = sinceByProfile[u.id]
     const soon = upcomingByProfile[u.id]
     const isDragging = dragging === u.id
     const menuOpen = menuFor === u.id
+    const branched = depth > 0
+    const TRUNK = 'color-mix(in srgb, var(--gold) 45%, transparent)'
     return (
-      <div className={`group relative border-t border-bank-line first:border-t-0 ${isDragging ? 'opacity-35' : ''}`}>
-        <div className={`flex items-center gap-2 px-2 py-2 min-h-[44px] ${draggable(u) ? 'cursor-grab active:cursor-grabbing' : ''}`} {...dragProps(u)}>
+      <div className={`group relative ${branched ? '' : 'border-t border-bank-line first:border-t-0'} ${isDragging ? 'opacity-35' : ''}`}
+        style={branched ? { paddingLeft: 22 } : undefined}>
+        {branched && (
+          <>
+            {/* The trunk. The LAST row of a branch stops at its own elbow, so
+                the line ends in an L instead of running off into nothing. */}
+            <span aria-hidden="true" style={{ position: 'absolute', left: 9, top: 0, width: 2, background: TRUNK,
+              ...(branchEnd ? { height: 28 } : { bottom: 0 }) }} />
+            <span aria-hidden="true" style={{ position: 'absolute', left: 9, top: 27, width: 12, height: 2, background: TRUNK }} />
+          </>
+        )}
+        <div className={`flex items-start gap-2.5 px-2 py-2.5 min-h-[44px] ${draggable(u) ? 'cursor-grab active:cursor-grabbing' : ''}`} {...dragProps(u)}>
           {draggable(u)
-            ? <GripVertical size={12} className="text-bank-fa flex-shrink-0 hidden md:block" />
+            ? <GripVertical size={12} className="text-bank-fa flex-shrink-0 hidden md:block mt-2.5" />
             : <span className="w-3 flex-shrink-0 hidden md:block" />}
-          <div className={`rounded-full flex items-center justify-center text-[12px] font-bold flex-shrink-0 ${isHead ? 'w-[34px] h-[34px] text-bank-gold-tx' : 'w-[30px] h-[30px] text-bank-mu'}`}
+          <div className={`rounded-full flex items-center justify-center text-[12px] font-bold flex-shrink-0 mt-0.5 ${isHead ? 'w-[36px] h-[36px]' : 'w-[32px] h-[32px]'} ${isHead ? 'text-bank-gold-tx' : 'text-bank-mu'}`}
             style={isHead ? GOLD_WASH : SURFACE.well}>
             {initialsOf(u.name)}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 flex-wrap">
+            {/* BAND 1 — the name, and the role when it isn't a plain rep. */}
+            <div className="flex items-baseline gap-1.5 flex-wrap">
               {/* Names WRAP rather than truncate — a roster where you can't read
                   who's who is useless. Only the email/since subline clips. */}
-              <span className={`text-[13px] leading-tight break-words ${isHead ? 'font-bold text-bank-tx' : 'font-semibold text-bank-tx'}`}>{u.name}</span>
+              <span className={`text-[13.5px] leading-tight break-words ${isHead ? 'font-bold text-bank-tx' : 'font-semibold text-bank-tx'}`}>{u.name}</span>
               {(!inTeam || u.role !== 'rep') && <span className={`text-[12px] font-bold uppercase tracking-wide ${ROLE_COLOR[u.role] || 'text-bank-mu'}`}>{u.role}</span>}
-              {u.is_admin && u.role !== 'admin' && (
-                <span className="inline-flex items-center gap-0.5 text-[12px] font-bold uppercase tracking-wide px-1 rounded text-bank-tx" style={badge('var(--tx)')}>
-                  <ShieldCheck size={9} /> admin
-                </span>
-              )}
-              {u.sales_role && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded" style={badge('var(--pos)')}>{u.sales_role}</span>}
-              {/* ON the team but not IN its rep count (migration 062). Flex is
-                  permanent, away is temporary and carries its return date. */}
-              {isFlex(u) && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded" style={badge('var(--gold-tx)')}>flex</span>}
-              {isAway(u) && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded" style={badge(WARN)}>
-                away{u.away_until ? ` · back ${fmtDay(u.away_until)}` : ''}</span>}
-              {u.ghost && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded text-bank-mu" style={badge('var(--mu)')}>ghost</span>}
-              {!u.auth_id && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded" style={badge(WARN)}>no login</span>}
             </div>
-            <p className="text-[13px] text-bank-fa truncate mt-0.5">
+            {/* BAND 2 — every status chip, on its own line so it can never
+                move the name. Rendered only when there is something to say. */}
+            {(u.is_admin && u.role !== 'admin') || u.sales_role || isFlex(u) || isAway(u) || u.ghost || !u.auth_id ? (
+              <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                {u.is_admin && u.role !== 'admin' && (
+                  <span className="inline-flex items-center gap-0.5 text-[12px] font-bold uppercase tracking-wide px-1 rounded text-bank-tx" style={badge('var(--tx)')}>
+                    <ShieldCheck size={9} /> admin
+                  </span>
+                )}
+                {u.sales_role && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded" style={badge('var(--pos)')}>{u.sales_role}</span>}
+                {/* ON the team but not IN its rep count (migration 062). Flex is
+                    permanent, away is temporary and carries its return date. */}
+                {isFlex(u) && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded" style={badge('var(--gold-tx)')}>flex</span>}
+                {isAway(u) && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded" style={badge(WARN)}>
+                  away{u.away_until ? ` · back ${fmtDay(u.away_until)}` : ''}</span>}
+                {u.ghost && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded text-bank-mu" style={badge('var(--mu)')}>ghost</span>}
+                {!u.auth_id && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded" style={badge(WARN)}>no login</span>}
+              </div>
+            ) : null}
+            {/* BAND 3 — who brought them in, then the e-mail or join date.
+                Once the indent stops growing, this name is the ONLY thing
+                carrying the chain: a second-generation recruit sits at the
+                same depth as a first, and `by` is how you tell them apart. */}
+            <p className="text-[13px] text-bank-fa truncate mt-1">
+              {/* FIRST NAME, with the full one on hover. "by Jeremy Gillon ·
+                  mattj@turftime.com" pushed the e-mail out of a column that is
+                  one of five across — measured, it truncated to "matt…". */}
+              {by && <span className="text-bank-gold-tx" title={`Recruited by ${by.name}`}>by {by.name.split(' ')[0]}</span>}
+              {by && ' · '}
               {isHead ? u.email : (since ? `since ${fmtDay(since)}` : u.email)}
             </p>
             {/* Where they're GOING, when a move is already scheduled. */}
@@ -328,20 +368,35 @@ export default function PeopleChart({
           )}
           <span className="text-[13px] font-bold text-bank-mu px-2 py-0.5 rounded-full flex-shrink-0 tabular-nums" style={SURFACE.raise}>{people.length}</span>
         </div>
-        {!closed && (
-          <div>
-            {head && match(head) && <Person u={head} inTeam={false} />}
-            {isOver && (
-              <div className="m-2 h-10 rounded-lg flex items-center justify-center text-[13px] font-semibold text-bank-gold-tx"
-                style={{ ...GOLD_WASH, borderStyle: 'dashed' }}>
-                Drop to move to {head ? head.name : 'Unassigned'}
-              </div>
-            )}
-            {shown.length === 0 && !isOver
-              ? <p className="px-3 py-3 text-[13px] text-bank-mu text-center">{amber ? 'Everyone has a team.' : 'No reps yet — drag someone here.'}</p>
-              : shown.map(u => <Person key={u.id} u={u} />)}
-          </div>
-        )}
+        {!closed && (() => {
+          // RECRUITING BRANCHES (068). The lead is passed FIRST because
+          // `recruitBranches` always treats the first entry as a root — a
+          // stray recruited_by on a head would otherwise hang the whole
+          // column off one of their own reps.
+          const headIn = head && match(head)
+          const rows = recruitBranches(headIn ? [head, ...shown] : shown)
+          const rest = headIn ? rows.slice(1) : rows
+          // A branch's LAST row ends the trunk in an L. Read from the next
+          // row rather than from the engine: where the line stops is a
+          // drawing question, not a fact about the roster.
+          const endsBranch = (i) => rest[i + 1]?.depth !== 1
+          return (
+            <div>
+              {headIn && <Person u={head} inTeam={false} />}
+              {isOver && (
+                <div className="m-2 h-10 rounded-lg flex items-center justify-center text-[13px] font-semibold text-bank-gold-tx"
+                  style={{ ...GOLD_WASH, borderStyle: 'dashed' }}>
+                  Drop to move to {head ? head.name : 'Unassigned'}
+                </div>
+              )}
+              {rest.length === 0 && !isOver
+                ? <p className="px-3 py-3 text-[13px] text-bank-mu text-center">{amber ? 'Everyone has a team.' : 'No reps yet — drag someone here.'}</p>
+                : rest.map((r, i) => (
+                    <Person key={r.user.id} u={r.user} depth={r.depth} by={r.by} branchEnd={r.depth === 1 && endsBranch(i)} />
+                  ))}
+            </div>
+          )
+        })()}
       </div>
     )
   }
