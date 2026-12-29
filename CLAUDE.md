@@ -2792,6 +2792,118 @@ min/max; day = `knock_at AT TIME ZONE 'America/Phoenix'`).
   Deactivated people stay listed in their team's section (dimmed) — never
   filtered out of `fetchUsers`, since their deals still count everywhere.
 
+## Recruiting branches on the org chart (migration 068, Dec 2026)
+
+Per Keaton: "I need it to work with branches now, so if someone has recruited
+someone, they show up under that person. In the reps fields we need a to a user
+pick with recruited by as well." Plus: "the squares a little small and
+crowded." Mocked and revised four times before a line of code was written.
+
+**IT IS A SECOND TREE OVER THE SAME PEOPLE.** `manager_id` says who you answer
+to — it decides which COLUMN you are in and drives teams, overrides and
+attribution. `recruited_by` says who brought you in, and decides only where
+you sit INSIDE that column. A person has both, and both are "above" them, so
+one chart cannot nest both. What makes this cheap is a fact Keaton supplied:
+**a recruit is always on their recruiter's team**, so the branch never has to
+reach across a column.
+
+- **ONE INDENT. NEVER TWO.** `recruitBranches(people)` in `utils/team.js`
+  returns `[{ user, depth, by }]` where depth is 0 or 1 and nothing else, per
+  Keaton: "everyone who is non-recruited rep, i would want in the same line as
+  Jordan, not indented. Then every person who is recruited by someone on the
+  team, has the indent but its not a growing staircase."
+  - **The top line is the lead PLUS everyone nobody recruited.** That is what
+    makes an EMPTY column render exactly as it does today — so this shipped
+    with no backfill and gets filled in a person at a time.
+  - A recruit's own recruits stay at depth 1, listed under them. So a
+    second-generation recruit sits at the same depth as a first and **the
+    `by <name>` line on the card is the only thing carrying the chain**. That
+    trade was made deliberately, with the alternative on screen: these columns
+    sit five across, and a staircase costs 20px a level forever. Three
+    treatments were drawn (flat / two-step / full staircase) and Keaton picked
+    this, which is none of them — he described it after seeing all three.
+  - **`by` is the FIRST name**, full name on hover. "by Jeremy Gillon ·
+    mattj@turftime.com" pushed the e-mail out of the column — measured, it
+    truncated to "matt…".
+- **Three cases all collapse to "top line", which is why the leave rule needed
+  no code of its own**: nobody recruited them; their recruiter is not in this
+  column; or they are in a recruiting CYCLE. The second one IS Keaton's rule —
+  "when a recruiter leaves, the person recruited should just fall back in the
+  main line with the team. They would not be recruited by someone anymore" —
+  because a deactivated person is in the drawer, so the lookup misses and they
+  render at the top level. **He changed his mind on this**: the first answer
+  was "move up to their recruiter", and the clarification replaced it.
+  - **THE STORED VALUE SURVIVES — only the display rule changes.** Keaton said
+    they "would not be recruited by someone anymore", and the visible result is
+    exactly that, but clearing the column would destroy who actually brought
+    someone in, which is unrecoverable and is precisely the history the first
+    recruiting payout will need. Reactivating restores the branch.
+- **A CYCLE HAS NO TOP, so a naive walk silently drops EVERYONE in the ring
+  off the chart.** `recruitBranches` detects a non-terminating chain and puts
+  those people on the top line instead. `wouldLoop(personId, recruiterId,
+  people)` catches it on the way IN: the modal filters anyone whose own chain
+  runs through the person being edited OUT of the picker, so a ring cannot be
+  chosen at all. 068's CHECK only covers self-recruitment — a one-step ring is
+  the only half SQL can see cheaply.
+- **THE FIRST ENTRY IS ALWAYS A ROOT.** The caller passes the lead first; a
+  stray `recruited_by` on a head would otherwise hang the entire column off
+  one of their own reps, which reads as a broken chart rather than as data.
+- **It changes NO number.** Not the column's rep count, not the team, not a
+  dollar. Nesting is display only, and the column header — team name, count,
+  drop target for drag-to-move — is untouched.
+- **GUARDED FROM DAY ONE, unlike `sales_role` (061).** Keaton on whether it
+  pays: "Not yet, but it will." A field that will eventually move money must
+  never have been self-editable, or the history behind the first payout is
+  worthless. It joins role / is_admin / ghost / roster_status in
+  `guard_profile_columns()`, and 068 re-asserts that function carrying forward
+  032's `auth.uid() IS NULL` service bypass **verbatim** — dropping that line
+  breaks login creation again.
+
+**The card: three bands, not one wrapping line.** The crowding was never size.
+The name shared a line with up to six chips, so on the people carrying the most
+information — a manager who is also an admin, a flex rep with no login — the
+chips shoved the name and it landed at a different x on every row. Now: name
+(+ role when not a plain rep), then the chips on their own line, then who
+recruited them and the e-mail or join date. The row grew 44px → 52px as a
+consequence of that, not as the goal. **Every badge that existed still
+renders.**
+
+**Surfaces.** One new field, "Recruited By", beside "Reports To" in the
+Add/Edit person form — a `PersonPicker` (exported from DealModal), not a
+`<select>`, for the reason the deal editor switched: a 23-person roster opens a
+list most of the height of a laptop screen with no way to filter it. The list
+offers every ACTIVE person except the one being edited and anyone a pick would
+loop through. `fetchUsers` is `select('*')` so the column arrives with no db.js
+change.
+
+- 11 engine assertions (`test/recruitBranches.test.mjs`), each paired with a
+  control so none passes vacuously, mutation-checked four ways: restoring the
+  staircase, dropping recruits whose recruiter is missing, removing the cycle
+  guard, and letting the lead nest under a rep each fail named tests.
+  **573 tests pass.**
+- Browser pass on the real chart (5 assertions) and on the picker end to end
+  (5 more): the field renders, the picker opens and filters, the selection
+  saves, and the chart then shows "by Colt". The indent assertion measures
+  `getBoundingClientRect().left` and asserts **exactly two x positions** across
+  the whole column — a top line and one indent — which is what pins "never a
+  staircase" to the rendered page rather than to the engine.
+- **Two probe bugs worth remembering**, both of which looked like code faults:
+  a seeding script ate the trailing comma off three `demoData.js` lines, so the
+  browser was silently testing a STALE bundle while the build error scrolled
+  past; and `p.locator('text=Colt Niznik').last()` clicked the CHART BEHIND THE
+  MODAL rather than the dropdown option, which read as "the save doesn't work".
+  **Scope a locator to `[role=dialog]` when a modal is open**, and read the
+  build output before believing a browser result.
+- The step-8 `user-modal` fixture failed honestly and was regenerated only
+  after proving the delta: one line replaced by its extended self, three added
+  (the field through BLANK, load and save), all three named writers intact.
+- Demo mode seeds three recruits on Jordan's team (Matt and Dayton under
+  Jeremy, John under Cody) so the branch — including the second generation —
+  is exercisable without a database.
+- **Open, and it does not block anything**: when a RECRUITER moves teams, do
+  their recruits move with them? The chart renders either way. It matters the
+  day recruiting starts paying.
+
 ## Permissions model — who can SEE vs CHANGE
 
 **Editing data anywhere is admin-only** (`isAdmin` from `useAuth()` = the `admin`

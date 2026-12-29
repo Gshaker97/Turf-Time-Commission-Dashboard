@@ -1,6 +1,6 @@
 const BLANK = {
   name: '', email: '', role: 'rep', company_name: 'Turf Time',
-  manager_id: '', director_id: '', vp_id: '',
+  manager_id: '', director_id: '', vp_id: '', recruited_by: '',
   is_admin: false, ghost: false,
   sales_role: '',
   roster_status: 'counted', away_until: '',
@@ -22,6 +22,7 @@ export default function UserModal({ user, allUsers = [], teamChanges = [], onSav
         ...BLANK,
         ...user,
         manager_id:  user.manager_id  ?? '',
+        recruited_by: user.recruited_by ?? '',
         director_id: user.director_id ?? '',
         vp_id:       user.vp_id       ?? '',
         is_admin:    user.is_admin    ?? false,
@@ -63,6 +64,7 @@ export default function UserModal({ user, allUsers = [], teamChanges = [], onSav
     await onSave({
       ...form,
       manager_id:  form.manager_id  || null,
+      recruited_by: form.recruited_by || null,
       director_id: form.director_id || null,
       vp_id:       form.vp_id       || null,
       sales_role:  form.sales_role  || null,

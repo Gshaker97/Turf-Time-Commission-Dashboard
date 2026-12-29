@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { X } from 'lucide-react'
 import { userAdmin, userAdminConfigured } from '../lib/db'
+import { PersonPicker } from './DealModal'
+import { wouldLoop } from '../utils/team'
 import { SURFACE, GOLD_WASH, FieldLabel, Input, Select, PrimaryButton, SecondaryButton, IconButton, DateField } from '../components/ui'
 
 const ROLES = ['rep', 'manager', 'director', 'vp', 'admin']
@@ -29,7 +31,7 @@ const Toggle = ({ on, onClick, label }) => (
 
 const BLANK = {
   name: '', email: '', role: 'rep', company_name: 'Turf Time',
-  manager_id: '', director_id: '', vp_id: '',
+  manager_id: '', director_id: '', vp_id: '', recruited_by: '',
   is_admin: false, ghost: false,
   sales_role: '',
   roster_status: 'counted', away_until: '',
@@ -51,6 +53,7 @@ export default function UserModal({ user, allUsers = [], teamChanges = [], onSav
         ...BLANK,
         ...user,
         manager_id:  user.manager_id  ?? '',
+        recruited_by: user.recruited_by ?? '',
         director_id: user.director_id ?? '',
         vp_id:       user.vp_id       ?? '',
         is_admin:    user.is_admin    ?? false,
@@ -92,6 +95,7 @@ export default function UserModal({ user, allUsers = [], teamChanges = [], onSav
     await onSave({
       ...form,
       manager_id:  form.manager_id  || null,
+      recruited_by: form.recruited_by || null,
       director_id: form.director_id || null,
       vp_id:       form.vp_id       || null,
       sales_role:  form.sales_role  || null,
@@ -110,6 +114,14 @@ export default function UserModal({ user, allUsers = [], teamChanges = [], onSav
   // directly by a director (e.g. Garrison). Drives Team-page grouping, goal
   // permissions, and (managers only) the deal's manager-override default.
   const leads     = [...managers, ...directors, ...vps]
+  // Anyone on the roster can have recruited anyone — it is not a role, so the
+  // list is not filtered by one. Only two people are left out: the person
+  // being edited (068's CHECK refuses self-recruitment anyway) and anyone
+  // whose own chain already runs through them, which would close a ring.
+  // A ring has no top, so `recruitBranches` would stop listing EVERYONE in it
+  // — the whole branch would quietly vanish off the chart.
+  const recruiters = allUsers.filter(u =>
+    u.id !== user?.id && u.active !== false && !wouldLoop(user?.id, u.id, allUsers))
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end md:items-center md:justify-center md:p-4">
@@ -195,6 +207,25 @@ export default function UserModal({ user, allUsers = [], teamChanges = [], onSav
                 {leads.map(u => <option key={u.id} value={u.id}>{u.name} ({u.role})</option>)}
               </Sel>
               <p className="text-[13px] text-bank-fa mt-1">Their team lead — a manager, director, or VP. Groups them on the Team page and lets that person set their goals. Manager overrides on deals only apply when this is a manager.</p>
+            </Field>
+            {/* RECRUITED BY (068) — a SECOND tree over the same people, and
+                deliberately next to Reports To because the two get read
+                together and are constantly confused. Reports To decides which
+                column someone is in and pays overrides; this only decides
+                where they sit inside that column, and pays nothing yet.
+                A PersonPicker rather than a <select>: the roster outgrew
+                dropdowns, same reason the deal editor switched. */}
+            <Field label="Recruited By">
+              <PersonPicker
+                value={form.recruited_by}
+                onChange={(id) => set('recruited_by', id || '')}
+                users={recruiters}
+                placeholder="Nobody — came in on their own"
+              />
+              <p className="text-[13px] text-bank-fa mt-1">
+                Who brought them into the company. They&rsquo;ll sit under that person on the People chart.
+                Leave it blank for anyone who came in on their own — they stay on the team&rsquo;s main line.
+              </p>
             </Field>
             <Field label="Assigned Director">
               <Sel value={form.director_id} onChange={e => set('director_id', e.target.value)}>
