@@ -587,7 +587,7 @@ async function recordLastPayload(sample, key = 'lead_last_payload') {
 
 // Resolve people by email, FALLING BACK TO NAME — shared by every CRM feed.
 // A CRM identifies a rep by their login there, which is usually a personal
-// address (garrison.shaker@gmail.com) — not the company email on our
+// address (firstname.lastname@gmail.com) — not the company email on our
 // roster. So email alone matched nobody and every feed event arrived
 // ownerless. Names ("Garrison Shaker") do match, and the roster is small
 // enough to fetch whole. A name shared by two people resolves to NEITHER —
