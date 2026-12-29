@@ -188,6 +188,15 @@ export default function PeopleChart({
   // row carries a gold trunk and an elbow back to the recruiter above it, and
   // drops its top border — a full-width rule there reads as a flat list and
   // drowns the branch.
+  // An e-mail is ONE word to the browser, so left to itself it breaks at
+  // whatever character runs out of room — "firstname.lastname15@gmail.co / m".
+  // A <wbr> at the @ offers the one break a person would choose, and is
+  // ignored entirely when the address already fits.
+  const Email = ({ v }) => {
+    const i = (v || '').indexOf('@')
+    return i < 0 ? <>{v}</> : <>{v.slice(0, i)}<wbr />{v.slice(i)}</>
+  }
+
   function Person({ u, inTeam = true, depth = 0, by = null, branchEnd = false }) {
     const isHead = heads.has(u.id)
     const since = sinceByProfile[u.id]
@@ -247,13 +256,26 @@ export default function PeopleChart({
                 Once the indent stops growing, this name is the ONLY thing
                 carrying the chain: a second-generation recruit sits at the
                 same depth as a first, and `by` is how you tell them apart. */}
-            <p className="text-[13px] text-bank-fa truncate mt-1">
-              {/* FIRST NAME, with the full one on hover. "by Jeremy Gillon ·
-                  mattj@turftime.com" pushed the e-mail out of a column that is
-                  one of five across — measured, it truncated to "matt…". */}
-              {by && <span className="text-bank-gold-tx" title={`Recruited by ${by.name}`}>by {by.name.split(' ')[0]}</span>}
-              {by && ' · '}
-              {isHead ? u.email : (since ? `since ${fmtDay(since)}` : u.email)}
+            {/* IT WRAPS, IT NEVER TRUNCATES. The roster's real addresses are
+                long personal gmail ones — measured at 184px against a 168px
+                branched cell — so "firstname.lastname15@gmail.c…" was the normal
+                case, not the exception. A width-based fix (bigger column,
+                smaller type) only moves the threshold; wrapping removes it,
+                whatever the address or the window.
+                FIRST NAME for the recruiter, full one on hover, so the common
+                case still fits on one line. */}
+            {/* The recruiter gets its OWN line rather than "by Cody · <email>".
+                Once the e-mail wraps, a mid-sentence separator ends up
+                stranded at the end of a line — "by Cody ·" with nothing after
+                it. Two lines also put the new, scarce fact above the oldest,
+                least useful one. */}
+            {by && (
+              <p className="text-[13px] text-bank-gold-tx mt-1 leading-snug" title={`Recruited by ${by.name}`}>
+                by {by.name.split(' ')[0]}
+              </p>
+            )}
+            <p className={`text-[13px] text-bank-fa break-words leading-snug ${by ? 'mt-0.5' : 'mt-1'}`}>
+              <Email v={isHead ? u.email : (since ? `since ${fmtDay(since)}` : u.email)} />
             </p>
             {/* Where they're GOING, when a move is already scheduled. */}
             {soon && (
