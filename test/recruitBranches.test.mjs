@@ -15,7 +15,7 @@
 //     silently drop every person in it off the chart.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { recruitBranches, wouldLoop } from '../src/utils/team.js'
+import { recruitBranches, wouldLoop, recruiterLabels } from '../src/utils/team.js'
 
 const P = (id, by = null) => ({ id, name: id, recruited_by: by })
 const shape = (rows) => rows.map(r => `${'  '.repeat(r.depth)}${r.user.id}`)
@@ -113,4 +113,62 @@ test('wouldLoop catches a ring before it is written', () => {
   assert.ok(!wouldLoop('c', 'a', people), 'c already descends from a — re-pointing is fine')
   assert.ok(!wouldLoop('d', 'a', [...people, P('d')]), 'a fresh recruit is fine')
   assert.ok(!wouldLoop('a', null, people), 'clearing it is always fine')
+})
+
+// ── WHICH ROWS PRINT "by <name>" ──────────────────────────────────────────
+// Per Keaton: "dont need the label of who recruited them since thats already
+// show by their line." The branch elbow points at the row directly above, so
+// the label is redundant for a first-generation recruit — which is almost
+// everyone. It has to survive for the one case the single indent cannot draw.
+test('a first-generation recruit prints no label — the line already says it', () => {
+  const rows = recruitBranches([P('jordan'), P('jeremy'), P('matt', 'jeremy'), P('dayton', 'jeremy')])
+  const labels = recruiterLabels(rows.slice(1), rows[0].user)
+  assert.deepEqual(labels.map(b => b?.id ?? null), [null, null, null],
+    'jeremy sits above matt, matt above dayton — but both were recruited by jeremy')
+  // The control: the ENGINE still knows, it is only the drawing that is quiet.
+  assert.equal(rows.find(r => r.user.id === 'dayton').by.id, 'jeremy')
+})
+
+test('a SECOND-generation recruit still prints it — nothing else names them', () => {
+  // cody recruited john; john recruited seth. Both render at depth 1, so the
+  // row above seth is john's SIBLING position, not seth's recruiter.
+  const rows = recruitBranches([P('jordan'), P('cody'), P('john', 'cody'), P('seth', 'john')])
+  assert.deepEqual(shape(rows), ['jordan', 'cody', '  john', '  seth'])
+  const labels = recruiterLabels(rows.slice(1), rows[0].user)
+  assert.deepEqual(labels.map(b => b?.id ?? null), [null, null, 'john'],
+    'john is under cody so stays quiet; seth is under john and says so')
+})
+
+test('the HEAD owns the first trunk, so their own recruits stay quiet', () => {
+  const rows = recruitBranches([P('jordan'), P('matt', 'jordan'), P('ava', 'jordan')])
+  const labels = recruiterLabels(rows.slice(1), rows[0].user)
+  assert.deepEqual(labels.map(b => b?.id ?? null), [null, null], 'both hang off jordan\'s own trunk')
+})
+
+test('EVERY sibling on one trunk stays quiet, not just the first', () => {
+  // This is what comparing against the previous ROW got wrong: dayton's
+  // neighbour above is matt, but the trunk they are both on is jeremy's.
+  const rows = recruitBranches([P('jordan'), P('jeremy'), P('matt', 'jeremy'),
+                                P('dayton', 'jeremy'), P('ava', 'jeremy')])
+  const labels = recruiterLabels(rows.slice(1), rows[0].user)
+  assert.deepEqual(labels.map(b => b?.id ?? null), [null, null, null, null])
+  // The control: one of them recruited by someone ELSE does print.
+  const mixed = recruitBranches([P('jordan'), P('jeremy'), P('matt', 'jeremy'), P('dayton', 'matt')])
+  assert.deepEqual(recruiterLabels(mixed.slice(1), mixed[0].user).map(b => b?.id ?? null),
+    [null, null, 'matt'])
+})
+
+test('a second trunk resets it', () => {
+  // cody opens his own trunk further down the column; his recruit is quiet,
+  // and jeremy's people before him were quiet for their own trunk.
+  const rows = recruitBranches([P('jordan'), P('jeremy'), P('matt', 'jeremy'),
+                                P('cody'), P('john', 'cody')])
+  assert.deepEqual(shape(rows), ['jordan', 'jeremy', '  matt', 'cody', '  john'])
+  assert.deepEqual(recruiterLabels(rows.slice(1), rows[0].user).map(b => b?.id ?? null),
+    [null, null, null, null])
+})
+
+test('an unrecruited rep never prints a label', () => {
+  const rows = recruitBranches([P('jordan'), P('a'), P('b')])
+  assert.deepEqual(recruiterLabels(rows.slice(1), rows[0].user), [null, null])
 })
