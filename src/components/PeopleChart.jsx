@@ -188,15 +188,6 @@ export default function PeopleChart({
   // row carries a gold trunk and an elbow back to the recruiter above it, and
   // drops its top border — a full-width rule there reads as a flat list and
   // drowns the branch.
-  // An e-mail is ONE word to the browser, so left to itself it breaks at
-  // whatever character runs out of room — "firstname.lastname15@gmail.co / m".
-  // A <wbr> at the @ offers the one break a person would choose, and is
-  // ignored entirely when the address already fits.
-  const Email = ({ v }) => {
-    const i = (v || '').indexOf('@')
-    return i < 0 ? <>{v}</> : <>{v.slice(0, i)}<wbr />{v.slice(i)}</>
-  }
-
   function Person({ u, inTeam = true, depth = 0, by = null, branchEnd = false }) {
     const isHead = heads.has(u.id)
     const since = sinceByProfile[u.id]
@@ -230,7 +221,8 @@ export default function PeopleChart({
             <div className="flex items-baseline gap-1.5 flex-wrap">
               {/* Names WRAP rather than truncate — a roster where you can't read
                   who's who is useless. Only the email/since subline clips. */}
-              <span className={`text-[13.5px] leading-tight break-words ${isHead ? 'font-bold text-bank-tx' : 'font-semibold text-bank-tx'}`}>{u.name}</span>
+              <span title={u.email || undefined}
+                className={`text-[13.5px] leading-tight break-words ${isHead ? 'font-bold text-bank-tx' : 'font-semibold text-bank-tx'}`}>{u.name}</span>
               {(!inTeam || u.role !== 'rep') && <span className={`text-[12px] font-bold uppercase tracking-wide ${ROLE_COLOR[u.role] || 'text-bank-mu'}`}>{u.role}</span>}
               {/* A BOX MEANS AN EXCEPTION, so the sales role is not in one.
                   EVERY rep has one, so boxing it carried no information while
@@ -291,9 +283,19 @@ export default function PeopleChart({
                 by {by.name.split(' ')[0]}
               </p>
             )}
-            <p className={`text-[13px] text-bank-fa break-words leading-snug ${by ? 'mt-0.5' : 'mt-1'}`}>
-              <Email v={isHead ? u.email : (since ? `since ${fmtDay(since)}` : u.email)} />
-            </p>
+            {/* NO E-MAIL ON THE CARD (per Keaton: "I dont think we need to
+                display the emails. That would help the space issue"). It was a
+                whole line on EVERY card for the least-used fact on the page —
+                and the longest, which is what forced the wrapping fix. Nothing
+                is lost: the toolbar search still MATCHES on it (that is a
+                filter, not a render), the Edit form shows it, the deactivated
+                drawer prints it, and it rides on the name's hover title.
+                A card with no join date now has no third line at all. */}
+            {since && (
+              <p className={`text-[13px] text-bank-fa leading-snug ${by ? 'mt-0.5' : 'mt-1'}`}>
+                since {fmtDay(since)}
+              </p>
+            )}
             {/* Where they're GOING, when a move is already scheduled. */}
             {soon && (
               <p className="text-[13px] mt-0.5 truncate flex items-center gap-1 text-bank-mu">
