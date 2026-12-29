@@ -2868,6 +2868,35 @@ recruited them and the e-mail or join date. The row grew 44px → 52px as a
 consequence of that, not as the goal. **Every badge that existed still
 renders.**
 
+**THE SUB-LINE WRAPS, IT NEVER TRUNCATES** (per Keaton, on the live chart:
+"make the cars with better visuals and not cut off"). The roster's real
+addresses are long personal gmail ones — measured at 184px against a 168px
+branched cell — so "firstname.lastname15@gmail.c…" was the NORMAL case, not an
+edge one. It hid in demo mode, where every address is a short
+`@turftime.com`, which is why the first build shipped with `truncate` on that
+line. A width-based fix (wider column, smaller type) only moves the
+threshold; wrapping removes it, whatever the address or the window. A `<wbr>`
+at the `@` offers the one break a person would choose — without it an e-mail
+is a single word and the browser breaks it at whatever character runs out of
+room. The recruiter gets its OWN line rather than "by Cody · <email>", because
+once the e-mail wraps a mid-sentence separator is left stranded at the end of
+a line.
+
+**PROBE TRAP, THE THIRD OF ITS FAMILY: `scrollWidth > clientWidth` DOES NOT
+DETECT ELLIPSIS TRUNCATION.** Under `text-overflow: ellipsis` the ellipsis
+REPLACES the overflow, so there is nothing to scroll — measured
+`scrollWidth 316 === clientWidth 316` on a box with a 41-character address
+forced into it. A `Range` over the contents fails too: it reports only the
+text that survived clipping. The text has to be re-measured OUTSIDE the
+constrained box, in the same font, by a hidden probe span — the same
+`probeWidth` shape the Competitions board already uses, and the same family
+as `getComputedStyle().color` ignoring opacity and `canvas.measureText`
+ignoring `tabular-nums`. The first two versions of this test passed against a
+build that was visibly clipping; **the probe was validated against the broken
+build FIRST** (3 clipped as rendered, all 20 with real addresses forced in)
+before being trusted on the fix. A clipping test that has never seen a clip
+proves nothing.
+
 **Surfaces.** One new field, "Recruited By", beside "Reports To" in the
 Add/Edit person form — a `PersonPicker` (exported from DealModal), not a
 `<select>`, for the reason the deal editor switched: a 23-person roster opens a
