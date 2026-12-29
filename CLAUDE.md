@@ -1198,6 +1198,96 @@ active competitions and let me select active competitions to add them to."
 
 
 
+## The company goal — one number, everyone (type `org`, Dec 2026)
+
+Per Keaton: "We need to have 2 different kind of 'company wide' competitions.
+The first is how we have it now, where everyone is individually and it tracks
+their stats individually. The second is not based individually, but a number
+we are trying to hit as an entire org… its not individuals trying to hit it,
+its everyone working towards one goal."
+
+**IT IS A TYPE, NOT A GOAL MODE** — the same split the prize locker section
+spells out, applied the other way round. `type` answers WHO competes;
+`goal_mode` answers HOW winning works. This changes WHO: there is exactly one
+entrant and it is the company. So it composes with `target` and `locker` for
+free and inherits rounds, the drill-down, Present mode, the image/table
+exports and "Your spot" **without one of them being touched**. No migration:
+`type` is already a free text column.
+
+**It sits BESIDE the old `company` type, it does not replace it.** That one
+still builds its entrants from the roster and ranks each person on their own
+deals. Both labels now say which is which — "Company-wide — everyone ranked"
+and "Company goal — everyone combined" — because two types that both start
+with "Company" and behave oppositely is exactly how the wrong one gets picked.
+
+- **THE TOTAL COUNTS EACH DEAL ONCE, AT FULL VALUE — no credit multiplier.**
+  This is the one thing that would have been quietly wrong. `lead_bonus` pays
+  the setter a full credit AND the closer a part share ON TOP (015), so one
+  handed-over lead is worth 1.5 deals on an individual board. Applied to an
+  org total that reports **more revenue than the company sold**, and the
+  number has to match the Dashboard. `teamScore` already sidesteps this the
+  same way, so `orgScore` follows that precedent rather than inventing a rule.
+  Pinned, with the individual board as the control: the same deals summed
+  per-person under `lead_bonus` DO exceed the real total.
+  - `credit_mode` still narrows WHICH deals qualify, but only **`self_gen`**
+    means anything here — at org level there is no team to be inside or
+    outside of, so setter / closer / both all resolve to "everything sold".
+  - **It does NOT read `setter_id`/`closer_id` to decide inclusion.** A job
+    whose rep never matched the roster (060) still sold, so it still counts.
+    Dropping it would put the card a deal below the Dashboard with nothing on
+    screen explaining the gap.
+- **THE CONTRIBUTORS ADD UP TO THE TOTAL, EXACTLY** (per Keaton: show who
+  contributed). `orgContributors` is **owner-credited** via `saleOwnerId` —
+  the setter, falling back to the closer — which is the only attribution where
+  the rows sum to the figure they sit under. Per-person `personScore` can
+  count one deal on two rows under a credit mode, and a list that disagrees
+  with the number above it is worse than no list on a card whose entire
+  subject is one shared figure. The card says the rule out loud.
+  - **The consequence is deliberate**: a rep who only CLOSES other people's
+    leads shows a small figure here. That is the honest answer to "whose deal
+    is it", and the Dashboard's Total Revenue column is where a closer's
+    involvement is credited.
+  - **A ghost FOLDS INTO "Unassigned" for a non-admin, it is not dropped.**
+    Their deals stay in the company total (that rule is everywhere), so
+    removing the row would stop the list adding up for precisely the people
+    who cannot see why. A deal nobody owns lands there too, named rather than
+    silently missing.
+- **EVERYONE IS IN IT.** `myEntryMatcher` returns true for any profile on an
+  org contest, which is what puts it on every rep's "Your spot" strip and My
+  Card — without that the contest everybody is working toward would be the one
+  contest nobody's card mentioned.
+- **A RACE IS NEVER OFFERED.** One entrant cannot race, so the modal's Goal
+  list drops it and `changeType` moves an existing race to `target` on the
+  way in. Pinned on the SOURCE rather than a rendered value: the point is the
+  rule, not today's dropdown.
+- **No board, so the card is the progress.** `OrgProgress` leads with the
+  figure at TV size, the bar, the percentage, what is left and the pace;
+  `Contributors` follows, top 5 with a toggle. Skipped for this type: the
+  podium (needs three), the standings list, movement arrows (a field of one),
+  and `LockerGrid` (a one-row table of the chain drawn above it). `MyLocker`
+  STAYS — on a company ladder it is the company's own chain, which is the
+  point. "Your spot" drops the rank: it read **"#1 of 1 — all of it"**, which
+  is true and says nothing; it now reads "Everyone · $X · $Y to go, together".
+- **Nothing to join or leave** — `compRoster` treats `org` like `company`, so
+  deactivating or adding a rep neither adds nor removes an entrant.
+- 17 engine assertions (`test/orgGoal.test.mjs`), each paired with a control
+  so none passes vacuously, mutation-checked four ways: applying a credit
+  multiplier to the total, dropping ownerless deals, crediting both setter and
+  closer in the contributor list, and dropping a ghost's row instead of
+  folding it each fail named tests. Browser pass builds one end to end (15
+  assertions: the type is offered, race is not, no participant picker, the
+  card renders, and **the 14 contributor rows on screen sum to the headline to
+  the cent**), clean at 390 / 768 / 1280 / 1440 with no overflow, no clipped
+  figures and no page errors.
+- **The step-8 modal guard failed honestly and was regenerated only after
+  proving the delta**: exactly two lines replaced by their extended versions,
+  `handleSubmit` byte-identical, every named writer intact. A browser probe
+  bug is worth recording too — `\d` written into a generated script became a
+  literal backslash, so the expand click never fired and the on-screen sum
+  "failed" against a collapsed top-5 list. The toggle was fine; the probe was
+  not. **Check that a probe's selector matches before believing what it says
+  about the code.**
+
 ## Competitions page revamp (Dec 2026)
 
 Per Keaton, from a mockup he approved (https://claude.ai/artifact/4PMsZXZWQkHMkXkA84Pgmc):

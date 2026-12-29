@@ -14,6 +14,7 @@ import {
   compRounds, roundStatus, roundStandings, roundWinner,
   typeLabel, metricLabel, creditLabel, fmtScore, perRepComp,
   isLocker, compTiers, compCountdown, standingsMovement, compPace, myEntryMatcher,
+  isOrgGoal, orgContributors,
 } from '../utils/competition'
 import { headIdSet, teamKeyFor, buildChangesByProfile } from '../utils/team'
 import { fmt } from '../utils/commission'
@@ -549,6 +550,106 @@ function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleCom
 
 const ROUND_ST = { active: '#a9c4b2', upcoming: '#d2a074', ended: '#8c8a84' }
 
+// ── THE COMPANY GOAL (type 'org') ──────────────────────────────────────────
+// One entrant means there is no board to rank, so the card leads with the one
+// thing it is about: how far along the company is. Everything a standings row
+// would have carried — the figure, the bar, the gap, the pace — moves up here
+// at a size you can read across a room, because this card gets put on a TV.
+function OrgProgress({ comp, entry, pace, wide }) {
+  const target = comp.goal_mode === 'target' ? Number(comp.goal_target) || 0 : 0
+  const score = entry?.score ?? 0
+  const pct = target > 0 ? Math.min(100, (score / target) * 100) : 0
+  const left = Math.max(0, target - score)
+  const hit = target > 0 && score >= target
+  return (
+    <div className="mt-3 rounded-xl p-3 md:p-4" style={{ ...SURFACE.well }}>
+      <div className="flex items-end justify-between gap-3 flex-wrap">
+        <div className="min-w-0">
+          <p className="text-[12px] uppercase tracking-wider text-bank-fa font-semibold">Everyone, together</p>
+          <p className={`font-bold leading-none tabular-nums mt-1 ${wide ? 'text-[34px] md:text-[44px]' : 'text-[26px]'}`}
+            style={{ color: 'var(--gold-tx)' }}>
+            {fmtScore(score, comp.metric)}
+          </p>
+          {target > 0 && (
+            <p className="text-[13px] text-bank-mu mt-1 tabular-nums">of {fmtScore(target, comp.metric)}</p>
+          )}
+        </div>
+        {target > 0 && (
+          <div className="text-right">
+            <p className={`font-bold leading-none tabular-nums ${wide ? 'text-[26px] md:text-[30px]' : 'text-[20px]'}`}
+              style={{ color: hit ? POS : 'var(--tx)' }}>{pct.toFixed(1)}%</p>
+            <p className="text-[13px] mt-1 tabular-nums" style={{ color: hit ? POS : 'var(--mu)' }}>
+              {hit ? '🎉 Goal hit' : `${fmtScore(left, comp.metric)} to go`}
+            </p>
+          </div>
+        )}
+      </div>
+      {target > 0 && (
+        <div className="h-2.5 rounded-full overflow-hidden mt-3" style={{ background: 'var(--raise)' }}>
+          <div className="h-full rounded-full transition-[width] duration-500"
+            style={{ width: `${pct}%`, background: hit ? POS : 'var(--gold)' }} />
+        </div>
+      )}
+      {/* Pace is the one thing a bar cannot say: at this rate, does it land?
+          Shown for everyone here, not just the viewer's own row, because on a
+          company goal everyone's row IS this row. */}
+      {pace && (
+        <p className="text-[13px] text-bank-fa mt-2 tabular-nums">
+          At this pace: {fmtScore(pace.projected, comp.metric)} by the end
+          {target > 0 && (pace.onPace
+            ? <span style={{ color: POS }}> · on pace</span>
+            : <span style={{ color: 'var(--warn)' }}> · behind pace</span>)}
+        </p>
+      )}
+    </div>
+  )
+}
+
+// WHO PUT WHAT INTO IT (per Keaton: show contributors). Owner-credited, which
+// is the only attribution where the rows add up to the figure above them —
+// `personScore` can count one deal on two rows under a credit mode, and a
+// list that doesn't sum to the total it sits under is worse than no list.
+function Contributors({ comp, deals, users, opts, open, onToggle }) {
+  const rows = useMemo(() => orgContributors(deals, users, comp, opts), [comp, deals, users, opts])
+  if (rows.length === 0) return null
+  const top = rows[0]?.score || 0
+  const shown = open ? rows : rows.slice(0, 5)
+  return (
+    <div className="mt-3">
+      <button onClick={onToggle}
+        className="w-full flex items-center justify-between gap-2 px-1 py-1.5 min-h-[44px] md:min-h-0 text-left">
+        <span className="text-[12px] uppercase tracking-wider text-bank-fa font-semibold">
+          Who&rsquo;s put it there · {rows.length}
+        </span>
+        <span className="text-[13px] text-bank-mu flex items-center gap-1">
+          {open ? 'Show top 5' : `Show all ${rows.length}`}
+          <ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        </span>
+      </button>
+      <div className="space-y-0.5">
+        {shown.map(r => (
+          <div key={r.id} className="flex items-center gap-3 px-3 py-1.5 rounded-lg" style={SURFACE.card}>
+            <span className="text-[13px] text-bank-tx truncate flex-1 min-w-0">{r.name}</span>
+            <div className="hidden sm:block w-[90px] h-1.5 rounded-full overflow-hidden flex-shrink-0" style={{ background: 'var(--raise)' }}>
+              <div className="h-full rounded-full" style={{ width: `${top > 0 ? (r.score / top) * 100 : 0}%`, background: 'var(--gold)' }} />
+            </div>
+            <span className="text-[13px] font-semibold text-bank-tx tabular-nums text-right w-[104px] flex-shrink-0">
+              {fmtScore(r.score, comp.metric)}
+            </span>
+            <span className="text-[13px] text-bank-fa tabular-nums text-right w-[56px] flex-shrink-0">
+              {r.count} {r.count === 1 ? 'deal' : 'deals'}
+            </span>
+          </div>
+        ))}
+      </div>
+      <p className="text-[13px] text-bank-fa mt-1.5 px-1">
+        Each deal is credited to whoever owns it — the setter, or the closer when no setter is
+        recorded — so these add up to the company total exactly.
+      </p>
+    </div>
+  )
+}
+
 function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, teamCtx, onEdit, onDelete, onExport, onCopy, onRoundWinner, onToggleComp, copied, exporting, wide = false, canFeature = false, featured = false, onFeature, onPresent }) {
   // EVERY entrant is listed by default (per Keaton: "show me everyone's scores
   // for the competition, not just the people that earned it"). It used to show
@@ -557,6 +658,7 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
   // a list of winners with everyone else invisible. The toggle now collapses
   // instead of expanding.
   const [open, setOpen] = useState(true)
+  const [conOpen, setConOpen] = useState(false)
   const ghostIds = useMemo(() => new Set(users.filter(u => u.ghost).map(u => u.id)), [users])
   const opts = useMemo(() => ({ hiddenIds: isAdmin ? null : ghostIds, teamCtx }), [isAdmin, ghostIds, teamCtx])
 
@@ -786,10 +888,23 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
         {isLocker(comp) && lockerTiers.length > 0 && (
           <>
             {myEntry && <MyLocker tiers={lockerTiers} entry={myEntry} standings={standings} perRep={perRepComp(comp)} />}
-            {isAdmin && <LockerGrid tiers={lockerTiers} standings={standings} perRep={perRepComp(comp)} />}
+            {/* A company goal has ONE entrant, so the admin grid would be a
+                one-row table of the chain already drawn above it. */}
+            {isAdmin && !isOrgGoal(comp) && <LockerGrid tiers={lockerTiers} standings={standings} perRep={perRepComp(comp)} />}
           </>
         )}
 
+        {/* A COMPANY GOAL HAS NO BOARD. One entrant cannot be ranked, so the
+            standings list is replaced by the progress the whole card is about
+            and then by who has put what into it. */}
+        {isOrgGoal(comp) ? (
+          <>
+            <OrgProgress comp={dispComp} entry={standings[0]} pace={myPace} wide={wide} />
+            <Contributors comp={dispComp} deals={deals} users={users} opts={opts}
+              open={conOpen} onToggle={() => setConOpen(o => !o)} />
+          </>
+        ) : (
+        <>
         {/* Standings — EVERY entrant, still. */}
         <div className="mt-3 space-y-0.5">
           {standings.length === 0 ? (
@@ -819,6 +934,8 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
               ? (open ? 'Show top 5 only' : `Show all ${standings.length}`)
               : (open ? 'Hide details' : 'Details')}
           </button>
+        )}
+        </>
         )}
 
         {open && comp.rules && (
@@ -1046,10 +1163,19 @@ function YourSpot({ comps, deals, users, profile, teamCtx, isAdmin, ghostIds }) 
           return (
             <div key={comp.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 border-t border-bank-line first:border-t-0">
               <span className="text-[13px] font-semibold text-bank-tx min-w-0 flex-1 truncate">{comp.name}</span>
+              {/* A COMPANY GOAL HAS NO RANK. One entrant made this read
+                  "#1 of 1", which is true and says nothing — and the arrow
+                  beside it would be movement against a field of one. */}
               <span className="flex items-center gap-2 whitespace-nowrap">
-                <span className="text-[15px] font-extrabold tabular-nums" style={{ color: 'var(--gold-tx)' }}>#{mine.rank}</span>
-                <span className="text-[13px] text-bank-fa tabular-nums">of {count}</span>
-                <Movement move={move} size={13} />
+                {isOrgGoal(comp) ? (
+                  <span className="text-[13px] font-semibold" style={{ color: 'var(--gold-tx)' }}>Everyone</span>
+                ) : (
+                  <>
+                    <span className="text-[15px] font-extrabold tabular-nums" style={{ color: 'var(--gold-tx)' }}>#{mine.rank}</span>
+                    <span className="text-[13px] text-bank-fa tabular-nums">of {count}</span>
+                    <Movement move={move} size={13} />
+                  </>
+                )}
               </span>
               <span className="text-[14px] font-bold text-bank-tx whitespace-nowrap tabular-nums">
                 {fmtScore(mine.score, comp.metric, perRep)}
@@ -1059,7 +1185,16 @@ function YourSpot({ comps, deals, users, profile, teamCtx, isAdmin, ghostIds }) 
                   {lock.unlocked}<span className="text-bank-fa font-normal"> / {lock.total} prizes</span>
                 </span>
               )}
-              {mine.earned
+              {/* On a company goal there is nobody to be ahead of or behind,
+                  so the gap is to the GOAL. Without this it read "out in
+                  front" of a field of one. */}
+              {isOrgGoal(comp)
+                ? (mine.earned
+                    ? <span className="text-[13px] whitespace-nowrap" style={{ color: POS }}>🎉 goal hit</span>
+                    : <span className="text-[13px] text-bank-mu whitespace-nowrap tabular-nums">
+                        {fmtScore(Math.max(0, (Number(comp.goal_target) || 0) - mine.score), comp.metric)} to go, together
+                      </span>)
+                : mine.earned
                 ? <span className="text-[13px] whitespace-nowrap" style={{ color: POS }}>🎉 all of it</span>
                 : lock?.next
                   ? <span className="text-[13px] text-bank-mu min-w-0 truncate">{fmtScore(lock.toGo, comp.metric, perRep)} to {lock.next.prize || 'the next prize'}</span>

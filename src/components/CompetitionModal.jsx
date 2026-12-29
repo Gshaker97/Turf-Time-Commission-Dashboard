@@ -85,8 +85,14 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
   }, [users, isAdmin])
   const isSquads = form.type === 'squads'
   const isTeamAvg = form.type === 'team_avg'
+  const isOrg = form.type === 'org'                      // ONE entrant: the company
   const isTeamPick = form.type === 'team' || isTeamAvg   // entrants are TEAMS (head ids)
-  const needsPicks = form.type !== 'company' && !isSquads
+  const needsPicks = form.type !== 'company' && !isOrg && !isSquads
+  // A RACE needs more than one entrant, and a company goal has exactly one —
+  // "highest score wins" against yourself is not a contest. So the Goal list
+  // drops it here rather than offering a mode that can only ever read as a
+  // bug once it's saved.
+  const goalModes = isOrg ? COMP_GOAL_MODES.filter(g => g.key !== 'race') : COMP_GOAL_MODES
   // Team Average picks from every team head (incl. a director with directs,
   // same rule as the People chart); the older 'team' type keeps managers only.
   const pickBase = isTeamAvg ? teamHeads : form.type === 'team' ? managers : sellers
@@ -190,7 +196,14 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
     const ok = t === 'team_avg' ? (id) => heads.has(id)
       : t === 'team' ? (id) => usersById[id]?.role === 'manager'
       : (id) => ['rep', 'manager', 'director', 'vp'].includes(usersById[id]?.role)
-    setForm(f => ({ ...f, type: t, participant_ids: (f.participant_ids || []).filter(ok) }))
+    setForm(f => ({
+      ...f, type: t,
+      participant_ids: (f.participant_ids || []).filter(ok),
+      // A company goal has one entrant, so a RACE has nothing to race. The
+      // select no longer offers it, and switching an existing race over would
+      // otherwise leave the control showing a value it cannot display.
+      goal_mode: t === 'org' && f.goal_mode === 'race' ? 'target' : f.goal_mode,
+    }))
   }
   function setManual(id, v) {
     setForm(f => ({ ...f, manual_scores: { ...f.manual_scores, [id]: v } }))
@@ -398,7 +411,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
           <div className="grid grid-cols-2 gap-3">
             <Field label="Goal">
               <Sel value={form.goal_mode} onChange={e => set('goal_mode', e.target.value)}>
-                {COMP_GOAL_MODES.map(g => <option key={g.key} value={g.key}>{g.label}</option>)}
+                {goalModes.map(g => <option key={g.key} value={g.key}>{g.label}</option>)}
               </Sel>
             </Field>
             {form.goal_mode === 'target' && (
@@ -620,7 +633,13 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
             </div>
           )}
 
-          {form.type === 'company' ? (
+          {isOrg ? (
+            <p className="text-[13px] text-bank-mu px-3 py-2.5" style={PANEL}>
+              One score for the whole company — every deal that sells in the window counts toward it,
+              once, at full value. Nobody is ranked and there is nobody to pick. The card shows how far
+              along the company is and who has put what into it.
+            </p>
+          ) : form.type === 'company' ? (
             <p className="text-[13px] text-bank-mu px-3 py-2.5" style={PANEL}>
               Company-wide automatically includes every rep and manager — no need to pick participants.
             </p>

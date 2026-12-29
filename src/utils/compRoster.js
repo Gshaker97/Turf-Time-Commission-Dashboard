@@ -65,7 +65,9 @@ export function removeRepPatch(comp, repId) {
 // that choice belongs.
 export function addRepPatch(comp, repId) {
   if (!comp || !repId || compHasRep(comp, repId)) return null
-  if (comp.type === 'company') return null          // derived from the roster
+  // Derived from the roster ('company'), or no roster at all ('org' — one
+  // entrant and it is the company), so there is no list to join or leave.
+  if (comp.type === 'company' || comp.type === 'org') return null
   if (comp.type === 'squads') {
     const sides = sidesOf(comp)
     if (sides.length !== 1) return null
