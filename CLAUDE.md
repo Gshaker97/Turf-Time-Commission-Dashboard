@@ -502,7 +502,7 @@ appointments they set or run; admins edit).
   bulk upsert.
 - **People resolve by EMAIL, falling back to NAME.** A CRM stores the rep's
   own login, which is usually a PERSONAL address
-  (`garrison.shaker@gmail.com`) — not the company email on our roster — so
+  (`firstname.lastname@gmail.com`) — not the company email on our roster — so
   email alone matched nobody and every feed event arrived ownerless. Names
   ("Garrison Shaker") do match. A name shared by two profiles resolves to
   NEITHER: no owner beats the wrong owner. `csvToLeads` takes the same
