@@ -309,6 +309,17 @@ const lead = (n, daysBack, hour, setter, closer, status, customer, address) => (
   setter_id: setter, closer_id: closer, setter_name: who(setter)?.name ?? null, closer_name: who(closer)?.name ?? null,
   setter: who(setter), closer: who(closer), office: 'Tucson', notes: null, deal_id: null, pinned: false, ignored: false,
 })
+// An appointment whose rep matched NOBODY on the roster: the feed stores the
+// name as text and leaves the id null, exactly as ingestLeads does. `rc` is
+// the RepCard person block when the payload carried one.
+const newcomerLead = (n, daysBack, hour, name, customer, address, rc) => ({
+  id: `lead-demo-${n}`, source: 'repcard', external_id: `demo-${n}`, customer_name: customer, address,
+  appointment_at: atHour(daysBack, hour), set_at: atHour(daysBack + 2, 9), status: 'completed', disposition: null,
+  setter_id: null, closer_id: null, setter_name: name, closer_name: null,
+  setter: null, closer: null, office: 'Tucson', notes: null, deal_id: null, pinned: false, ignored: false,
+  raw: rc ? { user: { id: rc.id, name, email: rc.email } } : null,
+})
+
 export const DEMO_LEADS = [
   lead(1,  1, 10, 'u-stephen',  'u-conner', 'sold',      'Whitaker',  '9 Birchwood Ct'),
   lead(2,  3, 14, 'u-stephen',  'u-conner', 'completed', 'Reyes',     '44 Palo Verde Dr'),
@@ -322,6 +333,14 @@ export const DEMO_LEADS = [
   lead(10, 7, 14, 'u-jc',       'u-jc',     'completed', 'Mbatha',    '60 Cholla Ave'),
   lead(11, 1, 9,  'u-casey',    'u-casey',  'completed', 'Rossi',     '77 Yucca Way'),
   lead(12, 9, 11, null,         'u-ricky',  'completed', 'Walk-in',   '2 Main St'),
+  // Two people the FEED names that the roster has never heard of, so the
+  // "New in the feed" card on Admin → People is exercisable without a
+  // database. One arrives the rich way — a RepCard user id and an email in
+  // `raw`, so adding them links the id — and one is name-only, which is the
+  // bare case and the one that will match on spelling alone.
+  newcomerLead(13, 3, 13, 'Wes Trahan', 'Ortega', '15 Dust Devil Rd', { id: 'rc-88021', email: 'wes.trahan@example.com' }),
+  newcomerLead(14, 6, 10, 'Wes Trahan', 'Kaur',   '9 Prickly Pear Ln', { id: 'rc-88021', email: 'wes.trahan@example.com' }),
+  newcomerLead(15, 4, 15, 'Dana Whitfield', 'Novak', '88 Sunset Ridge', null),
 ]
 
 // Demo door knocks (field_activity shape) so the Advanced stats setter view

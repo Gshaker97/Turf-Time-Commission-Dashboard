@@ -7,7 +7,7 @@ const BLANK = {
   password: '',
 }
 
-export default function UserModal({ user, allUsers = [], teamChanges = [], onSave, onClose }) {
+export default function UserModal({ user, allUsers = [], teamChanges = [], prefill = null, onSave, onClose }) {
   const [form, setForm] = useState(BLANK)
   const [saving, setSaving] = useState(false)
   const [pw, setPw] = useState('')
@@ -33,9 +33,15 @@ export default function UserModal({ user, allUsers = [], teamChanges = [], onSav
         password: '',
       })
     } else {
-      setForm(BLANK)
+      // A NEW person, optionally pre-filled from the appointment feed — the
+      // name and email RepCard already gave us, and a sales role when we have
+      // only ever seen them on one side of an appointment. Everything the
+      // feed cannot know (team, org role, recruited by) is left blank for the
+      // admin to choose, which is the whole reason this is a form and not an
+      // auto-create.
+      setForm({ ...BLANK, ...(prefill || {}) })
     }
-  }, [user])
+  }, [user, prefill])
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
 

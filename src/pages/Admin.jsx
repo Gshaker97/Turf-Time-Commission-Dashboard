@@ -1,10 +1,10 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { RefreshCw, Activity, CalendarClock, X, Pencil, Undo2, Trash2, AlertTriangle, UserCheck } from 'lucide-react'
+import { RefreshCw, Activity, CalendarClock, X, Pencil, Undo2, Trash2, AlertTriangle, UserCheck, UserPlus, Radio } from 'lucide-react'
 import {
   fetchUsers, insertUser, updateUser, deleteUser, fetchDeals,
   userAdmin, userAdminConfigured, fetchTeamChanges, fetchLeads,
   fetchPendingTeamMoves, moveTeamMembers, applyDueTeamMoves, cancelPendingTeamMove,
-  setTeamChangeDate, deleteTeamChange, fetchCompetitions, updateCompetition,
+  setTeamChangeDate, deleteTeamChange, fetchCompetitions, updateCompetition, saveSetting,
 } from '../lib/db'
 import { toast } from '../lib/toast'
 import { confirmDialog, choiceDialog, revealDialog, pickDialog } from '../lib/dialog'
@@ -15,6 +15,7 @@ import TeamMoveModal from '../components/TeamMoveModal'
 import { useAuth } from '../contexts/AuthContext'
 import { changeDay, localDay, teamLabel, isAway } from '../utils/team'
 import { liveCompsWithRep, joinableComps, removeRepPatch, addRepPatch } from '../utils/compRoster'
+import { feedNewcomers, suggestSalesRole, linkRepcardId, addNonRep } from '../utils/feedNewcomers'
 
 // The LOCAL calendar day. Never `.toISOString().slice(0, 10)` — Arizona is
 // UTC-7, so after 5pm that returns tomorrow (see the timestamps rule).
@@ -209,11 +210,21 @@ export default function Admin() {
   const [editUser,  setEditUser]  = useState(null)
   const [backfill,  setBackfill]  = useState(null)  // { rep, manager } after a team assignment
   const { profile } = useAuth()
+  // feed_non_reps / roster_aliases / repcard_user_ids drive the newcomers
+  // card below; `refresh` re-reads them after it writes one.
+  const { settings, refresh: settingsRefresh } = useSettings()
 
   useEffect(() => { loadAll() }, [])
 
   const [teamChanges,  setTeamChanges]  = useState([])
   const [pendingMoves, setPendingMoves] = useState([])
+  // People the APPOINTMENT FEED names that the roster has never heard of —
+  // the one-click "add them" offer. Read separately from the roster so the
+  // chart renders at once and the card appears when it is ready: the roster
+  // is the page, this is an aid to it.
+  const [feedRows,  setFeedRows]  = useState([])
+  const [newcomer,  setNewcomer]  = useState(null)   // { prefill, repcardId, name }
+  useEffect(() => { fetchLeads().then(({ data }) => setFeedRows(data || [])) }, [])
   // Scheduled moves whose day has arrived but which are still pending. The
   // comparison is against ARIZONA's today, the same definition tt_today()
   // uses in the database, so the page and the sweep can never disagree about
@@ -233,6 +244,58 @@ export default function Admin() {
       .filter(u => !u.away_until || u.away_until <= today)
       .sort((a, b) => (a.away_until || '').localeCompare(b.away_until || '') || a.name.localeCompare(b.name))
   }, [users])
+
+  // WHO THE FEED NAMES THAT WE HAVE NEVER HEARD OF. Recomputed against the
+  // live roster, so somebody added a minute ago drops off the list at once
+  // rather than being offered twice.
+  const newcomers = useMemo(
+    () => feedNewcomers(feedRows, users, {
+      nonReps: settings?.feed_non_reps || [],
+      aliases: settings?.roster_aliases || [],
+      userIds: settings?.repcard_user_ids || {},
+    }),
+    [feedRows, users, settings],
+  )
+
+  // ADD THEM — opens the ordinary person form, pre-filled with what RepCard
+  // gave us. Deliberately the SAME create path as the "+" button, so the
+  // profile is made one way only and the "add them to a running contest?"
+  // prompt still fires. The admin supplies what the feed cannot know: which
+  // team they report to, and their role.
+  function addNewcomer(p) {
+    setNewcomer({
+      name: p.name,
+      repcardId: p.repcardId,
+      prefill: { name: p.name || '', email: p.email || '', sales_role: suggestSalesRole(p) },
+    })
+    setEditUser(null)
+    setUserModal(true)
+  }
+
+  // NOT A REP — inside sales, or somebody who has left. Their appointments
+  // are untouched and every count stays exactly as it is; the name just
+  // stops reading as a gap. A different decision from ignoring the row
+  // (which drops it from every count) and from deactivating a profile.
+  async function notARep(p) {
+    const name = String(p.name || '').trim()
+    if (!name) { toast.info('This one has no name to add to the list — open the appointment and set the person by hand.'); return }
+    if (!await confirmDialog({
+      title: `${name} is not a field rep?`,
+      message: 'Use this for inside sales, or someone who has left.',
+      bullets: [
+        'Every appointment they are on is kept, and no count anywhere changes.',
+        'Their name stops showing as a missing setter in the Leads worklist.',
+        'You can undo it in Settings → “Feed: Not Field Reps”.',
+      ],
+      confirmLabel: 'Not a rep',
+    })) return
+    const next = addNonRep(settings?.feed_non_reps || [], name)
+    if (!next) { toast.info(`${name} is already on that list.`); return }
+    const { error } = await saveSetting('feed_non_reps', next, profile?.id)
+    if (error) { toast.error('Could not save that: ' + error.message); return }
+    toast.success(`${name} will not be flagged as a missing rep again.`)
+    settingsRefresh()
+  }
 
   // One click back into the headcount. The date is cleared with it — leaving a
   // stale "back on the 3rd" behind on someone who IS back would read as a
@@ -366,9 +429,23 @@ export default function Admin() {
       // active competitions to add them to"). Asked AFTER the profile is
       // safely created, so a dismissed prompt never costs the person.
       const row = Array.isArray(made) ? made[0] : made
+      // POINT THE REPCARD ID AT THEM, when this came from the feed's offer.
+      // Every later event then matches on the id instead of on the spelling
+      // of their name — which is the whole reason the offer carries it.
+      // Done BEFORE the contest prompt so a dismissed prompt cannot cost the
+      // link, and a failure is reported without taking the profile with it:
+      // the person is created either way, and names still match.
+      if (row?.id && newcomer?.repcardId) {
+        const next = linkRepcardId(settings?.repcard_user_ids, newcomer.repcardId, row.id)
+        if (next) {
+          const { error: linkErr } = await saveSetting('repcard_user_ids', next, profile?.id)
+          if (linkErr) toast.info('Profile created, but their RepCard id could not be linked — appointments will still match on their name.')
+          else settingsRefresh()
+        }
+      }
       if (row?.id) await offerLiveComps(row)
     }
-    setUserModal(false); setEditUser(null); loadAll()
+    setUserModal(false); setEditUser(null); setNewcomer(null); loadAll()
   }
 
   async function handleDeleteUser(id) {
@@ -790,6 +867,57 @@ export default function Admin() {
             </div>
           )}
 
+          {/* NEW IN THE FEED — RepCard names somebody the roster has never
+              heard of. Per Keaton: "when i add a new user to repcard it auto
+              creates the user in this site as well". It is an OFFER, not an
+              auto-create: a typo'd name would make a near-duplicate profile
+              and the matcher then refuses BOTH candidates, so one typo would
+              silently break attribution for the real person. The admin also
+              has to supply what RepCard cannot know — team and role. */}
+          {newcomers.length > 0 && (
+            <div className="rounded-2xl overflow-hidden" style={card}>
+              <div className="px-3 md:px-4 py-2.5 flex items-center gap-2.5" style={{ background: 'var(--raise)' }}>
+                <Radio size={14} style={{ color: WARN }} />
+                <span className="text-[13px] font-bold text-bank-tx">New in the feed</span>
+                <span className="text-[13px] text-bank-fa hidden md:inline">
+                  named on appointments, but not on the roster
+                </span>
+                <span className="ml-auto text-[13px]" style={{ color: WARN }}>
+                  {newcomers.length} {newcomers.length === 1 ? 'person' : 'people'}
+                </span>
+              </div>
+              <div className="divide-y divide-bank-line">
+                {newcomers.map(p => (
+                  <div key={p.key} className="px-3 md:px-4 py-2 flex items-center gap-3 flex-wrap">
+                    {/* The COUNT first: whoever the feed names most is
+                        likeliest to be a real rep, and one stray appointment
+                        is likeliest to be a typo or a visitor. */}
+                    <span className="text-[13px] font-semibold w-[110px] flex-shrink-0" style={{ color: WARN }}>
+                      {p.count} {p.count === 1 ? 'appt' : 'appts'}
+                      <span className="block text-[12px] font-bold uppercase tracking-wide">
+                        {p.roles.length === 2 ? 'set + ran' : p.roles[0] === 'closer' ? 'ran only' : 'set only'}
+                      </span>
+                    </span>
+                    <span className="text-[13px] text-bank-mu min-w-0 flex-1 basis-[180px]">
+                      <span className="font-semibold text-bank-tx">{p.name || '(no name sent)'}</span>
+                      {p.email && <span className="text-bank-fa"> · {p.email}</span>}
+                      <span className="block text-bank-fa">
+                        {p.firstSeen ? `First seen ${fmtDay(localDay(p.firstSeen), { year: true })}` : 'No appointment date'}
+                        {p.repcardId ? ' · RepCard id on file, so their name can change freely' : ' · no RepCard id, so they will match on name'}
+                      </span>
+                    </span>
+                    <SecondaryButton onClick={() => addNewcomer(p)} title="Create their profile, pre-filled" className="flex-shrink-0">
+                      <UserPlus size={11} /> Add to roster
+                    </SecondaryButton>
+                    <SecondaryButton onClick={() => notARep(p)} title="Inside sales, or someone who has left" className="flex-shrink-0">
+                      <X size={11} /> Not a rep
+                    </SecondaryButton>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Scheduled moves — a reorg set up ahead of time. It changes
               NOTHING until its day, so it needs its own place to be seen and
               cancelled; otherwise it is invisible until it lands. */}
@@ -894,7 +1022,7 @@ export default function Admin() {
           onClose={() => setMoveModal(false)}
         />
       )}
-      {userModal && <UserModal user={editUser} allUsers={users} teamChanges={teamChanges} onSave={saveUser} onClose={() => { setUserModal(false); setEditUser(null) }} />}
+      {userModal && <UserModal user={editUser} allUsers={users} teamChanges={teamChanges} prefill={newcomer?.prefill || null} onSave={saveUser} onClose={() => { setUserModal(false); setEditUser(null); setNewcomer(null) }} />}
       {backfill && <ManagerBackfillModal rep={backfill.rep} manager={backfill.manager}
         onClose={(n) => { setBackfill(null); if (n) toast.success(`Backfilled ${n} deal${n === 1 ? '' : 's'} with ${backfill.manager.name}`); loadAll() }} />}
     </div>

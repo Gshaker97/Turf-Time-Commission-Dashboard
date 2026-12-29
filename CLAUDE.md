@@ -570,6 +570,115 @@ appointments they set or run; admins edit).
   UI left for hand-entering `weekly_stats` (it went with the old Performance
   page); the table stays for pre-cutover history.
 
+## New reps from the feed — a one-click offer, not an auto-create
+
+Per Keaton: "Is there a way to make it so when i add a new user to repcard it
+auto creates the user in this site as well?"
+
+**THE DETECTION ALREADY EXISTED; ONLY THE OFFER IS NEW.** Every RepCard event
+carries a name, usually an email and often a RepCard user id per person, and
+`ingestLeads` already collected anyone it could not match into
+`unmatched_people` while landing the row with the name as text. So the moment a
+new rep sets their first appointment the site knows about them. No webhook, no
+endpoint and no migration was needed — `src/utils/feedNewcomers.js` reads the
+`leads` we already store.
+
+**IT IS AN OFFER, AND AUTO-CREATE WAS REJECTED ON FOUR GROUNDS** — the fourth
+being the one that would actually have done damage:
+1. **Not every name in the feed should become a profile.** `feed_non_reps`
+   exists precisely because the feed names inside sales (Josh Hilton) and reps
+   who have left (Jack Darrah, Axcel Fragoso) forever. Auto-create would have
+   made profiles for all three.
+2. **Email is login** (the standing rule), and the CRM stores the rep's
+   PERSONAL address, so auto-creating would set someone's sign-in to a gmail.
+3. **A profile needs two facts RepCard cannot know** — `manager_id` (which
+   drives overrides, attribution and the org chart) and `role`. An
+   auto-created person lands Unassigned and silently earns nobody an override.
+4. **A typo would POISON THE MATCHER.** "Zack Fischer" auto-created beside the
+   real "Zack Fisher" gives the loose pass two candidates, and it then matches
+   NEITHER ("no owner beats the wrong owner") — so one typo would stop
+   appointments landing on a rep who was working fine. Auto-creation turns a
+   spelling mistake into broken attribution.
+
+- **THE REP'S EMAIL IS NOT `leads.email` — that column is the CUSTOMER's.** A
+  rep's address exists only inside `raw`, so it comes through `crmPerson`, the
+  same shared rule the server ingest uses. Using the row's own column would
+  offer to create a profile under a homeowner's address and make it their
+  login. Pinned, with the customer address asserted absent.
+- **"Already on the roster" is decided by the REAL MATCHER, not a `setter_id`
+  test.** A profile created five minutes ago matches by name at once while
+  older lead rows still carry a null id, so the id test alone would offer a
+  duplicate of somebody who already exists — the very thing this avoids.
+- **ONE PERSON MUST NOT SPLIT INTO TWO ENTRIES, and no single field keys them.**
+  Rows carry different detail: one names them, the next carries only a RepCard
+  id. So every identifier a sighting carries points at its entry, and a new
+  sighting joins whichever entries it shares one with; a sighting bridging two
+  (a name from one, an id from the other) MERGES them. A fixed key cannot reach
+  that case — the first version used one and split a real person in two, which
+  a test caught before the UI existed.
+- Also excluded: `leads.ignored` rows (049), which count nowhere else either.
+- `suggestSalesRole` guesses ONLY from one-sided evidence — seen only running
+  other people's appointments → `closer`, only booking → `setter`. Both, or
+  neither, stays unset: `sales_role` has two values and a guess between them is
+  worse than leaving it to the human.
+
+**THE ADD REUSES `UserModal`, PRE-FILLED — there is no second create form.**
+`prefill` carries the name, the email and a suggested sales role; everything
+RepCard cannot know is left blank. That keeps ONE create path, so the profile
+is made exactly as the "+" button makes it and **the existing "add them to a
+running contest?" prompt still fires** (verified in the browser: it opens
+reading "Add Wes Trahan to a competition?"). Note the form still requires a
+PASSWORD for any new person — pre-existing behaviour for every create, which
+this flow simply inherits.
+
+- **The RepCard id is linked on save** (`linkRepcardId` →
+  `app_settings.repcard_user_ids`, read by `buildRosterIndex`), so every later
+  event matches on the id rather than the spelling of their name. Written
+  BEFORE the contest prompt, so a dismissed prompt cannot cost the link, and a
+  failure is reported WITHOUT taking the profile with it — the person is
+  created either way and names still match. `linkRepcardId` returns null when
+  there is nothing to write, so adding someone the feed gave no id for costs no
+  round trip. **In DEMO_MODE `saveSetting` is a stub that always succeeds, so
+  the link is covered by unit tests rather than the browser pass.**
+- **"Not a rep" is a THIRD decision, distinct from its two neighbours.** It
+  appends to `feed_non_reps`: every appointment is kept and **no count anywhere
+  changes** — the name just stops reading as a gap. `leads.ignored` drops the
+  row from every count; deactivating a profile is about access. The confirm
+  says all of this and names where to undo it.
+- **Surface: a "New in the feed" card under the People chart**, same shape as
+  "Due back" and "Scheduled moves". The appointment COUNT leads each row,
+  because whoever the feed names most is likeliest to be a real rep and a
+  single stray appointment is likeliest to be a typo or a visitor. Each row
+  says whether a RepCard id is on file, since that decides whether their name
+  can change freely later.
+- 18 engine assertions (`test/feedNewcomers.test.mjs`), each paired with a
+  control so none passes vacuously, mutation-checked six ways: falling back to
+  the customer's email, dropping the roster-match guard, dropping the non-rep
+  exclusion, counting ignored rows, reverting to a single fixed key, and
+  guessing a sales role from both sides each fail named tests.
+- Browser pass in two parts — 18 assertions on the card, then 14 driving the
+  whole flow (two offered → add → the contest prompt names him → he leaves the
+  card and exists as a profile → one left → "Not a rep" → the card disappears),
+  plus a clean sweep at 360–1440px with no clipping and no sideways scroll.
+- **THREE PROBE BUGS, all of which read as code faults.** "Reports To" is a
+  NATIVE select (only "Recruited By" is a picker), so a click never opened it.
+  TWO dialogs are open at once after a save — the person form stays mounted
+  behind the contest prompt, because `saveUser` awaits it before closing — so
+  a bare `[role=dialog]` is a strict-mode violation; drive `.last()`. And a
+  `div` filter for the card resolved to a nested node and returned **empty**,
+  which made three "the card no longer contains X" assertions pass
+  VACUOUSLY — an empty string satisfies every does-not-contain check. The
+  probe now slices the card out of the page text and **asserts it read
+  something** before trusting any absence. Same family as measuring a box
+  instead of its glyphs.
+- Demo seeds three newcomer appointments (two for one person with a RepCard id
+  and an email, one name-only) so the card is exercisable without a database.
+- **Not built, and worth knowing:** whether RepCard fires a webhook on USER
+  CREATION, as opposed to on that user's first appointment. If it does, a new
+  rep could be offered the moment they are added rather than when they first
+  book — but they would still land Unassigned until a human picks their team,
+  so the offer is the same either way.
+
 ## Bonus pods (`sales_teams`, migration 045 — route `/myteam`, nav "Bonus")
 
 A monthly team-revenue BONUS program, deliberately SEPARATE from the org

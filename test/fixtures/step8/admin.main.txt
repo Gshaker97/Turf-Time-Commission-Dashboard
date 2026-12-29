@@ -18,11 +18,21 @@ export default function Admin() {
   const [editUser,  setEditUser]  = useState(null)
   const [backfill,  setBackfill]  = useState(null)  // { rep, manager } after a team assignment
   const { profile } = useAuth()
+  // feed_non_reps / roster_aliases / repcard_user_ids drive the newcomers
+  // card below; `refresh` re-reads them after it writes one.
+  const { settings, refresh: settingsRefresh } = useSettings()
 
   useEffect(() => { loadAll() }, [])
 
   const [teamChanges,  setTeamChanges]  = useState([])
   const [pendingMoves, setPendingMoves] = useState([])
+  // People the APPOINTMENT FEED names that the roster has never heard of —
+  // the one-click "add them" offer. Read separately from the roster so the
+  // chart renders at once and the card appears when it is ready: the roster
+  // is the page, this is an aid to it.
+  const [feedRows,  setFeedRows]  = useState([])
+  const [newcomer,  setNewcomer]  = useState(null)   // { prefill, repcardId, name }
+  useEffect(() => { fetchLeads().then(({ data }) => setFeedRows(data || [])) }, [])
   // Scheduled moves whose day has arrived but which are still pending. The
   // comparison is against ARIZONA's today, the same definition tt_today()
   // uses in the database, so the page and the sweep can never disagree about
@@ -42,6 +52,58 @@ export default function Admin() {
       .filter(u => !u.away_until || u.away_until <= today)
       .sort((a, b) => (a.away_until || '').localeCompare(b.away_until || '') || a.name.localeCompare(b.name))
   }, [users])
+
+  // WHO THE FEED NAMES THAT WE HAVE NEVER HEARD OF. Recomputed against the
+  // live roster, so somebody added a minute ago drops off the list at once
+  // rather than being offered twice.
+  const newcomers = useMemo(
+    () => feedNewcomers(feedRows, users, {
+      nonReps: settings?.feed_non_reps || [],
+      aliases: settings?.roster_aliases || [],
+      userIds: settings?.repcard_user_ids || {},
+    }),
+    [feedRows, users, settings],
+  )
+
+  // ADD THEM — opens the ordinary person form, pre-filled with what RepCard
+  // gave us. Deliberately the SAME create path as the "+" button, so the
+  // profile is made one way only and the "add them to a running contest?"
+  // prompt still fires. The admin supplies what the feed cannot know: which
+  // team they report to, and their role.
+  function addNewcomer(p) {
+    setNewcomer({
+      name: p.name,
+      repcardId: p.repcardId,
+      prefill: { name: p.name || '', email: p.email || '', sales_role: suggestSalesRole(p) },
+    })
+    setEditUser(null)
+    setUserModal(true)
+  }
+
+  // NOT A REP — inside sales, or somebody who has left. Their appointments
+  // are untouched and every count stays exactly as it is; the name just
+  // stops reading as a gap. A different decision from ignoring the row
+  // (which drops it from every count) and from deactivating a profile.
+  async function notARep(p) {
+    const name = String(p.name || '').trim()
+    if (!name) { toast.info('This one has no name to add to the list — open the appointment and set the person by hand.'); return }
+    if (!await confirmDialog({
+      title: `${name} is not a field rep?`,
+      message: 'Use this for inside sales, or someone who has left.',
+      bullets: [
+        'Every appointment they are on is kept, and no count anywhere changes.',
+        'Their name stops showing as a missing setter in the Leads worklist.',
+        'You can undo it in Settings → “Feed: Not Field Reps”.',
+      ],
+      confirmLabel: 'Not a rep',
+    })) return
+    const next = addNonRep(settings?.feed_non_reps || [], name)
+    if (!next) { toast.info(`${name} is already on that list.`); return }
+    const { error } = await saveSetting('feed_non_reps', next, profile?.id)
+    if (error) { toast.error('Could not save that: ' + error.message); return }
+    toast.success(`${name} will not be flagged as a missing rep again.`)
+    settingsRefresh()
+  }
 
   // One click back into the headcount. The date is cleared with it — leaving a
   // stale "back on the 3rd" behind on someone who IS back would read as a
@@ -175,9 +237,23 @@ export default function Admin() {
       // active competitions to add them to"). Asked AFTER the profile is
       // safely created, so a dismissed prompt never costs the person.
       const row = Array.isArray(made) ? made[0] : made
+      // POINT THE REPCARD ID AT THEM, when this came from the feed's offer.
+      // Every later event then matches on the id instead of on the spelling
+      // of their name — which is the whole reason the offer carries it.
+      // Done BEFORE the contest prompt so a dismissed prompt cannot cost the
+      // link, and a failure is reported without taking the profile with it:
+      // the person is created either way, and names still match.
+      if (row?.id && newcomer?.repcardId) {
+        const next = linkRepcardId(settings?.repcard_user_ids, newcomer.repcardId, row.id)
+        if (next) {
+          const { error: linkErr } = await saveSetting('repcard_user_ids', next, profile?.id)
+          if (linkErr) toast.info('Profile created, but their RepCard id could not be linked — appointments will still match on their name.')
+          else settingsRefresh()
+        }
+      }
       if (row?.id) await offerLiveComps(row)
     }
-    setUserModal(false); setEditUser(null); loadAll()
+    setUserModal(false); setEditUser(null); setNewcomer(null); loadAll()
   }
 
   async function handleDeleteUser(id) {

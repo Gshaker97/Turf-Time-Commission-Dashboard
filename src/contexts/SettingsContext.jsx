@@ -88,6 +88,10 @@ export function SettingsProvider({ children }) {
     // Names the CRM feed sends that are not field reps (inside sales, people
     // who have left). See nonRepSet in utils/leadGaps.js.
     feedNonReps: settings.feed_non_reps || [],
+    // RepCard user id → profile id. Written when a newcomer from the feed is
+    // added to the roster, so later events match on the id rather than on the
+    // spelling of their name. Read by buildRosterIndex.
+    repcardUserIds: settings.repcard_user_ids || {},
   }
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>
 }
@@ -97,6 +101,6 @@ export const useSettings = () => useContext(SettingsContext) ?? {
   statuses: DEFAULTS.deal_statuses, statusLabels: DEFAULTS.deal_statuses.map(s => s.label),
   statusColor: () => '#94a3b8', paymentMethods: DEFAULTS.payment_methods, offices: DEFAULTS.offices,
   siteName: 'Turf Time Dashboard', dataStartDate: '2026-06-01', estimatesFrom: null, noteNotify: NOTE_NOTIFY_DEFAULT,
-  overrideExclusionItems: ['Electrical', 'Gas', 'Pergolas'], perfFloors: null, perfDefaultTeam: null, perfExcludedIds: null,
+  overrideExclusionItems: ['Electrical', 'Gas', 'Pergolas'], perfFloors: null, perfDefaultTeam: null, perfExcludedIds: null, repcardUserIds: {},
   feedNonReps: [],
 }
