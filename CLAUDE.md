@@ -616,6 +616,25 @@ being the one that would actually have done damage:
   (a name from one, an id from the other) MERGES them. A fixed key cannot reach
   that case — the first version used one and split a real person in two, which
   a test caught before the UI existed.
+- **A NAME TWO PROFILES SHARE IS ALSO SUPPRESSED, even though the matcher
+  refuses it.** Those are two different questions with deliberately opposite
+  answers: for ATTRIBUTION an ambiguous name must resolve to NOBODY, because
+  crediting the wrong rep is worse than crediting none; for an OFFER, two
+  people already carrying that name means a third is almost certainly a
+  mistake. So `feedNewcomers` keeps its own `rosterNames` set rather than
+  widening `matchRosterPerson` — changing the matcher would alter who gets
+  credited on every appointment. Same shape as the breakdown-vs-leaderboard
+  filter: one expression would be wrong in one of the two places. (The
+  `name &&` in front of that check is redundant — `rosterNames` already drops
+  empties — and is left as belt-and-braces, not as a pinned rule.)
+- **Somebody created and then DEACTIVATED is not re-offered** either:
+  `buildRosterIndex` carries every profile regardless of `active`, which is
+  the behaviour wanted here. They were removed on purpose, and suggesting them
+  again would read as the site forgetting.
+- **Still offered, and correctly:** a surname abbreviated past matching
+  ("Weston T." against a roster "Weston Trahan"). There is too little there to
+  match on, and guessing from a first name plus an initial would be reckless.
+  Clicking Add shows the form, where it is obvious.
 - Also excluded: `leads.ignored` rows (049), which count nowhere else either.
 - `suggestSalesRole` guesses ONLY from one-sided evidence — seen only running
   other people's appointments → `closer`, only booking → `setter`. Both, or
@@ -651,11 +670,12 @@ this flow simply inherits.
   single stray appointment is likeliest to be a typo or a visitor. Each row
   says whether a RepCard id is on file, since that decides whether their name
   can change freely later.
-- 18 engine assertions (`test/feedNewcomers.test.mjs`), each paired with a
-  control so none passes vacuously, mutation-checked six ways: falling back to
+- 20 engine assertions (`test/feedNewcomers.test.mjs`), each paired with a
+  control so none passes vacuously, mutation-checked seven ways: falling back to
   the customer's email, dropping the roster-match guard, dropping the non-rep
   exclusion, counting ignored rows, reverting to a single fixed key, and
-  guessing a sales role from both sides each fail named tests.
+  guessing a sales role from both sides, and dropping the ambiguous-name
+  suppression each fail named tests.
 - Browser pass in two parts — 18 assertions on the card, then 14 driving the
   whole flow (two offered → add → the contest prompt names him → he leaves the
   card and exists as a profile → one left → "Not a rep" → the card disappears),

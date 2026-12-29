@@ -44,6 +44,17 @@ export function feedNewcomers(leads = [], users = [], opts = {}) {
   const skip = nonReps instanceof Set ? nonReps : nonRepSet(nonReps || [])
   const index = buildRosterIndex(users, { aliases, userIds })
 
+  // A NAME TWO PROFILES SHARE IS STILL "they already exist" HERE, even though
+  // the matcher refuses it. Those are two different questions and they get
+  // opposite answers deliberately: for ATTRIBUTION an ambiguous name must
+  // resolve to NOBODY ("no owner beats the wrong owner"), because crediting
+  // the wrong rep is worse than crediting none. For an OFFER, two people
+  // already carrying that name means a third is almost certainly wrong — so
+  // it is suppressed, and the appointment is fixed by hand or with an alias.
+  // Same shape as the breakdown-vs-leaderboard filter: one expression would
+  // be wrong in one of the two places.
+  const rosterNames = new Set(users.map(u => normPersonName(u?.name)).filter(Boolean))
+
   // ONE PERSON MUST NOT SPLIT INTO TWO ENTRIES. Rows carry different
   // amounts of detail — one names them, the next carries only a RepCard
   // id — so there is no single field that keys them reliably. Instead
@@ -82,6 +93,7 @@ export function feedNewcomers(leads = [], users = [], opts = {}) {
 
       // Already on the roster under any of the matcher's rules.
       if (matchRosterPerson(index, { userId: repcardId, email, name })) continue
+      if (name && rosterNames.has(normPersonName(name))) continue
       if (isNonRep(name, skip)) continue
 
       const idents = [

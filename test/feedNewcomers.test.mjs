@@ -187,3 +187,25 @@ test('a non-rep is added once, whatever the capitalization', () => {
   assert.equal(addNonRep([], '  '), null)
   assert.deepEqual(addNonRep(null, 'Josh Hilton'), ['Josh Hilton'])
 })
+
+test('a name TWO profiles share is not offered either', () => {
+  // The matcher deliberately resolves an ambiguous name to NOBODY, so the
+  // roster-match guard alone would keep offering them. For an OFFER that is
+  // the wrong answer: two people already carry the name, so a third is
+  // almost certainly a mistake. Fixed by hand or with an alias instead.
+  const two = [
+    { id: 'a', name: 'Chris Allen', email: 'c1@t.com', active: true },
+    { id: 'b', name: 'Chris Allen', email: 'c2@t.com', active: true },
+  ]
+  assert.equal(feedNewcomers([lead({ setter_name: 'Chris Allen' })], two).length, 0)
+  // control: a different name on the same roster IS still offered
+  assert.equal(feedNewcomers([lead({ setter_name: 'Dana Whitfield' })], two).length, 1)
+})
+
+test('somebody created and then DEACTIVATED is not re-offered', () => {
+  // They were removed on purpose; suggesting them again would read as the
+  // site forgetting. Their deals and appointments still count regardless.
+  const gone = [{ id: 'u1', name: 'Wes Trahan', email: 'w@t.com', active: false }]
+  assert.equal(feedNewcomers([lead({ setter_name: 'Wes Trahan' })], gone).length, 0)
+  assert.equal(feedNewcomers([lead({ setter_name: 'Dana Whitfield' })], gone).length, 1)
+})
