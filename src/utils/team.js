@@ -314,3 +314,35 @@ export function wouldLoop(personId, recruiterId, people = []) {
   }
   return false
 }
+
+// SAY IT ONLY WHEN THE LINE DOESN'T ALREADY SAY IT.
+//
+// Per Keaton: "dont need the label of who recruited them since thats already
+// show by their line." The branch elbow points at the row directly above, so
+// for a first-generation recruit "by Casey" repeats what the drawing shows —
+// which on this chart is almost everyone, and it cost a line on exactly the
+// cards that were shortest of room.
+//
+// It survives for the ONE case a single indent cannot draw: because depth
+// never goes past 1, a SECOND-generation recruit sits at the same depth as a
+// first, so the row above them is a sibling rather than their recruiter.
+// There the label is the only thing naming the chain.
+//
+// Takes the rows `recruitBranches` produced (plus the head, which the chart
+// renders above them) and returns the `by` each row should PRINT — the same
+// value or null. The engine's own `by` is left untouched; this is the display
+// rule, and keeping them apart is what lets the chart stay honest about who
+// recruited whom while showing it only where it adds something.
+export function recruiterLabels(rows = [], head = null) {
+  // THE DRAWING NAMES THE TRUNK'S OWNER, NOT THE ROW ABOVE YOU. Every recruit
+  // on one branch shares a single trunk that starts at the person who opened
+  // it, so three siblings under Jeremy are all visibly Jeremy's — including
+  // the second and third, whose neighbour above is a sibling. Comparing
+  // against the previous ROW would have printed a redundant label on every
+  // sibling but the first.
+  let trunk = head
+  return rows.map(r => {
+    if (r.depth === 0) { trunk = r.user; return null }
+    return r.by && r.by.id !== trunk?.id ? r.by : null
+  })
+}

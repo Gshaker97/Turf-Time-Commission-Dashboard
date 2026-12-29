@@ -2897,6 +2897,57 @@ build FIRST** (3 clipped as rendered, all 20 with real addresses forced in)
 before being trusted on the fix. A clipping test that has never seen a clip
 proves nothing.
 
+**A BOX MEANS AN EXCEPTION** (per Keaton, on the live chart: "still dont love
+how crowded it is, especially for the cards that are recruits" and "i think we
+are giving the tags to much space as well"). Measured: the columns are
+**272px** with **six** of them, so after the avatar, the drag handle and the
+22px branch indent a recruit has ~**178px** of text width while
+`setter flex no login` needs ~**190px**. Recruits were therefore the busiest
+cards AND the narrowest — exactly backwards.
+- **The sales role is plain text beside the name, not a chip.** EVERY rep has
+  one, so boxing it carried no information while costing 60-70px on every
+  card. That one change is what empties the tag row: on a roster where people
+  have logins, **19 of 25 cards lose their tag row entirely and the median card
+  goes 82px → 60px**.
+- **ONE role word per card, never two.** A leader carrying both
+  ("Jordan Bagwell MANAGER closer") is wider than 272px, so it WRAPPED —
+  spending the line this change exists to save. The ORG TITLE wins on an org
+  chart; a leader's `sales_role` is still on their Edit form and My Card.
+- **The remaining tags lose the border and the padding, keeping the word and
+  the colour.** The border is what made them read as badges competing with the
+  name; the word and colour are what carry the meaning. They keep their own
+  line so they still scan down a column, and each is ~16px narrower.
+  Deliberately NOT folded into the sub-line: that saves a whole band but
+  demotes **no login** from a flag to a word mid-sentence, and it is the one
+  tag here that is a TO-DO rather than a fact.
+- **DEMO HIDES THIS WIN — every demo profile lacks `auth_id`**, so `no login`
+  keeps the tag row alive on nearly every card and the median barely moves
+  there (82 → 82). The production shape was measured by hiding those tags in
+  the DOM. **Measure a density change against a roster shaped like the real
+  one**, or the demo set will report no improvement.
+
+**"by <name>" PRINTS ONLY WHERE THE BRANCH LINE DOESN'T ALREADY SAY IT**
+(per Keaton: "dont need the label of who recruited them since thats already
+show by their line"). `recruiterLabels(rows, head)` in `utils/team.js` is the
+rule, and it is a DISPLAY rule — `recruitBranches` still carries the true
+recruiter on every row, which is what keeps the chart honest while showing the
+label only where it adds something. On the live chart it now renders **once**.
+- **THE DRAWING NAMES THE TRUNK'S OWNER, NOT THE ROW ABOVE YOU.** The first
+  version compared against the previous ROW and was wrong: every recruit on one
+  branch shares a single trunk that starts at the person who opened it, so
+  three siblings under Jeremy are all visibly Jeremy's — including the second
+  and third, whose neighbour above is a sibling. That version printed a
+  redundant label on every sibling but the first. **A test caught it**, and the
+  failure is what exposed the rule rather than the other way round.
+- **It survives for the one case a single indent cannot draw**: because depth
+  never exceeds 1, a SECOND-generation recruit sits at the same depth as a
+  first, so the row above is a sibling and nothing else would name their
+  recruiter. Dayton (by Matt, on Jeremy's trunk) prints; Matt (by Jeremy, on
+  Jeremy's trunk) does not.
+- 6 more assertions (17 total in `test/recruitBranches.test.mjs`), each with a
+  control, mutation-checked three ways: comparing against the previous row,
+  never printing, and always printing each fail named tests.
+
 **Surfaces.** One new field, "Recruited By", beside "Reports To" in the
 Add/Edit person form — a `PersonPicker` (exported from DealModal), not a
 `<select>`, for the reason the deal editor switched: a 23-person roster opens a

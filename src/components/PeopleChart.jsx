@@ -3,7 +3,7 @@ import {
   Search, Plus, KeyRound, UserPlus, Pencil, Trash2, UserCheck, UserMinus, ShieldCheck,
   ChevronDown, GripVertical, MoreHorizontal, CalendarClock, ArrowRightLeft,
 } from 'lucide-react'
-import { changeDay, headIdSet, teamLabel, isFlex, isAway, recruitBranches } from '../utils/team'
+import { changeDay, headIdSet, teamLabel, isFlex, isAway, recruitBranches, recruiterLabels } from '../utils/team'
 import { fmtDay } from '../utils/teamMove'
 import { SURFACE, GOLD_WASH, Input, PrimaryButton, SecondaryButton, IconButton } from '../components/ui'
 
@@ -232,24 +232,41 @@ export default function PeopleChart({
                   who's who is useless. Only the email/since subline clips. */}
               <span className={`text-[13.5px] leading-tight break-words ${isHead ? 'font-bold text-bank-tx' : 'font-semibold text-bank-tx'}`}>{u.name}</span>
               {(!inTeam || u.role !== 'rep') && <span className={`text-[12px] font-bold uppercase tracking-wide ${ROLE_COLOR[u.role] || 'text-bank-mu'}`}>{u.role}</span>}
+              {/* A BOX MEANS AN EXCEPTION, so the sales role is not in one.
+                  EVERY rep has one, so boxing it carried no information while
+                  costing 60-70px on every card — which is what pushed a
+                  recruit's chips onto a second line in a 272px column. It is
+                  still on every card, still readable, just not shouting.
+                  ONE role word per card, never two. A leader carrying both
+                  ("Jordan Bagwell MANAGER closer") is wider than a 272px
+                  column, so it wrapped — spending the line this change exists
+                  to save, on the one card per column that already has room.
+                  The ORG TITLE wins on an org chart; a leader's sales role is
+                  still on their Edit form and on My Card. */}
+              {!(!inTeam || u.role !== 'rep') && u.sales_role &&
+                <span className="text-[12px] font-semibold lowercase text-bank-fa">{u.sales_role}</span>}
             </div>
             {/* BAND 2 — every status chip, on its own line so it can never
                 move the name. Rendered only when there is something to say. */}
-            {(u.is_admin && u.role !== 'admin') || u.sales_role || isFlex(u) || isAway(u) || u.ghost || !u.auth_id ? (
-              <div className="flex items-center gap-1.5 flex-wrap mt-1">
+            {(u.is_admin && u.role !== 'admin') || isFlex(u) || isAway(u) || u.ghost || !u.auth_id ? (
+              <div className="flex items-center gap-2.5 flex-wrap mt-1">
+                {/* NO BORDER AND NO PADDING. The border is what made these read
+                    as badges competing with the name; the WORD and its COLOUR
+                    are what carry the meaning, and both survive. They keep
+                    their own line, so they still scan down a column — they
+                    just stop shouting, and each is ~16px narrower. */}
                 {u.is_admin && u.role !== 'admin' && (
-                  <span className="inline-flex items-center gap-0.5 text-[12px] font-bold uppercase tracking-wide px-1 rounded text-bank-tx" style={badge('var(--tx)')}>
+                  <span className="inline-flex items-center gap-0.5 text-[12px] font-bold uppercase tracking-wide text-bank-tx">
                     <ShieldCheck size={9} /> admin
                   </span>
                 )}
-                {u.sales_role && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded" style={badge('var(--pos)')}>{u.sales_role}</span>}
                 {/* ON the team but not IN its rep count (migration 062). Flex is
                     permanent, away is temporary and carries its return date. */}
-                {isFlex(u) && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded" style={badge('var(--gold-tx)')}>flex</span>}
-                {isAway(u) && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded" style={badge(WARN)}>
+                {isFlex(u) && <span className="text-[12px] font-bold uppercase tracking-wide text-bank-gold-tx">flex</span>}
+                {isAway(u) && <span className="text-[12px] font-bold uppercase tracking-wide" style={{ color: WARN }}>
                   away{u.away_until ? ` · back ${fmtDay(u.away_until)}` : ''}</span>}
-                {u.ghost && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded text-bank-mu" style={badge('var(--mu)')}>ghost</span>}
-                {!u.auth_id && <span className="text-[12px] font-bold uppercase tracking-wide px-1 rounded" style={badge(WARN)}>no login</span>}
+                {u.ghost && <span className="text-[12px] font-bold uppercase tracking-wide text-bank-mu">ghost</span>}
+                {!u.auth_id && <span className="text-[12px] font-bold uppercase tracking-wide" style={{ color: WARN }}>no login</span>}
               </div>
             ) : null}
             {/* BAND 3 — who brought them in, then the e-mail or join date.
@@ -402,6 +419,10 @@ export default function PeopleChart({
           // row rather than from the engine: where the line stops is a
           // drawing question, not a fact about the roster.
           const endsBranch = (i) => rest[i + 1]?.depth !== 1
+          // "by <name>" prints only where the branch line doesn't already say
+          // it — see recruiterLabels. The engine keeps the true recruiter on
+          // every row; this is purely what gets DRAWN.
+          const byLabels = recruiterLabels(rest, headIn ? head : null)
           return (
             <div>
               {headIn && <Person u={head} inTeam={false} />}
@@ -414,7 +435,7 @@ export default function PeopleChart({
               {rest.length === 0 && !isOver
                 ? <p className="px-3 py-3 text-[13px] text-bank-mu text-center">{amber ? 'Everyone has a team.' : 'No reps yet — drag someone here.'}</p>
                 : rest.map((r, i) => (
-                    <Person key={r.user.id} u={r.user} depth={r.depth} by={r.by} branchEnd={r.depth === 1 && endsBranch(i)} />
+                    <Person key={r.user.id} u={r.user} depth={r.depth} by={byLabels[i]} branchEnd={r.depth === 1 && endsBranch(i)} />
                   ))}
             </div>
           )
