@@ -2926,6 +2926,18 @@ cards AND the narrowest — exactly backwards.
   the DOM. **Measure a density change against a roster shaped like the real
   one**, or the demo set will report no improvement.
 
+**NO E-MAIL ON THE CARD** (per Keaton: "I dont think we need to display the
+emails. That would help the space issue"). It was a whole line on EVERY card
+for the least-used fact on the page — and the longest one, which is what
+forced the wrapping fix above in the first place. **Nothing is lost**: the
+toolbar search still MATCHES on it (that is a filter, not a render — asserted
+by searching a local-part that appears nowhere on screen), the Edit form shows
+it, the deactivated drawer prints it, and it rides on the name's `title` so a
+hover still reveals it. A card with no join date now has no third line at all.
+With it gone the median card is **55px on a roster with logins**, against 82px
+before any of this. The `<wbr>`-at-the-@ helper went with it; if the e-mail
+ever comes back, so does that problem.
+
 **"by <name>" PRINTS ONLY WHERE THE BRANCH LINE DOESN'T ALREADY SAY IT**
 (per Keaton: "dont need the label of who recruited them since thats already
 show by their line"). `recruiterLabels(rows, head)` in `utils/team.js` is the
