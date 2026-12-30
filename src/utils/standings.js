@@ -34,25 +34,38 @@ export function metricField(key) {
 // Clubs are configured per period, and the board's range decides which ladder
 // applies. A WEEK reads the MONTH ladder: there is no weekly ladder, and the
 // alternative — no clubs at all on a weekly view — would blank the feature on
-// the shortest range. Anything unrecognized (a custom range, All Time, a key
-// from a future preset) reads the YEAR ladder, the largest, so an unknown
-// range understates rather than handing out clubs nobody earned.
+// the shortest range.
+//
+// EVERYTHING ELSE READS NO LADDER AT ALL — null, not a fallback. A club is
+// defined against a period and a hand-picked window is not one; per the spec,
+// "no ladder is mapped to a custom range by length". The first version fell
+// back to the YEAR ladder on the argument that the largest ladder understates,
+// which is true for a short window and FALSE in the other direction: All Time
+// against the year ladder hands a rep with three years of history a $500k
+// Club. All Time is one click away and is also what the range popover's Clear
+// button emits, so this was reachable by accident.
 export const CLUB_PERIODS = ['month', 'quarter', 'year']
 
 const PERIOD_BY_PRESET = {
   this_week: 'month', last_week: 'month', mtd: 'month', last_month: 'month',
   this_quarter: 'quarter', last_quarter: 'quarter',
-  ytd: 'year', all: 'year',
+  ytd: 'year',
+  // 'all' and 'custom' are deliberately ABSENT — see above.
 }
 
 export function periodOf(presetKey) {
-  return PERIOD_BY_PRESET[presetKey] || 'year'
+  return PERIOD_BY_PRESET[presetKey] || null
 }
 
 // ── The ladder ────────────────────────────────────────────────────────────
 // The stored order is never trusted: a hand-edited row or a regenerated
 // ladder can arrive in any order, and a rung that cannot be reached (no
 // number, zero, junk) would render as a club nobody can ever be in.
+function autoClubName(at) {
+  const k = at >= 1000 && at % 1000 === 0 ? `${at / 1000}k` : String(at)
+  return `$${k} Club`
+}
+
 export function clubLadder(ladders, period) {
   const raw = ladders?.[period]
   if (!Array.isArray(raw)) return []
@@ -64,7 +77,12 @@ export function clubLadder(ladders, period) {
       seen.add(at)
       return true
     })
-    .map(r => ({ ...r, at: Number(r.at) }))
+    // A rung ALWAYS ends up with a name. A nameless one used to render an
+    // empty gold chip and a gap line reading "$22,600 to " with nothing after
+    // it — the money-line-with-no-label fault CLAUDE.md already records once.
+    // Generated rather than dropped: the threshold was deliberate, only the
+    // label was forgotten.
+    .map(r => ({ ...r, at: Number(r.at), name: String(r.name || '').trim() || autoClubName(Number(r.at)) }))
     .sort((a, b) => a.at - b.at)
 }
 
@@ -246,7 +264,13 @@ export function recentCloses(deals, usersById, { from, to, limit = 5 } = {}) {
       if (to && day > to) return false
       return true
     })
-    .sort((a, b) => (a.sale_date < b.sale_date ? 1 : a.sale_date > b.sale_date ? -1 : 0))
+    // Same-day sales tie-break on created_at, so "what just happened" is in
+    // the order it actually happened.
+    .sort((a, b) => {
+      if (a.sale_date !== b.sale_date) return a.sale_date < b.sale_date ? 1 : -1
+      const ca = a.created_at || '', cb = b.created_at || ''
+      return ca === cb ? 0 : ca < cb ? 1 : -1
+    })
     .slice(0, limit)
     .map(d => ({
       id: saleOwnerId(d),
@@ -268,4 +292,32 @@ export function recentlyHappened({ crossings, passes, closes } = {}, limit = 4) 
   return events
     .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))
     .slice(0, limit)
+}
+
+// Who overtook whom, and on which day. Derived from the same daily snapshots
+// the club crossings use — no new data.
+//
+// ONLY NEAR THE TOP. A pass in nineteenth place is not news, and reporting one
+// is the bottom-N rule broken through a side door: it tells two people in the
+// tail exactly where they stand against each other. `top` bounds it.
+export function rankPasses(snapshots, field, { top = 5 } = {}) {
+  const out = []
+  const snaps = Array.isArray(snapshots) ? snapshots : []
+  const val = r => Number(r?.[field]) || 0
+  for (let i = 1; i < snaps.length; i++) {
+    const before = new Map((snaps[i - 1].rows || []).map(r => [r.id, val(r)]))
+    const now = [...(snaps[i].rows || [])].sort((a, b) => val(b) - val(a))
+    now.forEach((r, idx) => {
+      if (idx >= top) return                       // the passer must land near the top
+      if (!before.has(r.id)) return
+      for (const other of now) {
+        if (other.id === r.id || !before.has(other.id)) continue
+        if (before.get(r.id) < before.get(other.id) && val(r) > val(other)) {
+          out.push({ id: r.id, name: r.name, passed: other.name, day: snaps[i].day })
+          return                                   // one headline per rep per day
+        }
+      }
+    })
+  }
+  return out
 }

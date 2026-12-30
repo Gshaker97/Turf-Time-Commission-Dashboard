@@ -22,7 +22,7 @@ import {
 } from '../utils/scorecard'
 import { onClickUnlessSelecting } from '../utils/selection'
 import { copyTable as copyRichTable } from '../lib/clipboard'
-import { getPresetRange, getPreviousRange, presetLabel } from '../utils/dateRanges'
+import { getPresetRange, getPreviousRange, presetLabel, PRESETS_BY_KEY } from '../utils/dateRanges'
 import { fmtDay } from '../utils/teamMove'
 import RangeButton from '../components/RangeButton'
 import StandingsBoard from '../components/StandingsBoard'
@@ -439,10 +439,22 @@ export default function Dashboard() {
   // "i want the leaderboard to default to annual but the stats below default
   //  to the month". The two share no state.
   const todayISO = getPresetRange('mtd').to
+  // PERSIST THE CHOICE, NOT THE DATES. Storing the resolved from/to froze the
+  // range at the day it was set: a YTD board saved on 20 Dec still ended on
+  // 20 Dec a week later, and in January it showed ALL OF LAST YEAR — on a
+  // feature whose whole premise is a constant running theme. It also made the
+  // button read "Jan 1 – Dec 20" while the card sub-line said "YTD", which is
+  // two labels for one range on the card that exists to prevent exactly that.
+  // Only a genuine custom range keeps its stored dates.
   const [boardRange, setBoardRange] = useState(() => {
     try {
       const raw = localStorage.getItem('tt_standings_range')
-      if (raw) { const v = JSON.parse(raw); if (v && v.preset) return v }
+      const v = raw ? JSON.parse(raw) : null
+      if (v?.preset === 'custom' && (v.from || v.to)) return v
+      if (v?.preset && PRESETS_BY_KEY[v.preset]) {
+        const r = getPresetRange(v.preset)
+        return { preset: v.preset, from: r.from, to: r.to }
+      }
     } catch { /* no storage: fall through to the default */ }
     const r = getPresetRange('ytd')
     return { preset: 'ytd', from: r.from, to: r.to }
@@ -469,19 +481,22 @@ export default function Dashboard() {
       nonRepNames: feedNonReps,
     }), COMPANY, { isAdmin })
     const rows = at(boardRange.from, boardTo)
+    const weekAgo = shiftDay(boardTo, -7)
     // A week earlier, for the movement arrows.
-    const prevRows = at(boardRange.from, shiftDay(boardTo, -7))
-    // One board per day across the lookback, so a club crossing can be dated.
-    // Skipped entirely when no ladder is configured: with no clubs there is
-    // nothing to cross, and this is the only expensive part.
-    const snapshots = boardLadder.length
-      ? Array.from({ length: 8 }, (_, i) => {
-          const day = shiftDay(boardTo, i - 7)
-          return { day, rows: at(boardRange.from, day) }
-        })
-      : []
+    const prevRows = at(boardRange.from, weekAgo)
+    // One board per day across the lookback, so a club crossing and a pass can
+    // both be DATED. The two ends are the boards already in hand — recomputing
+    // them was a fifth of the work for nothing. Built regardless of the
+    // ladder, because passes need them even when no clubs are configured.
+    const snapshots = Array.from({ length: 8 }, (_, i) => {
+      const day = i === 0 ? weekAgo : i === 7 ? boardTo : shiftDay(boardTo, i - 7)
+      return { day, rows: i === 0 ? prevRows : i === 7 ? rows : at(boardRange.from, day) }
+    })
     return { rows, prevRows, snapshots }
-  }, [deals, leads, users, teamCtx, boardRange.from, boardTo, perfDefaultTeam, feedNonReps, isAdmin, boardLadder])
+    // NOT keyed on the ladder: nothing here reads it any more, and
+    // `clubLadder()` returns a fresh array every call, so depending on it made
+    // an admin saving one rung redo every pass.
+  }, [deals, leads, users, teamCtx, boardRange.from, boardTo, perfDefaultTeam, feedNonReps, isAdmin])
   function applyScopeFilters(rows) {
     if (isCompany(scope)) return rows
     return rows.filter(scopeFilter(scope, teamCtx))

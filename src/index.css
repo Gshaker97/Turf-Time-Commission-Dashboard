@@ -98,3 +98,28 @@
   .min-h-\[44px\].min-h-\[44px\] { min-height: 44px; }
   .min-w-\[44px\].min-w-\[44px\] { min-width: 44px; }
 }
+
+/* ── Recently-happened ticker ───────────────────────────────────────────────
+   A slowly revolving single line, per Keaton: "let's have it slowly auto
+   scroll the swipe so it's just automatically revolving". The track holds the
+   chips twice and translates exactly -50%, so the loop is seamless rather
+   than snapping back. Duration is set per-instance from the measured width so
+   the SPEED is constant whether there are two chips or ten.
+
+   It pauses on hover and while a finger or mouse is down, so reading one or
+   swiping by hand is never fighting the animation. Anyone who has asked their
+   system for less motion gets a static, still-swipeable line. */
+@keyframes tt-ticker {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+.tt-ticker {
+  animation: tt-ticker var(--tt-ticker-dur, 40s) linear infinite;
+  will-change: transform;
+}
+.tt-ticker-box:hover .tt-ticker,
+.tt-ticker-box:active .tt-ticker,
+.tt-ticker-box:focus-within .tt-ticker { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .tt-ticker { animation: none; }
+}

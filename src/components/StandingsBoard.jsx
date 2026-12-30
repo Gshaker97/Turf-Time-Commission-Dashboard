@@ -1,10 +1,12 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef, useEffect } from 'react'
 import { ChevronUp, ChevronDown, Minus, Trophy, Copy, Check } from 'lucide-react'
 import {
   COUNTED_AS, metricField, clubFor, nextClub,
   splitStandings, neighbourhood, standingsGaps, rankMovement,
-  clubCrossings, recentCloses, recentlyHappened,
+  clubCrossings, recentCloses, recentlyHappened, rankPasses,
 } from '../utils/standings'
+import { shiftDay } from '../utils/competition'
+import { PRESETS_BY_KEY } from '../utils/dateRanges'
 import { fmt } from '../utils/commission'
 import { Card, Pill, PillGroup, SecondaryButton, SURFACE } from './ui'
 import RangeButton from './RangeButton'
@@ -66,6 +68,12 @@ function ClubChip({ club }) {
 const TH = 'text-[11px] font-semibold text-bank-fa uppercase tracking-wide px-2 py-1.5 whitespace-nowrap'
 const TD = 'px-2 py-2 text-[13px] whitespace-nowrap'
 
+// The spec names three ranges for this board — "This Month / This Quarter /
+// This Year, plus a custom from/to" — not the page's full preset row. A club
+// is defined against a period, so offering Last Week here would offer a range
+// no ladder can answer for.
+const BOARD_PRESETS = ['mtd', 'this_quarter', 'ytd'].map(k => PRESETS_BY_KEY[k]).filter(Boolean)
+
 export default function StandingsBoard({
   rows = [], prevRows = [], snapshots = [], deals = [], usersById,
   // No `isAdmin`: `leaderboard()` already drops ghost reps for non-admins
@@ -77,6 +85,12 @@ export default function StandingsBoard({
 }) {
   const [view, setView] = useState('me')
   const [copied, setCopied] = useState(false)
+  // The ticker only revolves when the chips actually OVERFLOW. On a wide
+  // screen with two of them, animating would scroll real content off and
+  // leave a moving gap — motion for its own sake.
+  const boxRef = useRef(null)
+  const trackRef = useRef(null)
+  const [roll, setRoll] = useState(null)
   const field = metricField(counted)
   const moneyLabel = (COUNTED_AS.find(c => c.key === counted) || COUNTED_AS[0]).label
 
@@ -85,10 +99,25 @@ export default function StandingsBoard({
   const hood = useMemo(() => neighbourhood(ranked, meId), [ranked, meId])
   const gaps = useMemo(() => standingsGaps(ranked, meId, field, ladder), [ranked, meId, field, ladder])
   const moves = useMemo(() => rankMovement(rows, prevRows, field), [rows, prevRows, field])
+  // "Recently" means the last week, not the whole board range — on a YTD
+  // board an unbounded lookback surfaces "47 days ago" under a strip whose
+  // entire job is to say what just happened.
+  const since = todayISO ? shiftDay(todayISO, -7) : range.from
   const strip = useMemo(() => recentlyHappened({
     crossings: clubCrossings(snapshots, ladder, field),
-    closes: recentCloses(deals, usersById, { from: range.from, to: range.to, limit: 5 }),
-  }), [snapshots, ladder, field, deals, usersById, range.from, range.to])
+    passes: rankPasses(snapshots, field),
+    closes: recentCloses(deals, usersById, {
+      from: since && range.from && since > range.from ? since : range.from,
+      to: range.to, limit: 5,
+    }),
+  }), [snapshots, ladder, field, deals, usersById, range.from, range.to, since])
+
+  // With no ladder configured there are no clubs to show and nothing to chase,
+  // so the Club column and the chasing heading both have to say something else
+  // — otherwise a live database on day one reads as a board full of dashes
+  // under a heading naming a milestone that does not exist.
+  const hasClubs = ladder.length > 0
+  const colCount = hasClubs ? 8 : 7
 
   // "Around me" is only an option when the viewer is actually on the board.
   const canMe = Boolean(hood)
@@ -112,7 +141,7 @@ export default function StandingsBoard({
       <td className={`${TD} text-bank-tx`} style={mine ? { color: GOLD } : undefined}>
         {r.name}{mine && <span className="ml-1.5 text-[11px] font-bold" style={{ color: GOLD }}>you</span>}
       </td>
-      <td className={TD}><ClubChip club={clubFor(Number(r[field]) || 0, ladder)} /></td>
+      {hasClubs && <td className={TD}><ClubChip club={clubFor(Number(r[field]) || 0, ladder)} /></td>}
       <td className={`${TD} w-14`}><Move m={moves.get(r.id)} /></td>
       <td className={`${TD} tabular-nums text-bank-mu text-right`}>{r.setForOthers ?? 0}</td>
       <td className={`${TD} tabular-nums text-bank-mu text-right`}>{r.selfGen ?? 0}</td>
@@ -120,6 +149,22 @@ export default function StandingsBoard({
       <td className={`${TD} tabular-nums text-bank-tx text-right font-semibold`}>{fmt(r[field])}</td>
     </tr>
   )
+
+  // Measure the ONE-SET width (the track holds two sets once it is rolling,
+  // so divide) and roll only when it does not fit. Duration scales with the
+  // width, which keeps the SPEED constant whether there are two chips or ten.
+  useEffect(() => {
+    const box = boxRef.current, track = trackRef.current
+    if (!box || !track) { setRoll(null); return }
+    const measure = () => {
+      const one = track.scrollWidth / (track.classList.contains('tt-ticker') ? 2 : 1)
+      setRoll(one > box.clientWidth + 4 ? `${Math.max(20, Math.round((one / 1000) * 18))}s` : null)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(box)
+    return () => ro.disconnect()
+  }, [strip])
 
   const rankOf = (id) => ranked.findIndex(r => r.id === id) + 1
 
@@ -136,7 +181,7 @@ export default function StandingsBoard({
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <RangeButton value={range} onChange={onRangeChange} label="Standings range" />
+          <RangeButton presets={BOARD_PRESETS} value={range} onChange={onRangeChange} label="Standings range" />
           <PillGroup>
             {COUNTED_AS.map(c => (
               <Pill key={c.key} active={counted === c.key} onClick={() => onCountedChange?.(c.key)}>
@@ -149,15 +194,36 @@ export default function StandingsBoard({
 
       {/* Recently happened */}
       {strip.length > 0 && (
-        <div className="flex gap-2 flex-wrap" data-recent>
-          {strip.map((e, i) => (
-            <span key={i} className="text-[12px] px-2 py-1 rounded-lg text-bank-mu" style={SURFACE.raise}>
-              {e.kind === 'club'
-                ? <><span className="text-bank-tx font-semibold">{e.who || 'Someone'}</span> joined the <span style={{ color: GOLD }}>{e.what}</span></>
-                : <><span className="text-bank-tx font-semibold">{e.who || 'Someone'}</span> closed {e.what}</>}
-              <span className="text-bank-fa"> · {agoLabel(e.day, todayISO)}</span>
-            </span>
-          ))}
+        <div data-recent className="tt-ticker-box">
+          <p className="text-[12px] text-bank-fa mb-1.5">Recently happened</p>
+          {/* ONE LINE, SLOWLY REVOLVING, and still swipeable by hand. The
+              track carries the chips TWICE and translates exactly -50%, so
+              the loop is seamless instead of snapping back; the clone is
+              aria-hidden so a screen reader hears each item once. It pauses
+              on hover, focus and while a finger is down. Four chips wrapped
+              onto four rows at 390px and pushed the board most of a screen
+              down — per Keaton, "the shout outs up top here in the mobile
+              view is horrible". */}
+          <div ref={boxRef} className="overflow-x-auto -mx-1 px-1 pb-1" style={{ scrollbarWidth: 'none' }}>
+            <div ref={trackRef}
+              className={`flex gap-2 w-max ${roll ? 'tt-ticker' : ''}`}
+              style={roll ? { '--tt-ticker-dur': roll } : undefined}>
+              {(roll ? [false, true] : [false]).map(clone => (
+                <div key={String(clone)} className="flex gap-2" aria-hidden={clone || undefined}>
+                  {strip.map((e, i) => (
+                    <span key={i} className="text-[12px] px-2 py-1 rounded-lg text-bank-mu shrink-0 whitespace-nowrap"
+                      style={SURFACE.raise}>
+                      <span className="text-bank-tx font-semibold">{e.who || 'Someone'}</span>
+                      {e.kind === 'club' ? <> joined the <span style={{ color: GOLD }}>{e.what}</span></>
+                        : e.kind === 'pass' ? <> passed {e.what}</>
+                        : <> closed {e.what}</>}
+                      <span className="text-bank-fa"> · {agoLabel(e.day, todayISO)}</span>
+                    </span>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 
@@ -176,7 +242,7 @@ export default function StandingsBoard({
               <tr style={{ borderBottom: '1px solid var(--line)' }}>
                 <th className={`${TH} text-left`}>#</th>
                 <th className={`${TH} text-left`}>Rep</th>
-                <th className={`${TH} text-left`}>Club</th>
+                {hasClubs && <th className={`${TH} text-left`}>Club</th>}
                 <th className={`${TH} text-left`}>Move</th>
                 <th className={`${TH} text-right`}>Set Deals</th>
                 <th className={`${TH} text-right`}>Self-Gen</th>
@@ -190,7 +256,7 @@ export default function StandingsBoard({
                 : <>
                     {hood.leaders.map((r, i) => <Row key={r.id} r={r} rank={i + 1} mine={r.id === meId} />)}
                     {hood.skipped > 0 && (
-                      <tr><td colSpan={8} className="px-2 py-1.5 text-[12px] text-bank-fa">
+                      <tr><td colSpan={colCount} className="px-2 py-1.5 text-[12px] text-bank-fa">
                         · {hood.skipped} {hood.skipped === 1 ? 'rep' : 'reps'} between ·
                       </td></tr>
                     )}
@@ -230,7 +296,9 @@ export default function StandingsBoard({
       {/* Chasing their first club — no order, no ranks, never a bottom-N. */}
       {chasing.length > 0 && (
         <div className="pt-1" data-chasing style={{ borderTop: '1px solid var(--line)' }}>
-          <p className="text-[12px] text-bank-fa mb-1.5 mt-2">Chasing their first club · no order</p>
+          <p className="text-[12px] text-bank-fa mb-1.5 mt-2">
+            {hasClubs ? 'Chasing their first club' : 'Everyone else'} · no order
+          </p>
           <div className="flex gap-1.5 flex-wrap">
             {chasing.map(r => (
               <span key={r.id} className={`text-[12px] px-2 py-1 rounded-lg ${r.id === meId ? 'font-bold' : ''}`}
