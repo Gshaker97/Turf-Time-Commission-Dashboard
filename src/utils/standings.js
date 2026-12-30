@@ -81,3 +81,72 @@ export function nextClub(value, ladder) {
   for (const rung of ladder || []) if (v < rung.at) return rung
   return null
 }
+
+// ── Ranked vs chasing ─────────────────────────────────────────────────────
+// Never a bottom-N. Everyone below the line is one unlabelled group —
+// "chasing their first club" — in no order, so nobody is ever shown a number
+// telling them they are last. The research behind that is in the spec.
+//
+// The ranked set is a FLOOR of five, never a cap: the top five are always
+// ranked so a fresh month is not an empty board, and the set grows past five
+// the moment a sixth rep clears the first rung.
+//
+// The rows are sorted HERE rather than trusted: `leaderboard()` always sorts
+// by `revenue`, so under the Total-revenue mode they arrive in the wrong
+// order for this board's own metric.
+export function splitStandings(rows, ladder, field, floor = 5) {
+  const val = r => Number(r?.[field]) || 0
+  const sorted = [...(rows || [])].sort((a, b) => val(b) - val(a))
+  const first = ladder?.[0]?.at
+  const clearing = first == null ? 0 : sorted.filter(r => val(r) >= first).length
+  const size = Math.min(sorted.length, Math.max(clearing, floor))
+  return {
+    ranked: sorted.slice(0, size).map(r => ({ ...r, club: clubFor(val(r), ladder) })),
+    chasing: sorted.slice(size).map(r => {
+      const next = nextClub(val(r), ladder)
+      return { ...r, toGo: next ? next.at - val(r) : null }
+    }),
+  }
+}
+
+// The viewer's own stretch of the board: the leaders, then a window around
+// them. Null when the viewer is not ranked at all — an admin, a director, a
+// rep with no sales in range — and the board then shows Everyone instead of
+// throwing or pretending they are somewhere.
+export function neighbourhood(ranked, meId, { above = 2, below = 2, top = 3 } = {}) {
+  if (!meId || !Array.isArray(ranked)) return null
+  const idx = ranked.findIndex(r => r.id === meId)
+  if (idx < 0) return null
+  const leaders = ranked.slice(0, top)
+  const leaderIds = new Set(leaders.map(r => r.id))
+  const start = Math.max(0, idx - above)
+  const end = Math.min(ranked.length - 1, idx + below)
+  return {
+    leaders,
+    rows: ranked.slice(start, end + 1).filter(r => !leaderIds.has(r.id)),
+    // Clamped: a short roster puts the window inside the leaders, and a
+    // negative "N reps between" would read as a bug.
+    skipped: Math.max(0, start - leaders.length),
+  }
+}
+
+// The three numbers the viewer can act on today. `level` is the reason a zero
+// gap never prints as "$0.00 behind" — being tied is its own state, and it
+// counts whether the tie is with the person above or the one below.
+export function standingsGaps(ranked, meId, field, ladder) {
+  if (!meId || !Array.isArray(ranked)) return null
+  const idx = ranked.findIndex(r => r.id === meId)
+  if (idx < 0) return null
+  const val = r => Number(r?.[field]) || 0
+  const me = val(ranked[idx])
+  const above = ranked[idx - 1] || null
+  const below = ranked[idx + 1] || null
+  const next = nextClub(me, ladder)
+  return {
+    me: ranked[idx], above, below,
+    toPass: above ? val(above) - me : null,
+    behindBy: below ? me - val(below) : null,
+    toClub: next ? next.at - me : null,
+    level: Boolean((above && val(above) === me) || (below && val(below) === me)),
+  }
+}
