@@ -8,7 +8,7 @@ import {
 import { shiftDay } from '../utils/competition'
 import { PRESETS_BY_KEY } from '../utils/dateRanges'
 import { fmt } from '../utils/commission'
-import { Card, Pill, PillGroup, SecondaryButton, SURFACE } from './ui'
+import { Card, Pill, PillGroup, SecondaryButton, SURFACE, plural } from './ui'
 import RangeButton from './RangeButton'
 import { copyTable } from '../lib/clipboard'
 
@@ -64,6 +64,11 @@ function ClubChip({ club }) {
     </span>
   )
 }
+
+// Short labels below `sm`. "Total revenue" and "Set + self-gen" set side by
+// side are wider than a 390px screen, which is why the two groups each took a
+// full row of their own.
+const SHORT = { total: 'Total', own: 'Self-gen' }
 
 const TH = 'text-[11px] font-semibold text-bank-fa uppercase tracking-wide px-2 py-1.5 whitespace-nowrap'
 const TD = 'px-2 py-2 text-[13px] whitespace-nowrap'
@@ -135,7 +140,7 @@ export default function StandingsBoard({
   }
 
   const Row = ({ r, rank, mine }) => (
-    <tr data-rep={r.id} className={mine ? 'font-bold' : ''}
+    <tr data-rep={r.id} data-me={mine || undefined} className={mine ? 'font-bold' : ''}
       style={mine ? { background: 'rgba(191,164,108,0.08)' } : undefined}>
       <td className={`${TD} tabular-nums text-bank-fa w-10`}>{rank}</td>
       <td className={`${TD} text-bank-tx`} style={mine ? { color: GOLD } : undefined}>
@@ -166,6 +171,40 @@ export default function StandingsBoard({
     return () => ro.disconnect()
   }, [strip])
 
+  // PHONE ROWS. The table needs 640px, so below `md` every column from Set
+  // Deals rightwards — including the money, the one figure this board exists
+  // to show — sat outside the scroller with nothing on screen saying so. A
+  // number you have to swipe sideways to find is worse than a smaller one.
+  // Same answer the Deals page already gives: cards on a phone, table above.
+  const PhoneRow = ({ r, rank, mine }) => {
+    const club = hasClubs ? clubFor(Number(r[field]) || 0, ladder) : null
+    const m = moves.get(r.id)
+    return (
+      <div data-rep={r.id} data-me={mine || undefined} className="py-2.5 px-2"
+        style={mine ? { background: 'rgba(191,164,108,0.08)' } : undefined}>
+        <div className="flex items-baseline gap-2">
+          <span className="tabular-nums text-bank-fa text-[13px] w-5 shrink-0">{rank}</span>
+          <span className={`text-[14px] min-w-0 truncate ${mine ? 'font-bold' : 'text-bank-tx'}`}
+            style={mine ? { color: GOLD } : undefined}>
+            {r.name}{mine && <span className="ml-1.5 text-[11px] font-bold" style={{ color: GOLD }}>you</span>}
+          </span>
+          <span className="ml-auto tabular-nums text-[14px] font-semibold text-bank-tx whitespace-nowrap">
+            {fmt(r[field])}
+          </span>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap mt-1 pl-7 text-[12px] text-bank-mu">
+          {club && <ClubChip club={club} />}
+          {m && m.delta !== 0 && <Move m={m} />}
+          {/* "set deals", never bare "set" — Set means APPOINTMENTS on the
+              funnel further down this same page. */}
+          <span className="text-bank-fa">
+            {plural(r.setForOthers ?? 0, 'set deal')} · {r.selfGen ?? 0} self-gen · {plural(r.leadCloses ?? 0, 'lead')} closed
+          </span>
+        </div>
+      </div>
+    )
+  }
+
   const rankOf = (id) => ranked.findIndex(r => r.id === id) + 1
 
   return (
@@ -180,7 +219,8 @@ export default function StandingsBoard({
             Everyone, company-wide{periodLabel ? ` · ${periodLabel}` : ''}
           </p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
+        {/* Laptop: range + metric sit top-right, as before. */}
+        <div className="hidden sm:flex items-center gap-2 flex-wrap">
           <RangeButton presets={BOARD_PRESETS} value={range} onChange={onRangeChange} label="Standings range" />
           <PillGroup>
             {COUNTED_AS.map(c => (
@@ -190,6 +230,29 @@ export default function StandingsBoard({
             ))}
           </PillGroup>
         </div>
+      </div>
+
+      {/* PHONE: every control on ONE line. Two full-width pill blocks stacked
+          above each other took a third of the screen before a single name was
+          visible — per Keaton, "the toggle filter buttons are also way too big
+          on the phone screen version… tucked away somehow but still obvious".
+          Tucked means narrower, not hidden: all three stay on screen and
+          keep a 44px touch target. */}
+      <div className="flex sm:hidden items-center gap-1.5 text-[12px]">
+        <RangeButton presets={BOARD_PRESETS} value={range} onChange={onRangeChange} label="Standings range"
+          className="!px-2 !gap-1" />
+        <PillGroup className="!p-0.5">
+          {COUNTED_AS.map(c => (
+            <Pill key={c.key} active={counted === c.key} onClick={() => onCountedChange?.(c.key)}
+              className="!px-2 !text-[12px]">
+              {SHORT[c.key] || c.label}
+            </Pill>
+          ))}
+        </PillGroup>
+        <PillGroup className="!p-0.5 ml-auto">
+          <Pill active={showing === 'me'} disabled={!canMe} onClick={() => setView('me')} className="!px-2 !text-[12px]">Me</Pill>
+          <Pill active={showing === 'all'} onClick={() => setView('all')} className="!px-2 !text-[12px]">All</Pill>
+        </PillGroup>
       </div>
 
       {/* Recently happened */}
@@ -227,8 +290,8 @@ export default function StandingsBoard({
         </div>
       )}
 
-      {/* Around me / Everyone */}
-      <PillGroup>
+      {/* Around me / Everyone — laptop only; the phone row above carries it. */}
+      <PillGroup className="hidden sm:inline-flex">
         <Pill active={showing === 'me'} disabled={!canMe} onClick={() => setView('me')}>Around me</Pill>
         <Pill active={showing === 'all'} onClick={() => setView('all')}>Everyone</Pill>
       </PillGroup>
@@ -236,7 +299,22 @@ export default function StandingsBoard({
       {ranked.length === 0 ? (
         <p className="text-[13px] text-bank-fa py-4">No sales in this range yet.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        {/* Phone: one block per rep, nothing off-screen. */}
+        <div className="lg:hidden divide-y" style={{ borderColor: 'var(--line)' }}>
+          {showing === 'all'
+            ? ranked.map((r, i) => <PhoneRow key={r.id} r={r} rank={i + 1} mine={r.id === meId} />)
+            : <>
+                {hood.leaders.map((r, i) => <PhoneRow key={r.id} r={r} rank={i + 1} mine={r.id === meId} />)}
+                {hood.skipped > 0 && (
+                  <p className="px-2 py-1.5 text-[12px] text-bank-fa">
+                    · {hood.skipped} {hood.skipped === 1 ? 'rep' : 'reps'} between ·
+                  </p>
+                )}
+                {hood.rows.map(r => <PhoneRow key={r.id} r={r} rank={rankOf(r.id)} mine={r.id === meId} />)}
+              </>}
+        </div>
+        <div className="hidden lg:block overflow-x-auto">
           <table className="w-full min-w-[640px]">
             <thead>
               <tr style={{ borderBottom: '1px solid var(--line)' }}>
@@ -265,6 +343,7 @@ export default function StandingsBoard({
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {/* The viewer's three gaps. A zero gap is "level with", never "$0.00 behind". */}
