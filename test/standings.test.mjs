@@ -13,7 +13,7 @@ import {
   clubLadder, clubFor, nextClub,
   splitStandings, neighbourhood, standingsGaps,
   rankWithTies, rankMovement,
-  clubCrossings, recentCloses, recentlyHappened,
+  clubCrossings, recentCloses, recentlyHappened, rankPasses,
 } from '../src/utils/standings.js'
 
 // ── Counted as ────────────────────────────────────────────────────────────
@@ -38,9 +38,13 @@ test('periodOf maps every date preset to a club ladder', () => {
   assert.equal(periodOf('this_quarter'), 'quarter')
   assert.equal(periodOf('last_quarter'), 'quarter')
   assert.equal(periodOf('ytd'), 'year')
-  assert.equal(periodOf('all'), 'year')             // all time reads the biggest ladder
-  assert.equal(periodOf('custom'), 'year')          // a hand-picked range, same
-  assert.equal(periodOf(undefined), 'year')         // control: never undefined
+  // A CLUB IS DEFINED AGAINST A PERIOD, and these are not periods. The spec:
+  // "No ladder is mapped to a custom range by length" — All Time against the
+  // YEAR ladder would hand a rep with three years of history a $500k Club.
+  assert.equal(periodOf('all'), null)
+  assert.equal(periodOf('custom'), null)
+  assert.equal(periodOf(undefined), null)
+  assert.deepEqual(clubLadder({ year: [{ at: 1, name: 'A' }] }, periodOf('all')), [])
 })
 
 // ── The ladder ────────────────────────────────────────────────────────────
@@ -234,4 +238,47 @@ test('splitStandings: the chasing group is NOT in revenue order', () => {
   assert.notDeepEqual(chasing.map(r => r.name), ['Uma', 'Tess', 'Abe'])
   // the RANKED side is still strictly by the metric — only the tail is neutral
   assert.deepEqual(ranked.map(r => r.name), ['Zoe', 'Yan', 'Xan', 'Wes', 'Vic'])
+})
+
+// ── Fixes from the whole-branch review ────────────────────────────────────
+test('clubLadder: a rung with no name gets one, it does not render blank', () => {
+  // A nameless rung used to render an EMPTY gold chip and a gap line reading
+  // "$22,600 to " with nothing after it. CLAUDE.md: never render a money line
+  // whose only label is a dash.
+  const l = clubLadder({ year: [{ at: 300000 }, { at: 25000, name: '  ' }, { at: 1500, name: 'Keep me' }] }, 'year')
+  assert.deepEqual(l.map(r => r.name), ['Keep me', '$25k Club', '$300k Club'])
+  assert.ok(l.every(r => r.name.trim().length > 0))
+})
+
+test('recentCloses: same-day sales tie-break by created_at, newest first', () => {
+  const users = new Map([['u1', { id: 'u1', name: 'Ann' }]])
+  const deals = [
+    { id: 'a', setter_id: 'u1', baseline_revenue: 1, sale_date: '2026-12-05', created_at: '2026-12-05T09:00:00Z', customer_name: 'Early' },
+    { id: 'b', setter_id: 'u1', baseline_revenue: 1, sale_date: '2026-12-05', created_at: '2026-12-05T17:00:00Z', customer_name: 'Late' },
+  ]
+  const r = recentCloses(deals, users, { from: '2026-12-01', to: '2026-12-31' })
+  assert.deepEqual(r.map(x => x.deal), ['Late', 'Early'])
+})
+
+test('rankPasses: who overtook whom, and only near the top', () => {
+  const snaps = [
+    { day: '2026-12-01', rows: [{ id: 'a', name: 'Ann', v: 10 }, { id: 'b', name: 'Bob', v: 20 }] },
+    { day: '2026-12-02', rows: [{ id: 'a', name: 'Ann', v: 30 }, { id: 'b', name: 'Bob', v: 20 }] },
+  ]
+  assert.deepEqual(rankPasses(snaps, 'v'), [{ id: 'a', name: 'Ann', passed: 'Bob', day: '2026-12-02' }])
+  // control: nobody moved
+  assert.deepEqual(rankPasses([snaps[0], snaps[0]], 'v'), [])
+  assert.deepEqual(rankPasses([], 'v'), [])
+  // DEEP IN THE TAIL IS NOT NEWS — and reporting it is the bottom-N again.
+  const tail = (vals, day) => ({ day, rows: vals.map((v, i) => ({ id: 'r' + i, name: 'R' + i, v })) })
+  const deep = rankPasses([tail([99, 98, 97, 96, 95, 94, 1, 2], '2026-12-01'),
+                           tail([99, 98, 97, 96, 95, 94, 3, 2], '2026-12-02')], 'v')
+  assert.deepEqual(deep, [])
+})
+
+test('recentlyHappened: a pass is its own kind, never mislabelled as a close', () => {
+  const out = recentlyHappened({ passes: [{ id: 'b', name: 'Bo', passed: 'Ann', day: '2026-12-04' }] }, 4)
+  assert.equal(out[0].kind, 'pass')
+  assert.equal(out[0].who, 'Bo')
+  assert.equal(out[0].what, 'Ann')
 })
