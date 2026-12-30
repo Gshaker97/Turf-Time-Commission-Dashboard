@@ -78,6 +78,39 @@ const SHORT = { total: 'Total', own: 'Self-gen' }
 // exactly as it was typed.
 const shortClub = (name) => String(name || '').replace(/\s+club$/i, '')
 
+// THE TWO FIXED COLUMNS ARE MEASURED, never constants. Club names are
+// admin-typed and the money grows with the year, so a hard-coded width is
+// only ever right for the values it was calibrated on.
+//
+// A hidden span carrying the cell's OWN classes cannot drift from the cell,
+// and — unlike `canvas.measureText` — it honours `tabular-nums`, whose digits
+// are WIDER than the proportional ones canvas reports. That exact mismatch
+// clipped a figure on the Competitions board, so one mechanism is used here
+// for both columns rather than two with a subtlety to remember.
+const CLUB_CLS = 'text-[10.5px] font-bold whitespace-nowrap'
+const MONEY_CLS = 'tabular-nums text-[16.5px] font-bold whitespace-nowrap'
+
+function probeWidth(texts, className) {
+  const list = (texts || []).map(t => String(t ?? '')).filter(Boolean)
+  if (!list.length) return 0
+  let w = 0
+  try {
+    const el = (probeWidth._el ||= (() => {
+      const n = document.createElement('span')
+      n.setAttribute('aria-hidden', 'true')
+      n.style.cssText = 'position:absolute;left:-9999px;top:-9999px;visibility:hidden;white-space:nowrap'
+      document.body.appendChild(n)
+      return n
+    })())
+    el.className = className
+    for (const t of list) { el.textContent = t; w = Math.max(w, el.getBoundingClientRect().width) }
+    el.textContent = ''   // leave nothing stray in the document
+  } catch { w = 0 }
+  // No DOM (tests, SSR): estimate from length, erring wide.
+  if (!w) w = list.reduce((m, t) => Math.max(m, t.length), 3) * 8
+  return Math.ceil(w) + 2
+}
+
 const EDGE_FADE = 'linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%)'
 
 const SEC = 'px-2 pt-3 pb-1 text-[11px] font-semibold text-bank-fa'
@@ -155,6 +188,16 @@ export default function StandingsBoard({
   // — otherwise a live database on day one reads as a board full of dashes
   // under a heading naming a milestone that does not exist.
   const hasClubs = ladder.length > 0
+  const clubW = useMemo(
+    () => (hasClubs ? probeWidth(ladder.map(r => shortClub(r?.name)), CLUB_CLS) : 0),
+    [hasClubs, ladder])
+  // PINNED FROM BOTH SIDES. With only the club fixed, a wider figure on one
+  // row pushed the club left by the difference — measured 200 against 210 —
+  // because the name absorbs the slack and everything after it floats off the
+  // right edge. Fixing the money too is what makes the club column straight.
+  const moneyW = useMemo(
+    () => probeWidth(rows.map(r => fmt(r[field])), MONEY_CLS),
+    [rows, field])
   const colCount = hasClubs ? 8 : 7
 
   // "Around me" is only an option when the viewer is actually on the board.
@@ -229,18 +272,20 @@ export default function StandingsBoard({
         style={mine ? { background: 'rgba(191,164,108,0.09)' } : undefined}>
         <button type="button" aria-expanded={open} aria-label={`${r.name}, ${fmt(r[field])}`}
           onClick={() => setOpenRep(open ? null : r.id)}
-          className="w-full text-left flex items-center gap-2 px-2.5 py-1.5 min-h-[44px]">
+          className="w-full text-left flex items-center gap-1.5 px-2 py-1.5 min-h-[44px]">
           <span className="tabular-nums text-bank-fa text-[13px] w-5 shrink-0">{rank}</span>
-          <span className={`text-[13.5px] min-w-0 truncate ${mine ? 'font-semibold' : 'text-bank-mu'}`}
+          <span data-name className={`text-[13.5px] flex-1 min-w-0 truncate ${mine ? 'font-semibold' : 'text-bank-mu'}`}
             style={mine ? { color: GOLD } : undefined}>
             {r.name}{mine && <span className="ml-1.5 text-[11px] font-bold" style={{ color: GOLD }}>you</span>}
           </span>
-          {club && (
-            <span className="text-[10.5px] font-bold shrink-0 whitespace-nowrap"
-              style={{ color: GOLD, opacity: 0.85 }}>{shortClub(club.name)}</span>
+          {hasClubs && (
+            <span data-club className={`${CLUB_CLS} shrink-0 overflow-hidden`}
+              style={{ color: GOLD, opacity: 0.85, width: clubW }}>
+              {club ? shortClub(club.name) : ''}
+            </span>
           )}
-          <span className="ml-auto tabular-nums text-[16.5px] font-bold whitespace-nowrap"
-            style={{ color: mine || rank === 1 ? GOLD : undefined }}>
+          <span data-money className={`${MONEY_CLS} shrink-0 text-right`}
+            style={{ width: moneyW, color: mine || rank === 1 ? GOLD : undefined }}>
             {fmt(r[field])}
           </span>
           {/* ALWAYS RENDERED, never conditional: a control that appears on
