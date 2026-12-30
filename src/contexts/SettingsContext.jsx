@@ -85,6 +85,10 @@ export function SettingsProvider({ children }) {
     // from that page altogether (null = seed by name: Tanner Arnett).
     perfDefaultTeam: settings.perf_default_team ?? null,
     perfExcludedIds: settings.perf_excluded_ids ?? null,
+    // Named revenue milestones for the running standings board, per period:
+    // { month: [{ at, name }], quarter: [...], year: [...] }. See
+    // docs/superpowers/specs/2026-12-30-dashboard-leaderboard-design.md.
+    clubLadders: settings.standings_clubs || {},
     // Names the CRM feed sends that are not field reps (inside sales, people
     // who have left). See nonRepSet in utils/leadGaps.js.
     feedNonReps: settings.feed_non_reps || [],
@@ -97,6 +101,6 @@ export const useSettings = () => useContext(SettingsContext) ?? {
   statuses: DEFAULTS.deal_statuses, statusLabels: DEFAULTS.deal_statuses.map(s => s.label),
   statusColor: () => '#94a3b8', paymentMethods: DEFAULTS.payment_methods, offices: DEFAULTS.offices,
   siteName: 'Turf Time Dashboard', dataStartDate: '2026-06-01', estimatesFrom: null, noteNotify: NOTE_NOTIFY_DEFAULT,
-  overrideExclusionItems: ['Electrical', 'Gas', 'Pergolas'], perfFloors: null, perfDefaultTeam: null, perfExcludedIds: null,
+  overrideExclusionItems: ['Electrical', 'Gas', 'Pergolas'], perfFloors: null, perfDefaultTeam: null, perfExcludedIds: null, clubLadders: {},
   feedNonReps: [],
 }

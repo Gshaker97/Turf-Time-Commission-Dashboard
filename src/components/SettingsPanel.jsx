@@ -12,7 +12,8 @@ import { fetchUsers, apiKeyAdmin } from '../lib/db'
 import { confirmDialog, revealDialog } from '../lib/dialog'
 import { toast } from '../lib/toast'
 import { headIdSet, teamLabel } from '../utils/team'
-import { SURFACE, GOLD_WASH, Card, PrimaryButton, SecondaryButton, IconButton, inputCls as sharedInputCls, DateField } from '../components/ui'
+import { SURFACE, GOLD_WASH, Card, PrimaryButton, SecondaryButton, IconButton, Pill, PillGroup, inputCls as sharedInputCls, DateField } from '../components/ui'
+import { CLUB_PERIODS, clubLadder } from '../utils/standings'
 
 const inputStyle = SURFACE.well
 const inputCls = sharedInputCls
@@ -488,6 +489,98 @@ function OverrideRatesEditor() {
         ))}
       </div>
       <SecondaryButton onClick={addEra}><Plus size={13} /> Add a rate change</SecondaryButton>
+      <SaveBar dirty={dirty} saving={saving} saved={saved} error={error} onSave={onSave} />
+    </Card>
+  )
+}
+
+// ── Club ladders — named revenue milestones on the standings board ───────────
+// A ladder per period, because a $300k Club means something different over a
+// month than over a year. The board reads whichever ladder its own date range
+// maps to (periodOf in utils/standings.js). Thresholds are in dollars of the
+// board's active metric; a rung with no number earns nobody anything and is
+// dropped on save.
+const PERIOD_LABEL = { month: 'Month', quarter: 'Quarter', year: 'Year' }
+
+function ClubLaddersEditor() {
+  const { settings, save } = useSettings()
+  const stored = settings.standings_clubs || {}
+  const [period, setPeriod] = useState('year')
+  const [draft, setDraft]   = useState(stored)
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved]   = useState(false)
+  const [error, setError]   = useState('')
+  useEffect(() => { setDraft(stored) }, [JSON.stringify(stored)])
+
+  const dirty = JSON.stringify(draft) !== JSON.stringify(stored)
+  const rows  = Array.isArray(draft[period]) ? draft[period] : []
+  const setRows = (next) => setDraft(d => ({ ...d, [period]: next }))
+  const setRow  = (i, patch) => setRows(rows.map((r, x) => x === i ? { ...r, ...patch } : r))
+
+  async function onSave() {
+    setError(''); setSaving(true)
+    // Clean every period, not just the one on screen: clubLadder is the one
+    // rule for what counts as a reachable rung, and saving through it means a
+    // junk row can never reach the board.
+    const clean = {}
+    for (const p of CLUB_PERIODS) {
+      const l = clubLadder(draft, p)
+      if (l.length) clean[p] = l.map(r => ({ at: r.at, name: (r.name || '').trim() }))
+    }
+    const { error: err } = (await save('standings_clubs', clean)) || {}
+    setSaving(false)
+    if (err) { setError(err.message || 'Could not save.'); return }
+    setDraft(clean)
+    setSaved(true); setTimeout(() => setSaved(false), 1800)
+  }
+
+  return (
+    <Card className="space-y-3">
+      <div>
+        <h3 className={h3}>Clubs</h3>
+        <p className={HINT}>
+          Named milestones on the Dashboard standings board. A rep joins a club the moment their figure
+          reaches it and <span className="text-bank-tx">keeps it</span> for the rest of the period — nobody is
+          ever pushed out by someone overtaking them. A weekly view reads the Month ladder; a custom range
+          reads the Year ladder.
+        </p>
+      </div>
+      <PillGroup>
+        {CLUB_PERIODS.map(p => (
+          <Pill key={p} active={period === p} onClick={() => setPeriod(p)}>
+            {PERIOD_LABEL[p]}
+            {clubLadder(draft, p).length > 0 && <span className="ml-1 text-bank-fa">{clubLadder(draft, p).length}</span>}
+          </Pill>
+        ))}
+      </PillGroup>
+      <div className="space-y-2">
+        {rows.length === 0 && (
+          <p className="text-[13px] text-bank-fa">No {PERIOD_LABEL[period].toLowerCase()} clubs yet.</p>
+        )}
+        {rows.map((r, i) => (
+          <div key={i} className="flex items-end gap-3 flex-wrap rounded-xl p-3" style={SURFACE.raise}>
+            <div>
+              <p className={sub}>Reaches</p>
+              <input type="number" min="0" step="1000" value={r.at ?? ''} aria-label="Club threshold"
+                onChange={e => setRow(i, { at: e.target.value })}
+                style={inputStyle} className={`${inputCls} !w-32 text-right`} />
+            </div>
+            <div className="flex-1 min-w-[10rem]">
+              <p className={sub}>Club name</p>
+              <input type="text" value={r.name ?? ''} aria-label="Club name" placeholder="$300k Club"
+                onChange={e => setRow(i, { name: e.target.value })}
+                style={inputStyle} className={inputCls} />
+            </div>
+            <IconButton onClick={() => setRows(rows.filter((_, x) => x !== i))} className="hover:!text-bank-neg mb-0.5"
+              title="Remove this club" aria-label="Remove this club">
+              <Trash2 size={14} />
+            </IconButton>
+          </div>
+        ))}
+      </div>
+      <SecondaryButton onClick={() => setRows([...rows, { at: '', name: '' }])}>
+        <Plus size={13} /> Add a club
+      </SecondaryButton>
       <SaveBar dirty={dirty} saving={saving} saved={saved} error={error} onSave={onSave} />
     </Card>
   )
@@ -1076,6 +1169,7 @@ export default function SettingsPanel() {
       <PayDateRuleEditor />
       <NoteNotifyEditor />
       <ApiKeysEditor />
+      <ClubLaddersEditor />
       <LeadFeedEditor />
       <FieldFeedEditor />
       <ListEditor title="Feed: Not Field Reps" settingKey="feed_non_reps"
