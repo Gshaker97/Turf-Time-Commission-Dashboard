@@ -316,9 +316,11 @@ Note the knock-on: Copy-table on this board therefore exports no commission
 either, and Keaton's stated use for that button is pasting the standings into
 a meeting he runs. Flagged to him; see Open.
 
-**Revenue (owned) stays.** The mock dropped it along with Commission, and that
-part was a drawing error rather than a decision — it is one of the two
-Counted-as metrics, so the board has to be able to show it.
+**Revenue (owned) is not a separate column.** There is ONE money column on
+the board and its header and figure follow the Counted-as pill — `Total
+revenue` or `Set + self-gen`. Two revenue columns side by side is what makes
+the current leaderboard hard to read at a glance, and the pill already asks
+the question those two columns were answering.
 
 The column is **"Set Deals"**, never bare "Set" — pinned in `CLAUDE.md`,
 because the funnel and the drill table on this same page use "Set" for
