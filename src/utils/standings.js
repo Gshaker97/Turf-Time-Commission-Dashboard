@@ -19,7 +19,7 @@ import { saleOwnerId } from './team.js'
 // setter-vs-closer question is answered by the role pills, not by this.
 export const COUNTED_AS = [
   { key: 'total', label: 'Total revenue', field: 'totalRevenue' },
-  { key: 'own',   label: 'Set + self-gen', field: 'revenue' },
+  { key: 'own',   label: 'Set & self-gen', field: 'revenue' },
 ]
 
 const COUNTED_BY_KEY = Object.fromEntries(COUNTED_AS.map(m => [m.key, m]))

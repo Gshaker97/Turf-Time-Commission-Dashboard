@@ -66,7 +66,7 @@ function ClubChip({ club }) {
   )
 }
 
-// Short labels below `sm`. "Total revenue" and "Set + self-gen" set side by
+// Short labels below `sm`. "Total revenue" and "Set & self-gen" set side by
 // side are wider than a 390px screen, which is why the two groups each took a
 // full row of their own.
 const SHORT = { total: 'Total', own: 'Self-gen' }
@@ -144,6 +144,7 @@ export default function StandingsBoard({
 
   // "Around me" is only an option when the viewer is actually on the board.
   const canMe = Boolean(hood)
+  const hoodCount = hood ? hood.leaders.length + hood.rows.length : 0
   const showing = canMe && view === 'me' ? 'me' : 'all'
 
   async function onCopy() {
@@ -267,10 +268,6 @@ export default function StandingsBoard({
             </Pill>
           ))}
         </PillGroup>
-        <PillGroup className="!p-0.5 ml-auto">
-          <Pill active={showing === 'me'} disabled={!canMe} onClick={() => setView('me')} className="!px-2 !text-[12px]">Me</Pill>
-          <Pill active={showing === 'all'} onClick={() => setView('all')} className="!px-2 !text-[12px]">All</Pill>
-        </PillGroup>
       </div>
 
       {/* Recently happened */}
@@ -307,12 +304,6 @@ export default function StandingsBoard({
           </div>
         </div>
       )}
-
-      {/* Around me / Everyone — laptop only; the phone row above carries it. */}
-      <PillGroup className="hidden sm:inline-flex">
-        <Pill active={showing === 'me'} disabled={!canMe} onClick={() => setView('me')}>Around me</Pill>
-        <Pill active={showing === 'all'} onClick={() => setView('all')}>Everyone</Pill>
-      </PillGroup>
 
       {ranked.length === 0 ? (
         <p className="text-[13px] text-bank-fa py-4">
@@ -390,6 +381,26 @@ export default function StandingsBoard({
               {' '}to {nextClub(Number(gaps.me?.[field]) || 0, ladder)?.name}
             </span>
           )}
+        </div>
+      )}
+
+      {/* EXPAND, not a toggle. Around me is the default and the common case, so
+          a two-state PillGroup spent a full control's worth of space telling
+          everyone about a view most of them never pick. This is one quiet
+          button that only appears when there is genuinely more to see — and it
+          sits UNDER the rows, where what it expands actually is. */}
+      {canMe && ranked.length > hoodCount && (
+        <div>
+          <button
+            type="button"
+            data-expand
+            onClick={() => setView(showing === 'me' ? 'all' : 'me')}
+            className="inline-flex items-center gap-1 text-[12px] text-bank-mu hover:text-bank-tx transition min-h-[44px] sm:min-h-0 sm:py-0.5"
+          >
+            {showing === 'me'
+              ? <><ChevronDown size={13} /> Show all {ranked.length}</>
+              : <><ChevronUp size={13} /> Back to around me</>}
+          </button>
         </div>
       )}
 
