@@ -71,6 +71,14 @@ function ClubChip({ club }) {
 // full row of their own.
 const SHORT = { total: 'Total', own: 'Self-gen' }
 
+// Whole dollars, for the phone rows only. `fmt` keeps the cents everywhere
+// else, including the desktop table and every export.
+const fmt0 = (v) => fmt(v).replace(/\.\d\d$/, '')
+
+const EDGE_FADE = 'linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%)'
+
+const SEC = 'px-2 pt-3 pb-1 text-[11px] font-semibold text-bank-fa'
+
 const TH = 'text-[11px] font-semibold text-bank-fa uppercase tracking-wide px-2 py-1.5 whitespace-nowrap'
 const TD = 'px-2 py-2 text-[13px] whitespace-nowrap'
 
@@ -152,7 +160,7 @@ export default function StandingsBoard({
     // reintroduces pay undoes the point one screen later.
     const cols = ['#', 'Rep', 'Club', 'Set Deals', 'Self-Gen', 'Leads Closed', moneyLabel]
     const body = ranked.filter(r => !r.ghost).map((r, i) =>
-      [i + 1, r.name, clubFor(Number(r[field]) || 0, ladder)?.name || '', r.setForOthers, r.selfGen, r.leadCloses, fmt(r[field])])
+      [i + 1, r.name, clubFor(Number(r[field]) || 0, ladder)?.name || '', r.setForOthers, r.selfGen, r.leadCloses, fmt0(r[field])])
     if (await copyTable(cols, body, { rightFrom: 3 })) {
       setCopied(true); setTimeout(() => setCopied(false), 1800)
     }
@@ -170,7 +178,7 @@ export default function StandingsBoard({
       <td className={`${TD} tabular-nums text-bank-mu text-right`}>{r.setForOthers ?? 0}</td>
       <td className={`${TD} tabular-nums text-bank-mu text-right`}>{r.selfGen ?? 0}</td>
       <td className={`${TD} tabular-nums text-bank-mu text-right`}>{r.leadCloses ?? 0}</td>
-      <td className={`${TD} tabular-nums text-bank-tx text-right font-semibold`}>{fmt(r[field])}</td>
+      <td className={`${TD} tabular-nums text-bank-tx text-right font-semibold`}>{fmt0(r[field])}</td>
     </tr>
   )
 
@@ -201,17 +209,25 @@ export default function StandingsBoard({
     return (
       <div data-rep={r.id} data-me={mine || undefined} className="py-2.5 px-2"
         style={mine ? { background: 'rgba(191,164,108,0.08)' } : undefined}>
-        <div className="flex items-baseline gap-2">
+        {/* MONEY FORWARD (Keaton's pick from three mocked options). The
+            figure is the loudest thing on the row and the name is quieter —
+            on a competition board the number is what you came for. No value
+            bar under the row: it was mocked and cut, "just crowding the
+            space". */}
+        <div className="flex items-center gap-2">
           <span className="tabular-nums text-bank-fa text-[13px] w-5 shrink-0">{rank}</span>
-          <span className={`text-[14px] min-w-0 truncate ${mine ? 'font-bold' : 'text-bank-tx'}`}
+          <span className={`text-[13.5px] min-w-0 truncate ${mine ? 'font-semibold' : 'text-bank-mu'}`}
             style={mine ? { color: GOLD } : undefined}>
             {r.name}{mine && <span className="ml-1.5 text-[11px] font-bold" style={{ color: GOLD }}>you</span>}
           </span>
-          <span className="ml-auto tabular-nums text-[14px] font-semibold text-bank-tx whitespace-nowrap">
-            {fmt(r[field])}
+          {/* NO CENTS on a phone. Seven figures to the penny is four glyphs
+              of noise on the narrowest screen; the desktop table keeps them. */}
+          <span className="ml-auto tabular-nums text-[17px] font-bold whitespace-nowrap"
+            style={{ color: mine || rank === 1 ? GOLD : undefined }}>
+            {fmt0(r[field])}
           </span>
         </div>
-        <div className="flex items-center gap-2 flex-wrap mt-1 pl-7 text-[12px] text-bank-mu">
+        <div className="flex items-center gap-2 flex-wrap mt-1 pl-7 text-[11.5px]">
           {club && <ClubChip club={club} />}
           {m && m.delta !== 0 && <Move m={m} />}
           {/* "set deals", never bare "set" — Set means APPOINTMENTS on the
@@ -223,6 +239,14 @@ export default function StandingsBoard({
       </div>
     )
   }
+
+  // SECTION HEADINGS, not a gap counter. "· 10 reps between ·" was cold and
+  // said nothing about why the list jumps — per Keaton, "don't like the '10
+  // reps' between label. What happened to it being 'around you'". The count
+  // survives as context on the heading rather than standing in for it.
+  const hoodLabel = hood && hood.skipped > 0
+    ? `Around you · ${hood.skipped} ${hood.skipped === 1 ? 'rep' : 'reps'} above`
+    : 'Around you'
 
   const rankOf = (id) => ranked.findIndex(r => r.id === id) + 1
 
@@ -282,7 +306,13 @@ export default function StandingsBoard({
               onto four rows at 390px and pushed the board most of a screen
               down — per Keaton, "the shout outs up top here in the mobile
               view is horrible". */}
-          <div ref={boxRef} className="overflow-x-auto -mx-1 px-1 pb-1" style={{ scrollbarWidth: 'none' }}>
+          <div ref={boxRef} className="overflow-x-auto -mx-1 px-1 pb-1"
+      style={{
+        scrollbarWidth: 'none',
+        // Only while it actually rolls: a static strip has no cut edge to
+        // soften, and fading the first chip then would just look faulty.
+        ...(roll ? { maskImage: EDGE_FADE, WebkitMaskImage: EDGE_FADE } : null),
+      }}>
             <div ref={trackRef}
               className={`flex gap-2 w-max ${roll ? 'tt-ticker' : ''}`}
               style={roll ? { '--tt-ticker-dur': roll } : undefined}>
@@ -317,12 +347,9 @@ export default function StandingsBoard({
           {showing === 'all'
             ? ranked.map((r, i) => <PhoneRow key={r.id} r={r} rank={i + 1} mine={r.id === meId} />)
             : <>
+                {hood.rows.length > 0 && <p className={SEC}>Leaders</p>}
                 {hood.leaders.map((r, i) => <PhoneRow key={r.id} r={r} rank={i + 1} mine={r.id === meId} />)}
-                {hood.skipped > 0 && (
-                  <p className="px-2 py-1.5 text-[12px] text-bank-fa">
-                    · {hood.skipped} {hood.skipped === 1 ? 'rep' : 'reps'} between ·
-                  </p>
-                )}
+                {hood.rows.length > 0 && <p className={SEC}>{hoodLabel}</p>}
                 {hood.rows.map(r => <PhoneRow key={r.id} r={r} rank={rankOf(r.id)} mine={r.id === meId} />)}
               </>}
         </div>
@@ -344,12 +371,11 @@ export default function StandingsBoard({
               {showing === 'all'
                 ? ranked.map((r, i) => <Row key={r.id} r={r} rank={i + 1} mine={r.id === meId} />)
                 : <>
+                    {hood.rows.length > 0 && (
+                      <tr><td colSpan={colCount} className={SEC}>Leaders</td></tr>)}
                     {hood.leaders.map((r, i) => <Row key={r.id} r={r} rank={i + 1} mine={r.id === meId} />)}
-                    {hood.skipped > 0 && (
-                      <tr><td colSpan={colCount} className="px-2 py-1.5 text-[12px] text-bank-fa">
-                        · {hood.skipped} {hood.skipped === 1 ? 'rep' : 'reps'} between ·
-                      </td></tr>
-                    )}
+                    {hood.rows.length > 0 && (
+                      <tr><td colSpan={colCount} className={SEC}>{hoodLabel}</td></tr>)}
                     {hood.rows.map(r => <Row key={r.id} r={r} rank={rankOf(r.id)} mine={r.id === meId} />)}
                   </>}
             </tbody>
@@ -365,19 +391,19 @@ export default function StandingsBoard({
             <span className="text-bank-mu">
               {gaps.level && gaps.toPass === 0
                 ? <>Level with <span className="text-bank-tx font-semibold">{gaps.above.name}</span></>
-                : <><span className="text-bank-tx font-semibold">{fmt(gaps.toPass)}</span> to pass {gaps.above.name}</>}
+                : <><span className="text-bank-tx font-semibold">{fmt0(gaps.toPass)}</span> to pass {gaps.above.name}</>}
             </span>
           )}
           {gaps.below && (
             <span className="text-bank-mu">
               {gaps.behindBy === 0
                 ? <><span className="text-bank-tx font-semibold">{gaps.below.name}</span> is level with you</>
-                : <><span className="text-bank-tx font-semibold">{fmt(gaps.behindBy)}</span> ahead of {gaps.below.name}</>}
+                : <><span className="text-bank-tx font-semibold">{fmt0(gaps.behindBy)}</span> ahead of {gaps.below.name}</>}
             </span>
           )}
           {gaps.toClub != null && (
             <span className="text-bank-mu">
-              <span className="font-semibold" style={{ color: GOLD }}>{fmt(gaps.toClub)}</span>
+              <span className="font-semibold" style={{ color: GOLD }}>{fmt0(gaps.toClub)}</span>
               {' '}to {nextClub(Number(gaps.me?.[field]) || 0, ladder)?.name}
             </span>
           )}
@@ -418,7 +444,7 @@ export default function StandingsBoard({
                   : { ...SURFACE.raise, color: 'var(--mu)' }}>
                 {/* The gap shows on YOUR chip only. Printing everyone's lets a
                     reader sort the group by eye, which is the bottom-N again. */}
-                {r.name}{r.id === meId && r.toGo != null && <span className="text-bank-fa"> · {fmt(r.toGo)} to go</span>}
+                {r.name}{r.id === meId && r.toGo != null && <span className="text-bank-fa"> · {fmt0(r.toGo)} to go</span>}
               </span>
             ))}
           </div>
