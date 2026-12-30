@@ -14,10 +14,36 @@ It is a **permanent running theme**, not a contest. Keaton: *"Its a constant
 running theme."* Competitions stay exactly as they are — those are time-boxed
 races with prizes. This is the standing that is always there.
 
-The Dashboard already computes everything this needs. The Rep Leaderboard is
-at the **bottom** of the page, below the drill table, so a rep opens the
-company's scoreboard and has to scroll past five blocks to find themselves.
-The work is mostly **promotion plus a competitive layer**, not new reporting.
+### What this is NOT
+
+**The existing Rep Leaderboard is not moved, not changed and not replaced.**
+Keaton, on approving the design: *"do not change how the current leaderboard
+works with this. That is all working and good. We are just adding this new
+leaderboard and adjusting the layout of the dashboard page."*
+
+That card is `{node && <Card>}` at `Dashboard.jsx:1072-1407` — **one card with
+two modes**, where `isBoard` swaps the team/office breakdown for the rep
+leaderboard when you pick **Reps**. It already carries sorting, both revenue
+columns, Commission, the All/Setters/Closers pills and Copy-table, and it is
+already one click away. None of that is touched.
+
+An earlier draft of this document got that wrong: it described the leaderboard
+as sitting at the bottom of the page and proposed promoting it, which would
+have meant building a company-level rep child list to backfill the slot it
+vacated. **All of that work is cancelled.** The new board is purely
+additive — nothing existing can regress, because nothing existing changes.
+
+### So what is actually wrong today
+
+The company's scoreboard is not the first thing on the page, and it has no
+competitive layer at all: no milestones, no sense of who is just ahead of you,
+no movement, no events. It is an analysis table — a good one — being asked to
+do a job it was not built for.
+
+**Two rep rankings on one page is deliberate.** They answer different
+questions and are never on screen together, since Teams is that card's default
+view: the new board is the standing (fixed order, clubs, neighbourhood, no
+money), the existing one is the analysis (sortable, every column, commission).
 
 ## Goals
 
@@ -70,8 +96,7 @@ Verified by reading the code, not from memory:
 | `selfGen + setForOthers = deals OWNED`; `revenue` is added once per deal to the owner; `selfGen` is only ever a count | `utils/perfSummary.js:69-70, 269, 276` | **There is no revenue split between "set" and "self-gen".** Both already roll into `revenue`. No engine field needed for the Counted-as filter. |
 | `totalRevenue = revenue + leadRevenue` | `utils/perfSummary.js:74` | The two Counted-as modes are two existing columns. |
 | `PRESETS` already include `this_quarter`, `last_quarter`, `ytd` | `utils/dateRanges.js:29-31` | Month/quarter/year views need no new date code. |
-| `['team','office','rep']` are already the company-level pills; `isBoard` intercepts `rep` and renders the leaderboard | `pages/Dashboard.jsx:1084, 851` | The Reps slot is currently occupied by the board. Freeing it is the change. |
-| Team scope renders rep child **rows**, but `pickScope`'s company branch only ever builds `team` or `office` children — there is no `rep` branch | `utils/scorecard.js:109-128` | The row renderer exists; the company-level **child list does not**. This is engine work in `utils/`, not just freeing a slot. Corrected after the builder check. |
+| `['team','office','rep']` are already the company-level pills; `isBoard` intercepts `rep` and renders the leaderboard inside the same card | `pages/Dashboard.jsx:1072-1407, 851` | The leaderboard is the **Reps mode of the breakdown card**, not a separate block. It stays exactly as it is. |
 | `standingsMovement` is shaped around a `comp` object and calls `competitionStandings` | `utils/competition.js:752` | **The rule is reusable, the function is not.** Movement arrows need their own implementation of the same idea. |
 | There are no quarterly or annual goal rows anywhere (`rep_goals` and `monthly_goals` are year+month; `personal_goals` is week\|month) | migrations 024, 040, 053 | Clubs cannot be derived from goals. They are thresholds somebody sets. |
 
@@ -238,45 +263,26 @@ A strip above the board. Three to four items, newest first:
 Each carries a relative time. Nothing here is stored; it is all computed from
 data the page already has.
 
-### Reps in the breakdown table
+### Reps in the stats below — already there, unchanged
 
 Keaton: *"In the stats below, i see teams and offices, but not reps. I'd want
 reps there because that leaderboard is far more granular than the one up top."*
 
-`Reps` is already a company-level pill — today it is intercepted by `isBoard`
-and renders the Rep Leaderboard. With the board moved to the top, that slot is
-free, so picking **Reps** renders the ordinary drill table with rep children:
-Revenue with its trend, Deals, Set, Close ratio with the held count, Markup,
-Commission, Goal.
+**It already is.** `Reps` is a company-level pill today and renders the
+existing Rep Leaderboard — which is precisely the granular view he is
+describing: sortable headers, Revenue and Total Revenue, Set Deals, Self-Gen,
+Leads Closed, Commission, the role pills and Copy-table.
 
-The row renderer already exists (team scope uses it), but **the company-level
-child list does not** — `pickScope` builds only `team` and `office` children
-at company scope, which is exactly why `isBoard` had to intercept. A `rep`
-branch has to be added, assembled from `perf.teams[].rows`.
-
-**It must de-duplicate the same way `leaderboard()` does**: a rep who moved
-teams mid-range has a row under each team (deliberate, so team totals sum),
-and `leaderboard()` merges those into one row labelled "Moved teams". The new
-child list must merge identically, or the Reps table will disagree with the
-board directly above it — the stated anti-goal. Their team shows as the row's
-sub-label, as it does on the board.
-
-**At office scope, Reps renders this same table**, not a second board — two
-standings boards on one page would contradict "company-wide, permanently".
-But office rep rows are deal-figures-only (`showFunnel: false` at office
-scope, because appointments are recorded against a rep and a day and never
-against an office), so **Set and Close ratio must not render as zeros there**.
-Honour the existing rule rather than printing false noughts.
-
-The All / Setters / Closers pills and the Copy-table button move **with the
-board**, since they belong to it.
+**Nothing to build here. Do not touch this card.** The new board gets its own
+pills and its own copy button; the existing ones stay where they are and keep
+working as they do.
 
 ## Settled during the builder check
 
 A fresh engineer read this document and reported what they would have had to
 guess at. These are the answers.
 
-### Who gets "Around me"
+### Who gets "Around me" (new board only)
 
 `leaderboard()` drops anyone with no activity in the range, and this document
 drops anyone below the first club out of the ranking — so a large share of
@@ -289,7 +295,10 @@ selected. The three gap figures render only under a ranked viewer's own row.
 A viewer sitting in "Chasing their first club" has their own chip highlighted
 there instead — they are not pulled up into the ranking to be shown a gap.
 
-### The board does not sort, and carries no commission
+### The NEW board does not sort, and carries no commission
+
+(The existing leaderboard keeps both. This section is about the new board
+only.)
 
 Both of these reverse an earlier call of mine. Keaton, on reading the mock:
 
@@ -304,17 +313,17 @@ whole class of problem where a rank numeral, a movement arrow and a club badge
 describe one ordering while the rows show another — there is only ever one
 ordering, so `#` is simply the rank.
 
-Sorting is not lost from the product: it stays on the **Reps** view in the
-stats below, which is the granular table and the place to interrogate numbers.
-The board is for standing, not analysis.
+Sorting is not lost from the product: the existing leaderboard under **Reps**
+keeps every sortable header it has today. The new board is for standing, the
+old one for analysis.
 
 **No Commission column.** It lives in the Reps table below with the rest of
 the money. The reason is the feature's whole point — this is a competition
 board, and putting each rep's pay beside their rank makes it a pay board.
 
-Note the knock-on: Copy-table on this board therefore exports no commission
-either, and Keaton's stated use for that button is pasting the standings into
-a meeting he runs. Flagged to him; see Open.
+The new board's own Copy-table therefore exports no commission either. The
+existing leaderboard's copy button is untouched and still carries it, so the
+meeting paste Keaton relies on is not affected whichever one he uses.
 
 **Revenue (owned) is not a separate column.** There is ONE money column on
 the board and its header and figure follow the Counted-as pill — `Total
@@ -380,15 +389,14 @@ no-bottom-N rule still holds everywhere it mattered: a rep is only ever
 unranked as part of a named group with a target, never as a number at the
 bottom of a list.
 
-### My call: the export matches the board
+### My call: the new board's export matches the new board
 
-Copy-table on the standings carries **no commission**, like the board itself.
-The point of removing the column is that this board is about competition, and
-a paste that quietly reintroduces pay undoes that one screen later. Commission
-is a click away in the Reps table below, which has its own copy.
+Copy-table on the standings carries **no commission**, like the board itself —
+a paste that quietly reintroduces pay undoes the point one screen later. This
+costs nothing, because the existing leaderboard's copy button is unchanged and
+still exports commission for anyone who wants that paste.
 
-Marked as my call rather than Keaton's — he was asked and the answer can be
-reversed cheaply.
+Marked as my call rather than Keaton's; cheap to reverse.
 
 ## Research behind the club mechanic
 
