@@ -150,3 +150,43 @@ export function standingsGaps(ranked, meId, field, ladder) {
     level: Boolean((above && val(above) === me) || (below && val(below) === me)),
   }
 }
+
+// ── Movement ──────────────────────────────────────────────────────────────
+// RANKS ARE TIE-AWARE, unlike the display order. Equal scores must share a
+// place or the arrows are fiction: on a board where half the roster is still
+// on $0, a strict 1..n snapshot sorts them arbitrarily and reports movement
+// between places nobody ever held.
+export function rankWithTies(rows, field) {
+  const val = r => Number(r?.[field]) || 0
+  const sorted = [...(rows || [])].sort((a, b) => val(b) - val(a))
+  const out = new Map()
+  let rank = 0
+  let last = null
+  sorted.forEach((r, i) => {
+    const v = val(r)
+    if (last === null || v !== last) { rank = i + 1; last = v }
+    out.set(r.id, rank)
+  })
+  return out
+}
+
+// Places GAINED against the same board a week ago. Three suppressions, each
+// of which would otherwise invent movement:
+//   · no prior board at all — an empty Map, so nothing draws an arrow;
+//   · an entrant with no prior row gets NO entry — a newcomer has not fallen;
+//   · NOBODY HAD SCORED a week ago — everyone was tied at 1st, so every rep
+//     who has since sold anything would read as having pushed the rest down.
+//     The same rule `competition.js` applies to contest standings.
+export function rankMovement(cur, prev, field) {
+  const out = new Map()
+  if (!Array.isArray(prev) || !prev.length) return out
+  const val = r => Number(r?.[field]) || 0
+  const anyScored = prev.some(r => val(r) > 0)
+  const prevRanks = rankWithTies(prev, field)
+  for (const [id, rank] of rankWithTies(cur, field)) {
+    if (!prevRanks.has(id)) continue
+    const prevRank = prevRanks.get(id)
+    out.set(id, { delta: anyScored ? prevRank - rank : 0, rank, prevRank })
+  }
+  return out
+}
