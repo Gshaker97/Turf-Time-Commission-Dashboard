@@ -110,8 +110,8 @@ All / Setters / Closers pills that are already on the leaderboard.
 ### Page structure
 
 ```
-┌─ THE STANDINGS ─────────────────── [This Month][This Quarter][This Year] ──┐
-│  Company-wide, always              Counted as: [Total revenue][Set + self-gen]│
+┌─ THE STANDINGS ──────────────────────────── [⌕ This Year ▾]  [⚙ Counted as ▾]┐
+│  Company-wide, always                                                       │
 │  Recently happened …                                                        │
 │  [Around me][Everyone]                                                      │
 │  #  Rep              Club   Move  Set  Self-gen  Leads   Total revenue      │
@@ -120,7 +120,7 @@ All / Setters / Closers pills that are already on the leaderboard.
 │  [All][Setters][Closers]                                    ⧉ Copy table    │
 └─────────────────────────────────────────────────────────────────────────────┘
 ──────────────────────────────────────────────────────────────────────────────
-Company performance   Company  ⧉Copy     [This Week][MTD][Last Month][Q][YTD][All]
+Company performance   Company  ⧉Copy                        [⌕ December ▾]
   ★ records falling right now
   [ KPI tiles ] [ goal card ] [ breakdown table ] [ weekly + annual charts ]
 ```
@@ -131,12 +131,27 @@ Keaton: *"id like the leaderboard up top to have its own filters that just
 apply to it, then the data below has its own set of filters, cuz i want the
 leaderboard to default to annual but the stats below default to the month."*
 
-- The board's range: **This Month / This Quarter / This Year**, default
-  **This Year**.
-- The stats section keeps the existing `DateRangeFilter` and its current
-  default (**MTD**).
+- The board's range: **This Month / This Quarter / This Year**, plus a custom
+  from/to. Default **This Year**.
+- The stats section keeps the existing presets and its current default
+  (**MTD**), plus the custom range it already has.
 - Each control sits **inside the block it governs** and is labelled, so two
   date pickers on one page can never be mistaken for each other.
+
+**Both collapse behind one small button that reads the current range.**
+Keaton: *"instead of them taking up real estate lets just hide them under a
+quick filter icon."* A row of six pills twice over is most of a header band,
+and the custom from/to had nowhere to go. The button shows the live range as
+its label (`This Year`, `December`, `Nov 3 – Nov 17`) so the page never hides
+what it is showing; clicking opens a popover holding the presets and the
+custom From/To.
+
+- The custom fields use `DateField`, never a native `<input type="date">`.
+- Note the precedent: on the **Deals** page the preset pills were deliberately
+  left on screen and a previous attempt to hide them was reverted, with the
+  Dashboard cited as the model for quick-clicking. This reverses that for the
+  Dashboard, knowingly, because there are now two of them. The Deals page is
+  not changed.
 - Changing one must not move anything in the other.
 - Both choices persist per browser, the same way `tt_comps_tab` and
   `tt_deals_page_size` already do.
@@ -272,6 +287,9 @@ comparison is with the person just ahead, not with the leader.
 - Layout details at each breakpoint, within the existing palette and the
   44px coarse-pointer touch floors.
 - How many "Recently happened" items to show, and how far back to look.
+- Whether the Counted-as pills also fold into the range button's popover or
+  stay as their own small control. They are two choices, not six, so either
+  reads fine; pick whichever keeps the header to one line.
 
 ## Testing
 
