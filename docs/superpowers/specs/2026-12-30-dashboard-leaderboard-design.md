@@ -114,7 +114,7 @@ All / Setters / Closers pills that are already on the leaderboard.
 │  Company-wide, always                                                       │
 │  Recently happened …                                                        │
 │  [Around me][Everyone]                                                      │
-│  #  Rep         Club  Move  Revenue  Set Deals  Self-Gen  Leads  Total  Comm │
+│  #  Rep        Club  Move  Revenue  Set Deals  Self-Gen  Leads  Total rev  │
 │  …                                                                          │
 │  Chasing their first club: …                                                │
 │  [All][Setters][Closers]                                    ⧉ Copy table    │
@@ -289,28 +289,36 @@ selected. The three gap figures render only under a ranked viewer's own row.
 A viewer sitting in "Chasing their first club" has their own chip highlighted
 there instead — they are not pulled up into the ranking to be shown a gap.
 
-### Sorting stays, and the rank numeral is absolute
+### The board does not sort, and carries no commission
 
-Every column header is sortable today (`sortLeaderboard`, `SortTh`, plus the
-phone's "Rank by" select) and none of that disappears.
+Both of these reverse an earlier call of mine. Keaton, on reading the mock:
 
-**The `#` column always shows the rep's true standing by the Counted-as
-metric, whatever the rows are sorted by.** It is their rank, not their
-position in the current list. Movement arrows and club badges are defined
-against the same metric, so they stay truthful too, and sorting by Leads
-Closed re-orders the rows without making any of the three say something false.
+> "i actually wouldnt want commissions on the new running leaderboard, that
+> just stays in the rep stats below. Cuz the goal of this isnt money, its
+> competition. And in the new leaderboard uptop, there is no changing sorting.
+> the sorting is only changeable by the filters permitted."
 
-### No column is removed
+**No sorting.** The board's order is decided by the **Counted as** pills and
+nothing else. No sortable headers, no phone "Rank by" select. This removes the
+whole class of problem where a rank numeral, a movement arrow and a club badge
+describe one ordering while the rows show another — there is only ever one
+ordering, so `#` is simply the rank.
 
-The board keeps every column the leaderboard has today — **Revenue** (owned,
-with its delta) and **Commission** included — and adds **Club** and **Move**.
-The mock dropped those two, which was a drawing error, not a decision:
-`CLAUDE.md`'s "nothing disappears" rule applies, and Keaton's stated use for
-Copy-table is pasting the standings into a meeting, which would quietly lose
-commission. The export keeps its current columns and gains Club.
+Sorting is not lost from the product: it stays on the **Reps** view in the
+stats below, which is the granular table and the place to interrogate numbers.
+The board is for standing, not analysis.
 
-Ten columns is tight. Fitting them is a layout problem for the builder, not a
-licence to drop one.
+**No Commission column.** It lives in the Reps table below with the rest of
+the money. The reason is the feature's whole point — this is a competition
+board, and putting each rep's pay beside their rank makes it a pay board.
+
+Note the knock-on: Copy-table on this board therefore exports no commission
+either, and Keaton's stated use for that button is pasting the standings into
+a meeting he runs. Flagged to him; see Open.
+
+**Revenue (owned) stays.** The mock dropped it along with Commission, and that
+part was a drawing error rather than a decision — it is one of the two
+Counted-as metrics, so the board has to be able to show it.
 
 The column is **"Set Deals"**, never bare "Set" — pinned in `CLAUDE.md`,
 because the funnel and the drill table on this same page use "Set" for
@@ -355,6 +363,12 @@ at all.
 
 This is not a builder's call to make quietly, because it trades directly
 against the document's most important rule. Resolve before building.
+
+**Whether the meeting paste needs commission.** Dropping Commission from the
+board drops it from Copy-table too. If the paste needs it, the export can
+carry a column the board does not show — slightly odd, but the export already
+differs from the screen (it drops ghosts even for an admin who can see them).
+Cheap either way; it just needs deciding.
 
 ## Research behind the club mechanic
 
