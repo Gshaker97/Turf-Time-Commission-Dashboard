@@ -105,10 +105,17 @@ export function splitStandings(rows, ladder, field, floor = 5) {
   const size = Math.min(sorted.length, Math.max(clearing, floor))
   return {
     ranked: sorted.slice(0, size).map(r => ({ ...r, club: clubFor(val(r), ladder) })),
-    chasing: sorted.slice(size).map(r => {
-      const next = nextClub(val(r), ladder)
-      return { ...r, toGo: next ? next.at - val(r) : null }
-    }),
+    // NAME ORDER, never revenue order. Slicing the sorted array and rendering
+    // it as-is produces a ranked bottom-N wearing a friendly label — the one
+    // thing the research says actively demotivates people, and the spec's
+    // stated anti-goal. The neutral order is guaranteed here rather than in
+    // the view, so a second consumer cannot re-leak it.
+    chasing: sorted.slice(size)
+      .map(r => {
+        const next = nextClub(val(r), ladder)
+        return { ...r, toGo: next ? next.at - val(r) : null }
+      })
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))),
   }
 }
 

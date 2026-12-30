@@ -202,6 +202,14 @@ export const DEMO_SETTINGS = {
   ],
   payment_methods: ['Self-Pay', 'Goodleap', 'Sunlight', 'Self-Pay + Sunlight', 'Self-Pay + Goodleap'],
   offices: ['Phoenix', 'Tucson'],
+  // Club ladders for the running standings board, so the feature is
+  // exercisable without a database — the same reason demo carries
+  // DEMO_LEADS and DEMO_FIELD_ACTIVITY. Thresholds only; no money moves.
+  standings_clubs: {
+    month:   [{ at: 25000, name: '$25k Club' }, { at: 50000, name: '$50k Club' }, { at: 100000, name: '$100k Club' }],
+    quarter: [{ at: 75000, name: '$75k Club' }, { at: 150000, name: '$150k Club' }, { at: 300000, name: '$300k Club' }],
+    year:    [{ at: 100000, name: '$100k Club' }, { at: 250000, name: '$250k Club' }, { at: 500000, name: '$500k Club' }],
+  },
 }
 
 // Weekly estimate counts per rep, for the Weekly Stats tracker. Closed deals

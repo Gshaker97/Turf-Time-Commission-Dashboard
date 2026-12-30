@@ -230,14 +230,16 @@ export default function StandingsBoard({
       {/* Chasing their first club — no order, no ranks, never a bottom-N. */}
       {chasing.length > 0 && (
         <div className="pt-1" data-chasing style={{ borderTop: '1px solid var(--line)' }}>
-          <p className="text-[12px] text-bank-fa mb-1.5 mt-2">Chasing their first club</p>
+          <p className="text-[12px] text-bank-fa mb-1.5 mt-2">Chasing their first club · no order</p>
           <div className="flex gap-1.5 flex-wrap">
             {chasing.map(r => (
               <span key={r.id} className={`text-[12px] px-2 py-1 rounded-lg ${r.id === meId ? 'font-bold' : ''}`}
                 style={r.id === meId
                   ? { ...SURFACE.raise, color: GOLD }
                   : { ...SURFACE.raise, color: 'var(--mu)' }}>
-                {r.name}{r.toGo != null && <span className="text-bank-fa"> · {fmt(r.toGo)} to go</span>}
+                {/* The gap shows on YOUR chip only. Printing everyone's lets a
+                    reader sort the group by eye, which is the bottom-N again. */}
+                {r.name}{r.id === meId && r.toGo != null && <span className="text-bank-fa"> · {fmt(r.toGo)} to go</span>}
               </span>
             ))}
           </div>
