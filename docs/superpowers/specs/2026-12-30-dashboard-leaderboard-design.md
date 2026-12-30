@@ -1,0 +1,290 @@
+# The running standings — Dashboard revamp
+
+Design doc. Decided with Keaton, 30 Dec 2026.
+
+## Intent
+
+> "We need to instill more competitiveness and hunger in our team. I want a
+> running leaderboard with rankings and milestones for not just the current
+> month, but for the entire year and quarterly. I think this should be the
+> central part of the dashboard. Reps seeing where they fall and competing
+> against each other."
+
+It is a **permanent running theme**, not a contest. Keaton: *"Its a constant
+running theme."* Competitions stay exactly as they are — those are time-boxed
+races with prizes. This is the standing that is always there.
+
+The Dashboard already computes everything this needs. The Rep Leaderboard is
+at the **bottom** of the page, below the drill table, so a rep opens the
+company's scoreboard and has to scroll past five blocks to find themselves.
+The work is mostly **promotion plus a competitive layer**, not new reporting.
+
+## Goals
+
+- The standings are the first thing on the Dashboard.
+- A rep can see, without scrolling or clicking: where they rank, who is
+  directly above and below them, and what it takes to pass them.
+- Named milestone "clubs" ($100k Club, $200k Club …) give every rep something
+  to chase that is not "beat Jordan".
+- Month, quarter and year views of the standings.
+- Rank by total revenue, or by the deals they own.
+
+## Non-goals
+
+- Replacing Competitions. Prize contests keep their own page and engine.
+- Changing any number anywhere. Every figure on the board comes from the
+  existing engines, unchanged.
+- Touching the stats half of the Dashboard. KPI tiles, the goal card, the
+  breakdown table and the charts stay exactly as they are.
+- Drilling the standings into a team. Keaton: *"standings stay company wide.
+  if we want that to drill down we can add more filters to its section."*
+
+## Anti-goals — things that would make this a failure even if it worked
+
+- **A rep seeing themselves last out of fourteen.** Never render a bottom-N.
+  This is the single biggest risk in the whole feature (see Research below).
+- Two definitions of one word on one page. The Dashboard was merged out of two
+  pages precisely because "Set" and "Revenue" each meant two things. Do not
+  reintroduce that.
+- A board that disagrees with the breakdown table below it.
+- Clubs that need a deploy to change.
+
+## Constraints
+
+- Stack: Vite + React + Tailwind, self-hosted Supabase on Railway.
+- `CLAUDE.md` conventions are binding. In particular: revenue means
+  `baseline_revenue`; all commission math goes through `src/utils/commission.js`;
+  all data access goes through `src/lib/db.js`; `countsInTotals` is the one
+  rule for what counts.
+- Company-wide pages read `fetchCompanyDeals()`, never `fetchDeals()`.
+- Pure logic goes in `src/utils/`, with node tests and a mutation check.
+- The palette is the existing "private bank" one. No new colours.
+
+## What was checked, and what it means
+
+Verified by reading the code, not from memory:
+
+| Claim | Where | Consequence |
+|---|---|---|
+| `leaderboard(perf, scope, {isAdmin})` returns `revenue`, `totalRevenue`, `selfGen`, `setForOthers`, `leadCloses`, `commission`, ranked, de-duplicated across team moves, ghosts filtered | `utils/scorecard.js:312` | The board reuses it **unchanged**. No new ranking code. |
+| `selfGen + setForOthers = deals OWNED`; `revenue` is added once per deal to the owner; `selfGen` is only ever a count | `utils/perfSummary.js:69-70, 269, 276` | **There is no revenue split between "set" and "self-gen".** Both already roll into `revenue`. No engine field needed for the Counted-as filter. |
+| `totalRevenue = revenue + leadRevenue` | `utils/perfSummary.js:74` | The two Counted-as modes are two existing columns. |
+| `PRESETS` already include `this_quarter`, `last_quarter`, `ytd` | `utils/dateRanges.js:29-31` | Month/quarter/year views need no new date code. |
+| `['team','office','rep']` are already the company-level pills; `isBoard` intercepts `rep` and renders the leaderboard | `pages/Dashboard.jsx:1084, 851` | The Reps slot is currently occupied by the board. Freeing it is the change. |
+| Team scope already renders rep child rows with the full column set | `pages/Dashboard.jsx` drill table | The rep detail renderer exists; it just never runs at company scope. |
+| `standingsMovement` is shaped around a `comp` object and calls `competitionStandings` | `utils/competition.js:752` | **The rule is reusable, the function is not.** Movement arrows need their own implementation of the same idea. |
+| There are no quarterly or annual goal rows anywhere (`rep_goals` and `monthly_goals` are year+month; `personal_goals` is week\|month) | migrations 024, 040, 053 | Clubs cannot be derived from goals. They are thresholds somebody sets. |
+
+## Approaches considered
+
+**Where the standings live.**
+1. *A new page.* Rejected — Keaton asked for the Dashboard revamped, and a
+   second page recreates the exact split the Dashboard merge removed.
+2. *A card inside Competitions.* Rejected — this is permanent, Competitions
+   are time-boxed.
+3. **Top of the Dashboard.** Picked. It is where he said it belongs, and the
+   leaderboard it replaces is already on this page.
+
+**How milestones are expressed.** Three treatments were mocked: rungs/pips on
+every row, named clubs, and a ring showing distance to the next one. Keaton
+picked **named clubs** — *"i think i like it named like clubs"* — and the
+research below says naming them is what makes them work.
+
+**Board layout.** Three were mocked: a league table, a clubs-first grouping,
+and a horizontal race with club gates. Keaton picked the **league table**.
+
+**Where club thresholds live.**
+1. *Hard-coded constants.* Rejected — changing a threshold would need a deploy.
+2. **`app_settings`, admin-editable.** Picked. Matches how statuses, offices,
+   payment methods and override rates already work.
+
+**Counted-as modes.** Originally scoped as three (total / self-gens / setters),
+which would have needed a new "self-gen revenue" field in the stats engine.
+Keaton corrected this: *"sets / self gens are the same thing revenue wise. If
+you set it its your self gen."* The code confirms it. So it is **two modes,
+both existing columns**, and the setter/closer question is answered by the
+All / Setters / Closers pills that are already on the leaderboard.
+
+## The design
+
+### Page structure
+
+```
+┌─ THE STANDINGS ─────────────────── [This Month][This Quarter][This Year] ──┐
+│  Company-wide, always              Counted as: [Total revenue][Set + self-gen]│
+│  Recently happened …                                                        │
+│  [Around me][Everyone]                                                      │
+│  #  Rep              Club   Move  Set  Self-gen  Leads   Total revenue      │
+│  …                                                                          │
+│  Chasing their first club: …                                                │
+│  [All][Setters][Closers]                                    ⧉ Copy table    │
+└─────────────────────────────────────────────────────────────────────────────┘
+──────────────────────────────────────────────────────────────────────────────
+Company performance   Company  ⧉Copy     [This Week][MTD][Last Month][Q][YTD][All]
+  ★ records falling right now
+  [ KPI tiles ] [ goal card ] [ breakdown table ] [ weekly + annual charts ]
+```
+
+### Two independent date ranges
+
+Keaton: *"id like the leaderboard up top to have its own filters that just
+apply to it, then the data below has its own set of filters, cuz i want the
+leaderboard to default to annual but the stats below default to the month."*
+
+- The board's range: **This Month / This Quarter / This Year**, default
+  **This Year**.
+- The stats section keeps the existing `DateRangeFilter` and its current
+  default (**MTD**).
+- Each control sits **inside the block it governs** and is labelled, so two
+  date pickers on one page can never be mistaken for each other.
+- Changing one must not move anything in the other.
+- Both choices persist per browser, the same way `tt_comps_tab` and
+  `tt_deals_page_size` already do.
+
+### Scope
+
+The standings are **company-wide, permanently**. The scope breadcrumb and the
+breakdown table's drilling govern the stats section only. Clicking a team row
+re-scopes the stats and leaves the board alone.
+
+### Counted as
+
+Two pills, both existing engine fields:
+
+- **Total revenue** → `totalRevenue` — every deal they were involved in.
+  *Default.*
+- **Set + self-gen** → `revenue` — the deals they own.
+
+A self-gen counts once either way. The exact wording of the second pill is
+left to the builder; it must use Keaton's vocabulary ("set", "self-gen"), not
+"owner-credited".
+
+### Clubs
+
+Named revenue milestones, shown as a badge on every row.
+
+- Stored in `app_settings`, admin-editable from Admin → Settings, with a
+  **separate ladder per period** — $100k is a year club, not a month club, so
+  one list cannot serve all three ranges.
+- A club is a dollar threshold against the board's current Counted-as metric.
+- Shape follows `competitions.tiers` (migration 063): a list of
+  `{ at, name }`, sorted, with unreachable rungs dropped.
+- A rep's club is the **highest** threshold they have cleared.
+- **There is no club rail above the board.** It was mocked and removed —
+  Keaton: *"we also dont need the club rows up top under the header. very
+  redundant"* — because every row already carries its own badge.
+
+### Never a bottom-N
+
+Reps below the first club are **not ranked**. They appear under
+**"Chasing their first club"** with their figure and the gap to the first
+rung. The moment someone clears it they enter the ranking normally.
+
+This is deliberate and it is the most important rule in the document. See
+Research.
+
+### Around me / Everyone
+
+Default view is **Around me**: the top three (always — that is the
+aspiration), a divider saying how many are skipped, then roughly two above and
+two below the viewer. **Everyone** shows the full board. This is the default
+on every screen size, not just phones.
+
+Under the viewer's own row, three figures: what it takes to pass the rep
+above, how far the rep below is behind, and the gap to their next club. A zero
+gap must read "level with X", never "$0.00 behind X".
+
+### Movement arrows
+
+Per row, places gained or lost over the last 7 days. The rule is the one
+`standingsMovement` already uses for competitions, reimplemented for this
+board because that function is shaped around a `comp` object:
+
+- Re-run the same ranking with the window ended 7 days earlier, diff the ranks.
+- **Ranks must be tie-aware.** Equal scores share a place, or the arrows report
+  movement between places nobody held — on a board where several reps are
+  still on $0 a strict sort would invent it.
+- Suppress entirely when there is no meaningful prior: no week-ago window
+  inside the range, or nobody had scored a week ago.
+- This needs the roster computed a second time for the week-ago snapshot.
+
+### Recently happened
+
+Keaton named it: **"Recently happened"**, not "Just happened".
+
+A strip above the board. Three to four items, newest first:
+
+- **A club entry** — "Jordan Bagwell entered the $400k Club". Gold.
+- **A rank pass** — "Stephen Long passed Caleb Sartin". Falls out of the
+  week-ago snapshot the arrows already need.
+- **A close** — "Caleb Sartin closed Hernandez · $18,400". Straight from the
+  deals already loaded.
+
+Each carries a relative time. Nothing here is stored; it is all computed from
+data the page already has.
+
+### Reps in the breakdown table
+
+Keaton: *"In the stats below, i see teams and offices, but not reps. I'd want
+reps there because that leaderboard is far more granular than the one up top."*
+
+`Reps` is already a company-level pill — today it is intercepted by `isBoard`
+and renders the Rep Leaderboard. With the board moved to the top, that slot is
+free, so picking **Reps** renders the ordinary drill table with rep children:
+Revenue with its trend, Deals, Set, Close ratio with the held count, Markup,
+Commission, Goal. The renderer already exists — team scope uses it today.
+
+The All / Setters / Closers pills and the Copy-table button move **with the
+board**, since they belong to it.
+
+## Research behind the club mechanic
+
+Two findings shaped this, both agreed with by Keaton.
+
+**Rank feedback alone can backfire.** Barankay's randomised study of ~1,754
+commissioned furniture salespeople across 204 dealerships found that *removing*
+rank feedback **raised sales by roughly 11%**, driven by people learning they
+ranked lower than they expected, and concentrated among men. An ACM CHI study
+found low scorers who saw a leaderboard were demotivated while high scorers
+were motivated; a health-wearables study found the negative effect persisted
+and grew over ten weeks — which matters for something permanent.
+
+*(These figures were read through secondary sources: both primary papers were
+unreachable from this environment.)*
+
+**Benchmarks are the fix.** The same body of work found that adding benchmarks
+to rank feedback significantly raises performance. **A club is a benchmark.**
+That is why the clubs are not decoration and must not be demoted to a minor
+badge, and it is why "Chasing their first club" replaces the bottom of the
+board rather than simply hiding it.
+
+The neighbourhood view follows from the same place: the demotivating
+comparison is with the person just ahead, not with the leader.
+
+## What's left to the builder
+
+- Exact wording of the second Counted-as pill, in Keaton's vocabulary.
+- The default club ladders seeded for month, quarter and year. Pick round
+  numbers that put most of the roster inside a club and leave the top one
+  genuinely hard. These are admin-editable, so they are a starting point.
+- Whether the week-ago snapshot reuses the existing previous-period
+  computation or runs its own pass.
+- Layout details at each breakpoint, within the existing palette and the
+  44px coarse-pointer touch floors.
+- How many "Recently happened" items to show, and how far back to look.
+
+## Testing
+
+Per the conventions already used throughout this codebase:
+
+- Pure engine module with node assertions, each paired with a control so none
+  can pass vacuously.
+- Mutation-checked: at minimum, breaking the tie-aware ranking, removing the
+  bottom-N suppression, letting a club ladder be used against the wrong
+  period, and letting the two date ranges share state must each fail named
+  tests.
+- A browser pass against the real demo data, run against the unfixed build
+  first where a regression is being fixed.
+- `npm run build` clean, existing suite green — including
+  `test/redesign-baseline.test.mjs`, which must be byte-identical, since no
+  number may move.
