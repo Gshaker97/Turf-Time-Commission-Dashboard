@@ -71,10 +71,6 @@ function ClubChip({ club }) {
 // full row of their own.
 const SHORT = { total: 'Total', own: 'Self-gen' }
 
-// Whole dollars, for the phone rows only. `fmt` keeps the cents everywhere
-// else, including the desktop table and every export.
-const fmt0 = (v) => fmt(v).replace(/\.\d\d$/, '')
-
 const EDGE_FADE = 'linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%)'
 
 const SEC = 'px-2 pt-3 pb-1 text-[11px] font-semibold text-bank-fa'
@@ -160,7 +156,7 @@ export default function StandingsBoard({
     // reintroduces pay undoes the point one screen later.
     const cols = ['#', 'Rep', 'Club', 'Set Deals', 'Self-Gen', 'Leads Closed', moneyLabel]
     const body = ranked.filter(r => !r.ghost).map((r, i) =>
-      [i + 1, r.name, clubFor(Number(r[field]) || 0, ladder)?.name || '', r.setForOthers, r.selfGen, r.leadCloses, fmt0(r[field])])
+      [i + 1, r.name, clubFor(Number(r[field]) || 0, ladder)?.name || '', r.setForOthers, r.selfGen, r.leadCloses, fmt(r[field])])
     if (await copyTable(cols, body, { rightFrom: 3 })) {
       setCopied(true); setTimeout(() => setCopied(false), 1800)
     }
@@ -178,7 +174,7 @@ export default function StandingsBoard({
       <td className={`${TD} tabular-nums text-bank-mu text-right`}>{r.setForOthers ?? 0}</td>
       <td className={`${TD} tabular-nums text-bank-mu text-right`}>{r.selfGen ?? 0}</td>
       <td className={`${TD} tabular-nums text-bank-mu text-right`}>{r.leadCloses ?? 0}</td>
-      <td className={`${TD} tabular-nums text-bank-tx text-right font-semibold`}>{fmt0(r[field])}</td>
+      <td className={`${TD} tabular-nums text-bank-tx text-right font-semibold`}>{fmt(r[field])}</td>
     </tr>
   )
 
@@ -224,7 +220,7 @@ export default function StandingsBoard({
               of noise on the narrowest screen; the desktop table keeps them. */}
           <span className="ml-auto tabular-nums text-[17px] font-bold whitespace-nowrap"
             style={{ color: mine || rank === 1 ? GOLD : undefined }}>
-            {fmt0(r[field])}
+            {fmt(r[field])}
           </span>
         </div>
         <div className="flex items-center gap-2 flex-wrap mt-1 pl-7 text-[11.5px]">
@@ -391,19 +387,19 @@ export default function StandingsBoard({
             <span className="text-bank-mu">
               {gaps.level && gaps.toPass === 0
                 ? <>Level with <span className="text-bank-tx font-semibold">{gaps.above.name}</span></>
-                : <><span className="text-bank-tx font-semibold">{fmt0(gaps.toPass)}</span> to pass {gaps.above.name}</>}
+                : <><span className="text-bank-tx font-semibold">{fmt(gaps.toPass)}</span> to pass {gaps.above.name}</>}
             </span>
           )}
           {gaps.below && (
             <span className="text-bank-mu">
               {gaps.behindBy === 0
                 ? <><span className="text-bank-tx font-semibold">{gaps.below.name}</span> is level with you</>
-                : <><span className="text-bank-tx font-semibold">{fmt0(gaps.behindBy)}</span> ahead of {gaps.below.name}</>}
+                : <><span className="text-bank-tx font-semibold">{fmt(gaps.behindBy)}</span> ahead of {gaps.below.name}</>}
             </span>
           )}
           {gaps.toClub != null && (
             <span className="text-bank-mu">
-              <span className="font-semibold" style={{ color: GOLD }}>{fmt0(gaps.toClub)}</span>
+              <span className="font-semibold" style={{ color: GOLD }}>{fmt(gaps.toClub)}</span>
               {' '}to {nextClub(Number(gaps.me?.[field]) || 0, ladder)?.name}
             </span>
           )}
@@ -444,7 +440,7 @@ export default function StandingsBoard({
                   : { ...SURFACE.raise, color: 'var(--mu)' }}>
                 {/* The gap shows on YOUR chip only. Printing everyone's lets a
                     reader sort the group by eye, which is the bottom-N again. */}
-                {r.name}{r.id === meId && r.toGo != null && <span className="text-bank-fa"> · {fmt0(r.toGo)} to go</span>}
+                {r.name}{r.id === meId && r.toGo != null && <span className="text-bank-fa"> · {fmt(r.toGo)} to go</span>}
               </span>
             ))}
           </div>
