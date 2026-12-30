@@ -9,6 +9,9 @@
 // commission or attribution — it reads the fields `leaderboard()` already
 // returns.
 
+import { countsInTotals } from './commission.js'
+import { saleOwnerId } from './team.js'
+
 // ── Counted as ────────────────────────────────────────────────────────────
 // TWO modes, deliberately. `revenue` is owner-credited and already covers a
 // rep's SET deals and their SELF-GENS alike — per Keaton, "sets / self gens
@@ -189,4 +192,73 @@ export function rankMovement(cur, prev, field) {
     out.set(id, { delta: anyScored ? prevRank - rank : 0, rank, prevRank })
   }
   return out
+}
+
+// ── Recently happened ─────────────────────────────────────────────────────
+// The strip above the board: what changed in the last few days. All of it is
+// derived from boards we already compute — no new data, no migration.
+
+// One snapshot per day, oldest first. A rung is CROSSED on the first day the
+// rep's figure reaches it, so a rep who was already in a club when the window
+// opened has not crossed anything inside it. Clearing two rungs in one day is
+// two crossings: they earned both.
+export function clubCrossings(snapshots, ladder, field) {
+  const out = []
+  const snaps = Array.isArray(snapshots) ? snapshots : []
+  const val = r => Number(r?.[field]) || 0
+  for (let i = 1; i < snaps.length; i++) {
+    const before = new Map((snaps[i - 1].rows || []).map(r => [r.id, val(r)]))
+    for (const row of snaps[i].rows || []) {
+      const was = before.has(row.id) ? before.get(row.id) : null
+      if (was === null) continue        // not on the earlier board: nothing to compare
+      for (const rung of ladder || []) {
+        if (val(row) >= rung.at && was < rung.at) {
+          out.push({ id: row.id, name: row.name, club: rung, day: snaps[i].day })
+        }
+      }
+    }
+  }
+  return out
+}
+
+// The deals that landed in the window, owner-credited and newest first.
+// Attribution comes from `saleOwnerId` and the exclusion from
+// `countsInTotals` — this never rolls its own.
+export function recentCloses(deals, usersById, { from, to, limit = 5 } = {}) {
+  const nameOf = (id) => {
+    if (!id) return null
+    const u = usersById instanceof Map ? usersById.get(id) : usersById?.[id]
+    return u?.name || null
+  }
+  return (deals || [])
+    .filter(d => {
+      if (!countsInTotals(d)) return false
+      const day = d.sale_date
+      if (!day) return false
+      if (from && day < from) return false
+      if (to && day > to) return false
+      return true
+    })
+    .sort((a, b) => (a.sale_date < b.sale_date ? 1 : a.sale_date > b.sale_date ? -1 : 0))
+    .slice(0, limit)
+    .map(d => ({
+      id: saleOwnerId(d),
+      name: nameOf(saleOwnerId(d)),
+      deal: d.customer_name,
+      amount: Number(d.baseline_revenue) || 0,      // baseline, never job_price
+      day: d.sale_date,
+    }))
+}
+
+// Merge the three kinds into one strip, newest first. `what` is the one
+// varying noun each kind contributes; the component writes the sentence.
+export function recentlyHappened({ crossings, passes, closes } = {}, limit = 4) {
+  const events = [
+    ...(crossings || []).map(e => ({ kind: 'club',  who: e.name, what: e.club?.name, day: e.day, ref: e })),
+    ...(passes || []).map(e   => ({ kind: 'pass',  who: e.name, what: e.passed,     day: e.day, ref: e })),
+    ...(closes || []).map(e   => ({ kind: 'close', who: e.name, what: e.deal,       day: e.day, ref: e })),
+  ]
+  return events
+    .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))
+    .slice(0, limit)
 }

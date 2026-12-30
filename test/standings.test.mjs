@@ -13,6 +13,7 @@ import {
   clubLadder, clubFor, nextClub,
   splitStandings, neighbourhood, standingsGaps,
   rankWithTies, rankMovement,
+  clubCrossings, recentCloses, recentlyHappened,
 } from '../src/utils/standings.js'
 
 // ── Counted as ────────────────────────────────────────────────────────────
@@ -160,4 +161,55 @@ test('rankMovement: no prior board, and an entrant with no prior row', () => {
   assert.equal(rankMovement([{ id: 'a', v: 1 }], [], 'v').size, 0)
   const m = rankMovement([{ id: 'a', v: 1 }, { id: 'new', v: 0 }], [{ id: 'a', v: 1 }], 'v')
   assert.equal(m.has('new'), false)        // nothing to compare — no arrow, not a fall
+})
+
+// ── Recently happened ─────────────────────────────────────────────────────
+test('clubCrossings: reports the DAY a rep first cleared a rung', () => {
+  const ladder = [{ at: 100, name: '$100 Club' }, { at: 200, name: '$200 Club' }]
+  const snapshots = [
+    { day: '2026-12-01', rows: [{ id: 'a', name: 'Ann', v: 90 }] },
+    { day: '2026-12-02', rows: [{ id: 'a', name: 'Ann', v: 150 }] },
+    { day: '2026-12-03', rows: [{ id: 'a', name: 'Ann', v: 260 }] },
+  ]
+  const c = clubCrossings(snapshots, ladder, 'v')
+  assert.deepEqual(c.map(x => [x.club.at, x.day]), [[100, '2026-12-02'], [200, '2026-12-03']])
+  // a rep already in a club at the start of the window did not cross in it
+  const already = [{ day: '2026-12-01', rows: [{ id: 'b', name: 'Bo', v: 150 }] },
+                   { day: '2026-12-02', rows: [{ id: 'b', name: 'Bo', v: 160 }] }]
+  assert.deepEqual(clubCrossings(already, ladder, 'v'), [])
+  assert.deepEqual(clubCrossings([], ladder, 'v'), [])
+  // two rungs cleared in one day are TWO crossings, not one
+  const leap = [{ day: '2026-12-01', rows: [{ id: 'c', name: 'Cal', v: 0 }] },
+                { day: '2026-12-02', rows: [{ id: 'c', name: 'Cal', v: 250 }] }]
+  assert.deepEqual(clubCrossings(leap, ladder, 'v').map(x => x.club.at), [100, 200])
+})
+
+test('recentCloses: owner-credited, newest first, baseline not job price', () => {
+  const users = new Map([['u1', { id: 'u1', name: 'Ann' }]])
+  const deals = [
+    { id: 'd1', setter_id: 'u1', baseline_revenue: 100, job_price: 999, sale_date: '2026-12-02', customer_name: 'Smith' },
+    { id: 'd2', setter_id: 'u1', baseline_revenue: 200, job_price: 999, sale_date: '2026-12-05', customer_name: 'Jones' },
+  ]
+  const r = recentCloses(deals, users, { from: '2026-12-01', to: '2026-12-31', limit: 5 })
+  assert.deepEqual(r.map(x => x.deal), ['Jones', 'Smith'])
+  assert.equal(r[0].amount, 200)                      // baseline, never job_price
+  assert.equal(r[0].name, 'Ann')
+  // canceled and hidden never appear, like every other roll-up
+  const skipped = recentCloses([
+    { ...deals[0], status: 'Canceled' }, { ...deals[1], hidden: true },
+  ], users, { from: '2026-12-01', to: '2026-12-31', limit: 5 })
+  assert.deepEqual(skipped, [])
+  // outside the range
+  assert.deepEqual(recentCloses(deals, users, { from: '2027-01-01', to: '2027-01-31' }), [])
+})
+
+test('recentlyHappened merges, sorts newest first and caps', () => {
+  const out = recentlyHappened({
+    crossings: [{ id: 'a', name: 'Ann', club: { name: '$100 Club' }, day: '2026-12-02' }],
+    passes:    [{ id: 'b', name: 'Bo', passed: 'Ann', day: '2026-12-04' }],
+    closes:    [{ id: 'c', name: 'Cal', deal: 'Smith', amount: 100, day: '2026-12-06' }],
+  }, 2)
+  assert.deepEqual(out.map(e => e.kind), ['close', 'pass'])
+  assert.equal(out.length, 2)
+  assert.deepEqual(recentlyHappened({}, 4), [])       // control: nothing happened
 })
