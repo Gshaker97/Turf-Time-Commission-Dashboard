@@ -71,7 +71,7 @@ Verified by reading the code, not from memory:
 | `totalRevenue = revenue + leadRevenue` | `utils/perfSummary.js:74` | The two Counted-as modes are two existing columns. |
 | `PRESETS` already include `this_quarter`, `last_quarter`, `ytd` | `utils/dateRanges.js:29-31` | Month/quarter/year views need no new date code. |
 | `['team','office','rep']` are already the company-level pills; `isBoard` intercepts `rep` and renders the leaderboard | `pages/Dashboard.jsx:1084, 851` | The Reps slot is currently occupied by the board. Freeing it is the change. |
-| Team scope already renders rep child rows with the full column set | `pages/Dashboard.jsx` drill table | The rep detail renderer exists; it just never runs at company scope. |
+| Team scope renders rep child **rows**, but `pickScope`'s company branch only ever builds `team` or `office` children — there is no `rep` branch | `utils/scorecard.js:109-128` | The row renderer exists; the company-level **child list does not**. This is engine work in `utils/`, not just freeing a slot. Corrected after the builder check. |
 | `standingsMovement` is shaped around a `comp` object and calls `competitionStandings` | `utils/competition.js:752` | **The rule is reusable, the function is not.** Movement arrows need their own implementation of the same idea. |
 | There are no quarterly or annual goal rows anywhere (`rep_goals` and `monthly_goals` are year+month; `personal_goals` is week\|month) | migrations 024, 040, 053 | Clubs cannot be derived from goals. They are thresholds somebody sets. |
 
@@ -114,7 +114,7 @@ All / Setters / Closers pills that are already on the leaderboard.
 │  Company-wide, always                                                       │
 │  Recently happened …                                                        │
 │  [Around me][Everyone]                                                      │
-│  #  Rep              Club   Move  Set  Self-gen  Leads   Total revenue      │
+│  #  Rep         Club  Move  Revenue  Set Deals  Self-Gen  Leads  Total  Comm │
 │  …                                                                          │
 │  Chasing their first club: …                                                │
 │  [All][Setters][Closers]                                    ⧉ Copy table    │
@@ -247,10 +247,114 @@ reps there because that leaderboard is far more granular than the one up top."*
 and renders the Rep Leaderboard. With the board moved to the top, that slot is
 free, so picking **Reps** renders the ordinary drill table with rep children:
 Revenue with its trend, Deals, Set, Close ratio with the held count, Markup,
-Commission, Goal. The renderer already exists — team scope uses it today.
+Commission, Goal.
+
+The row renderer already exists (team scope uses it), but **the company-level
+child list does not** — `pickScope` builds only `team` and `office` children
+at company scope, which is exactly why `isBoard` had to intercept. A `rep`
+branch has to be added, assembled from `perf.teams[].rows`.
+
+**It must de-duplicate the same way `leaderboard()` does**: a rep who moved
+teams mid-range has a row under each team (deliberate, so team totals sum),
+and `leaderboard()` merges those into one row labelled "Moved teams". The new
+child list must merge identically, or the Reps table will disagree with the
+board directly above it — the stated anti-goal. Their team shows as the row's
+sub-label, as it does on the board.
+
+**At office scope, Reps renders this same table**, not a second board — two
+standings boards on one page would contradict "company-wide, permanently".
+But office rep rows are deal-figures-only (`showFunnel: false` at office
+scope, because appointments are recorded against a rep and a day and never
+against an office), so **Set and Close ratio must not render as zeros there**.
+Honour the existing rule rather than printing false noughts.
 
 The All / Setters / Closers pills and the Copy-table button move **with the
 board**, since they belong to it.
+
+## Settled during the builder check
+
+A fresh engineer read this document and reported what they would have had to
+guess at. These are the answers.
+
+### Who gets "Around me"
+
+`leaderboard()` drops anyone with no activity in the range, and this document
+drops anyone below the first club out of the ranking — so a large share of
+viewers have no row to centre on: admins, directors, a VP who hasn't sold this
+month, and every rep still chasing their first club.
+
+**"Around me" is offered, and is the default, only when the viewer has a
+ranked row.** Everyone else lands on **Everyone**, with the toggle showing it
+selected. The three gap figures render only under a ranked viewer's own row.
+A viewer sitting in "Chasing their first club" has their own chip highlighted
+there instead — they are not pulled up into the ranking to be shown a gap.
+
+### Sorting stays, and the rank numeral is absolute
+
+Every column header is sortable today (`sortLeaderboard`, `SortTh`, plus the
+phone's "Rank by" select) and none of that disappears.
+
+**The `#` column always shows the rep's true standing by the Counted-as
+metric, whatever the rows are sorted by.** It is their rank, not their
+position in the current list. Movement arrows and club badges are defined
+against the same metric, so they stay truthful too, and sorting by Leads
+Closed re-orders the rows without making any of the three say something false.
+
+### No column is removed
+
+The board keeps every column the leaderboard has today — **Revenue** (owned,
+with its delta) and **Commission** included — and adds **Club** and **Move**.
+The mock dropped those two, which was a drawing error, not a decision:
+`CLAUDE.md`'s "nothing disappears" rule applies, and Keaton's stated use for
+Copy-table is pasting the standings into a meeting, which would quietly lose
+commission. The export keeps its current columns and gains Club.
+
+Ten columns is tight. Fitting them is a layout problem for the builder, not a
+licence to drop one.
+
+The column is **"Set Deals"**, never bare "Set" — pinned in `CLAUDE.md`,
+because the funnel and the drill table on this same page use "Set" for
+APPOINTMENTS. With Reps now available in the table directly below the board,
+both meanings can be on screen at once, which is precisely why the rule
+exists. The mock's bare "Set" was wrong.
+
+### Dating "Recently happened"
+
+`deals.sale_date` is a plain DATE fed from the sheet's approved date and
+carries no clock, so **relative times are day-grained** — "today",
+"yesterday", "3 days ago" — never "2 hours ago", which the mock showed and the
+data cannot support. Order by `sale_date`, tie-broken by `created_at`.
+
+Do **not** order by `created_at` alone: for a synced deal that is when the
+sync noticed the row, so a backfill or a re-sync would surface an old sale in
+the strip as though it had just happened.
+
+A **club entry needs the day the rep crossed the rung**, which a two-snapshot
+diff cannot give — it can only say "sometime in the last 7 days". Walk the
+range cumulatively per rep instead and record the crossing day. The deals are
+already in memory and already sorted; this is one pass, and it is the
+difference between "Jordan entered the $400k Club on Tuesday" and a vague
+gesture at the week.
+
+### Known cost, not an open question
+
+Adding the club-ladder editor to Admin → Settings will fail the
+`settings-panel.main.txt` step-8 guard. Per `CLAUDE.md`, regenerate that
+fixture **only** after proving the delta is additive and every named writer
+survives. Do not regenerate it to make the test go away.
+
+## Open — needs Keaton
+
+**What the board shows when nobody has cleared the lowest rung.** The
+suppression rule and the "always show the top three" rule collide in two real
+cases: the first days of a **This Month** board, and early January on a
+**This Year** board, where it is normal for no rep to have cleared rung one —
+so the ranked table is empty and the entire roster sits in "Chasing their
+first club". The same question covers a **custom range**, which has no ladder
+at all.
+
+This is not a builder's call to make quietly, because it trades directly
+against the document's most important rule. Resolve before building.
 
 ## Research behind the club mechanic
 
