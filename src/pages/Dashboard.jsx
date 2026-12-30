@@ -22,9 +22,12 @@ import {
 } from '../utils/scorecard'
 import { onClickUnlessSelecting } from '../utils/selection'
 import { copyTable as copyRichTable } from '../lib/clipboard'
-import { getPresetRange, getPreviousRange } from '../utils/dateRanges'
+import { getPresetRange, getPreviousRange, presetLabel } from '../utils/dateRanges'
 import { fmtDay } from '../utils/teamMove'
-import DateRangeFilter from '../components/DateRangeFilter'
+import RangeButton from '../components/RangeButton'
+import StandingsBoard from '../components/StandingsBoard'
+import { clubLadder, periodOf } from '../utils/standings'
+import { shiftDay } from '../utils/competition'
 import { SURFACE, WARN_BORDER, plural, Card, KpiFigure, Pill, PillGroup, SecondaryButton, IconButton, Expandable, LoadingBlock, EmptyBlock } from '../components/ui'
 import { useRefreshOnFocus } from '../hooks/useRefreshOnFocus'
 
@@ -279,7 +282,7 @@ function Bar({ pct, height = 'h-3', gold = false }) {
 export default function Dashboard() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { isAdmin, profile } = useAuth()
-  const { settings, save: saveSettingCtx, dataStartDate, perfFloors, perfDefaultTeam, feedNonReps } = useSettings()
+  const { settings, save: saveSettingCtx, dataStartDate, perfFloors, perfDefaultTeam, feedNonReps, clubLadders } = useSettings()
   // Setting the monthly revenue goal is a data change — admin-only.
   const canEditGoal = isAdmin
 
@@ -386,6 +389,8 @@ export default function Dashboard() {
     [dateFrom, dateTo, activePreset]
   )
 
+
+
   // Date-effective team attribution: a sale belongs to the team its owner was
   // on AS OF THE SALE DATE (team_changes log) — moving a rep never rewrites
   // history. Shared by the team filter, team breakdown, and monthly goal.
@@ -428,6 +433,55 @@ export default function Dashboard() {
   // makes the whole page re-scope on a drill rather than just the table.
   const teamCtx = useMemo(() => ({ usersById, heads: headsSet, changesByProfile }),
     [usersById, headsSet, changesByProfile])
+
+  // ── The running standings board ────────────────────────────────────────
+  // ITS OWN DATE RANGE, deliberately independent of the page's, per Keaton:
+  // "i want the leaderboard to default to annual but the stats below default
+  //  to the month". The two share no state.
+  const todayISO = getPresetRange('mtd').to
+  const [boardRange, setBoardRange] = useState(() => {
+    try {
+      const raw = localStorage.getItem('tt_standings_range')
+      if (raw) { const v = JSON.parse(raw); if (v && v.preset) return v }
+    } catch { /* no storage: fall through to the default */ }
+    const r = getPresetRange('ytd')
+    return { preset: 'ytd', from: r.from, to: r.to }
+  })
+  const [boardCounted, setBoardCounted] = useState('total')
+  function handleBoardRange(next) {
+    setBoardRange(next)
+    try { localStorage.setItem('tt_standings_range', JSON.stringify(next)) } catch { /* no storage */ }
+  }
+  const boardLadder = useMemo(
+    () => clubLadder(clubLadders, periodOf(boardRange.preset)),
+    [clubLadders, boardRange.preset])
+
+  // The board reads the SAME engines as everything else, just over its own
+  // window — nothing here recomputes a metric. These are separate memos from
+  // `perf` on purpose; re-keying that one would make the page's own blocks
+  // follow the board's range.
+  const boardTo = boardRange.to || todayISO
+  const boardStandings = useMemo(() => {
+    const at = (from, to) => leaderboard(buildPerformance({
+      deals, leads, activity: [], users, teamCtx,
+      range: { from, to },
+      defaultTeamId: perfDefaultTeam || null,
+      nonRepNames: feedNonReps,
+    }), COMPANY, { isAdmin })
+    const rows = at(boardRange.from, boardTo)
+    // A week earlier, for the movement arrows.
+    const prevRows = at(boardRange.from, shiftDay(boardTo, -7))
+    // One board per day across the lookback, so a club crossing can be dated.
+    // Skipped entirely when no ladder is configured: with no clubs there is
+    // nothing to cross, and this is the only expensive part.
+    const snapshots = boardLadder.length
+      ? Array.from({ length: 8 }, (_, i) => {
+          const day = shiftDay(boardTo, i - 7)
+          return { day, rows: at(boardRange.from, day) }
+        })
+      : []
+    return { rows, prevRows, snapshots }
+  }, [deals, leads, users, teamCtx, boardRange.from, boardTo, perfDefaultTeam, feedNonReps, isAdmin, boardLadder])
   function applyScopeFilters(rows) {
     if (isCompany(scope)) return rows
     return rows.filter(scopeFilter(scope, teamCtx))
@@ -860,16 +914,35 @@ export default function Dashboard() {
   return (
     <div className="space-y-4 pb-6 max-w-[1400px] mx-auto" style={{ color: 'var(--tx)' }}>
 
+      {/* ── Running standings — company-wide, its own range, above everything ── */}
+      <StandingsBoard
+        rows={boardStandings.rows}
+        prevRows={boardStandings.prevRows}
+        snapshots={boardStandings.snapshots}
+        deals={deals}
+        usersById={usersById}
+        ladder={boardLadder}
+        meId={profile?.id || null}
+        todayISO={todayISO}
+        periodLabel={presetLabel(boardRange.preset)}
+        range={boardRange}
+        onRangeChange={handleBoardRange}
+        counted={boardCounted}
+        onCountedChange={setBoardCounted}
+      />
+
       {/* ── Filter row ── */}
       <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-2">
-        <DateRangeFilter
-          from={dateFrom}
-          to={dateTo}
-          preset={activePreset}
-          onChange={handleRangeChange}
-          count={filtered.length}
-          countLabel="deals"
-        />
+        <div className="flex items-center gap-2 flex-wrap self-start">
+          <RangeButton
+            value={{ preset: activePreset, from: dateFrom, to: dateTo }}
+            onChange={handleRangeChange}
+            label="Stats range"
+          />
+          <span className="text-[13px] text-bank-mu">
+            <span className="font-bold text-bank-tx tabular-nums">{filtered.length}</span> deals
+          </span>
+        </div>
         {/* Scope trail — replaces the old "All Teams" dropdown. Each step is a
             button back up the drill; the last one is where you are. */}
         <div className="flex items-center gap-2 flex-wrap self-start">

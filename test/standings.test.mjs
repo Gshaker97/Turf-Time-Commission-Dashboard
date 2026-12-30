@@ -213,3 +213,25 @@ test('recentlyHappened merges, sorts newest first and caps', () => {
   assert.equal(out.length, 2)
   assert.deepEqual(recentlyHappened({}, 4), [])       // control: nothing happened
 })
+
+// ── Never a bottom-N ──────────────────────────────────────────────────────
+// Caught in the BROWSER, not by the assertions: the chasing group rendered
+// in revenue order ($83,000 to go … $94,900 to go), which is a ranked
+// bottom-ten wearing a friendly label. The spec's anti-goal is that nobody is
+// ever shown a number telling them they are last, so the group comes back in
+// NAME order and the engine — not the view — is what guarantees it.
+test('splitStandings: the chasing group is NOT in revenue order', () => {
+  const rows = [
+    { id: 'a', name: 'Zoe',   revenue: 900 }, { id: 'b', name: 'Yan', revenue: 800 },
+    { id: 'c', name: 'Xan',   revenue: 700 }, { id: 'd', name: 'Wes', revenue: 600 },
+    { id: 'e', name: 'Vic',   revenue: 500 }, { id: 'f', name: 'Uma', revenue: 400 },
+    { id: 'g', name: 'Tess',  revenue: 300 }, { id: 'h', name: 'Abe', revenue: 200 },
+  ]
+  const { ranked, chasing } = splitStandings(rows, [{ at: 1000, name: 'A' }], 'revenue')
+  assert.equal(ranked.length, 5)                       // control: the floor still ranks five
+  assert.deepEqual(chasing.map(r => r.name), ['Abe', 'Tess', 'Uma'])   // alphabetical
+  // and emphatically NOT the revenue order, which would read as a bottom-three
+  assert.notDeepEqual(chasing.map(r => r.name), ['Uma', 'Tess', 'Abe'])
+  // the RANKED side is still strictly by the metric — only the tail is neutral
+  assert.deepEqual(ranked.map(r => r.name), ['Zoe', 'Yan', 'Xan', 'Wes', 'Vic'])
+})
