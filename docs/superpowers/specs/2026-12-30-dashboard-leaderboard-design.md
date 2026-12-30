@@ -353,24 +353,42 @@ Adding the club-ladder editor to Admin → Settings will fail the
 fixture **only** after proving the delta is additive and every named writer
 survives. Do not regenerate it to make the test go away.
 
-## Open — needs Keaton
+### The top five are always ranked
 
-**What the board shows when nobody has cleared the lowest rung.** The
-suppression rule and the "always show the top three" rule collide in two real
-cases: the first days of a **This Month** board, and early January on a
-**This Year** board, where it is normal for no rep to have cleared rung one —
-so the ranked table is empty and the entire roster sits in "Chasing their
-first club". The same question covers a **custom range**, which has no ladder
-at all.
+The ranking rule as first written collided with reality in two places: the
+first days of a **This Month** board and early January on a **This Year**
+board, where it is normal for nobody to have cleared rung one — leaving an
+empty table and the whole roster in the chasing group. A **custom range** hit
+the same wall, having no ladder at all.
 
-This is not a builder's call to make quietly, because it trades directly
-against the document's most important rule. Resolve before building.
+**The ranked set is everyone at or above the first club, OR the top five,
+whichever is larger.** Clubs decide where the chasing group *starts*, not
+whether anybody is ranked. Keaton: *"i agree on the board always ranking top
+5 and the rest of your recommendation on that one."*
 
-**Whether the meeting paste needs commission.** Dropping Commission from the
-board drops it from Copy-table too. If the paste needs it, the export can
-carry a column the board does not show — slightly odd, but the export already
-differs from the screen (it drops ghosts even for an admin who can see them).
-Cheap either way; it just needs deciding.
+- Early in a period, before anyone has cleared a rung: the top five are
+  ranked, everyone else is chasing. The board is never empty.
+- A custom range ranks the top five, groups the rest, and shows **no club
+  badges** — a club is defined against a period, and an arbitrary window is
+  not one. No ladder is mapped to a custom range by length; "last 35 days"
+  must never silently borrow the quarter ladder.
+- Fewer than five reps with activity: all of them rank and the chasing
+  section does not render.
+
+This never *shrinks* the ranked set — it is a floor, not a cap — so the
+no-bottom-N rule still holds everywhere it mattered: a rep is only ever
+unranked as part of a named group with a target, never as a number at the
+bottom of a list.
+
+### My call: the export matches the board
+
+Copy-table on the standings carries **no commission**, like the board itself.
+The point of removing the column is that this board is about competition, and
+a paste that quietly reintroduces pay undoes that one screen later. Commission
+is a click away in the Reps table below, which has its own copy.
+
+Marked as my call rather than Keaton's — he was asked and the answer can be
+reversed cheaply.
 
 ## Research behind the club mechanic
 
