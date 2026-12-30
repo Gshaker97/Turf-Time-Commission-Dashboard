@@ -14,6 +14,7 @@ import {
   splitStandings, neighbourhood, standingsGaps,
   rankWithTies, rankMovement,
   clubCrossings, recentCloses, recentlyHappened, rankPasses,
+  activeEntrants,
 } from '../src/utils/standings.js'
 
 // ── Counted as ────────────────────────────────────────────────────────────
@@ -281,4 +282,48 @@ test('recentlyHappened: a pass is its own kind, never mislabelled as a close', (
   assert.equal(out[0].kind, 'pass')
   assert.equal(out[0].who, 'Bo')
   assert.equal(out[0].what, 'Ann')
+})
+
+// ── Deactivated people are not entrants ──────────────────────────────────
+//
+// Per Keaton, on the live board: "Deactivated users should not be displayed in
+// the new leaderboard and they are." Same rule the competitions already follow
+// — someone who has left the company is not racing. Their DEALS still count
+// everywhere money is counted; only their row on this board goes.
+
+test('activeEntrants: a deactivated rep is not an entrant', () => {
+  const rows = [{ id: 'a', name: 'Ann' }, { id: 'b', name: 'Bo' }]
+  const users = { a: { id: 'a', active: true }, b: { id: 'b', active: false } }
+  assert.deepEqual(activeEntrants(rows, users).map(r => r.id), ['a'])
+  // control: with nobody deactivated the board is untouched, so the filter
+  // cannot be passing by simply dropping the second row.
+  const allOn = { a: { id: 'a', active: true }, b: { id: 'b', active: true } }
+  assert.deepEqual(activeEntrants(rows, allOn).map(r => r.id), ['a', 'b'])
+})
+
+test('activeEntrants: active is only false when it says so', () => {
+  const rows = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+  // undefined and null both mean "nobody has deactivated them" — a column that
+  // has not been written must never remove a working rep from the board.
+  const users = { a: { id: 'a' }, b: { id: 'b', active: null } }
+  // `c` has no profile at all. Dropping them would make someone vanish with
+  // nothing on screen explaining it; keeping them is the safe direction.
+  assert.deepEqual(activeEntrants(rows, users).map(r => r.id), ['a', 'b', 'c'])
+})
+
+test('activeEntrants: takes a Map as well as an object', () => {
+  const rows = [{ id: 'a' }, { id: 'b' }]
+  const m = new Map([['a', { active: true }], ['b', { active: false }]])
+  assert.deepEqual(activeEntrants(rows, m).map(r => r.id), ['a'])
+})
+
+test('recentCloses: a deactivated rep is not celebrated', () => {
+  const deals = [{ id: 'd1', setter_id: 'b', baseline_revenue: 5000, sale_date: '2026-12-10' }]
+  const on = { b: { id: 'b', name: 'Bo', active: true } }
+  const off = { b: { id: 'b', name: 'Bo', active: false } }
+  const w = { from: '2026-12-01', to: '2026-12-31', limit: 5 }
+  // control first: the deal is genuinely inside the window and does report
+  // while they are active, so the assertion below cannot pass vacuously.
+  assert.equal(recentCloses(deals, on, w).length, 1)
+  assert.equal(recentCloses(deals, off, w).length, 0)
 })

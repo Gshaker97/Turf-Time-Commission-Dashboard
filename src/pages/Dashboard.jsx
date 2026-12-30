@@ -26,7 +26,7 @@ import { getPresetRange, getPreviousRange, presetLabel, PRESETS_BY_KEY } from '.
 import { fmtDay } from '../utils/teamMove'
 import RangeButton from '../components/RangeButton'
 import StandingsBoard from '../components/StandingsBoard'
-import { clubLadder, periodOf } from '../utils/standings'
+import { clubLadder, periodOf, activeEntrants } from '../utils/standings'
 import { shiftDay } from '../utils/competition'
 import { SURFACE, WARN_BORDER, plural, Card, KpiFigure, Pill, PillGroup, SecondaryButton, IconButton, Expandable, LoadingBlock, EmptyBlock } from '../components/ui'
 import { useRefreshOnFocus } from '../hooks/useRefreshOnFocus'
@@ -474,12 +474,16 @@ export default function Dashboard() {
   // follow the board's range.
   const boardTo = boardRange.to || todayISO
   const boardStandings = useMemo(() => {
-    const at = (from, to) => leaderboard(buildPerformance({
+    // DEACTIVATED PEOPLE ARE NOT ENTRANTS — filtered here rather than on
+    // `rows` alone, so the week-ago board behind the arrows and all 8 daily
+    // snapshots behind the crossings and passes agree with what is listed.
+    // Their deals still count in every total on this page; only the row goes.
+    const at = (from, to) => activeEntrants(leaderboard(buildPerformance({
       deals, leads, activity: [], users, teamCtx,
       range: { from, to },
       defaultTeamId: perfDefaultTeam || null,
       nonRepNames: feedNonReps,
-    }), COMPANY, { isAdmin })
+    }), COMPANY, { isAdmin }), usersById)
     const rows = at(boardRange.from, boardTo)
     const weekAgo = shiftDay(boardTo, -7)
     // A week earlier, for the movement arrows.
@@ -496,7 +500,7 @@ export default function Dashboard() {
     // NOT keyed on the ladder: nothing here reads it any more, and
     // `clubLadder()` returns a fresh array every call, so depending on it made
     // an admin saving one rung redo every pass.
-  }, [deals, leads, users, teamCtx, boardRange.from, boardTo, perfDefaultTeam, feedNonReps, isAdmin])
+  }, [deals, leads, users, usersById, teamCtx, boardRange.from, boardTo, perfDefaultTeam, feedNonReps, isAdmin])
   function applyScopeFilters(rows) {
     if (isCompany(scope)) return rows
     return rows.filter(scopeFilter(scope, teamCtx))

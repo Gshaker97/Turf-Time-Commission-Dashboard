@@ -249,12 +249,29 @@ export function clubCrossings(snapshots, ladder, field) {
 // The deals that landed in the window, owner-credited and newest first.
 // Attribution comes from `saleOwnerId` and the exclusion from
 // `countsInTotals` — this never rolls its own.
+// DEACTIVATED PEOPLE ARE NOT ENTRANTS. Per Keaton, on the live board:
+// "Deactivated users should not be displayed in the new leaderboard."  Same
+// rule `compRoster` already applies to competitions — someone who has left is
+// not racing — and the standings board is that surface, not an aggregate.
+//
+// Their DEALS still count everywhere money is counted; this drops the ROW
+// only. Never filter a revenue total, a KPI or a team breakdown by `active`.
+//
+// `active` removes someone ONLY when it is literally false. Undefined, null
+// and a missing profile all keep them: a column that has never been written
+// must not quietly delete a working rep from the board, and a row with no
+// profile vanishing would be a disappearance with nothing explaining it.
+export function isEntrant(user) { return user?.active !== false }
+
+export function activeEntrants(rows, usersById) {
+  if (!Array.isArray(rows)) return []
+  const at = (id) => (usersById instanceof Map ? usersById.get(id) : usersById?.[id])
+  return rows.filter(r => isEntrant(at(r?.id)))
+}
+
 export function recentCloses(deals, usersById, { from, to, limit = 5 } = {}) {
-  const nameOf = (id) => {
-    if (!id) return null
-    const u = usersById instanceof Map ? usersById.get(id) : usersById?.[id]
-    return u?.name || null
-  }
+  const userOf = (id) => (!id ? null : usersById instanceof Map ? usersById.get(id) : usersById?.[id])
+  const nameOf = (id) => userOf(id)?.name || null
   return (deals || [])
     .filter(d => {
       if (!countsInTotals(d)) return false
@@ -262,7 +279,9 @@ export function recentCloses(deals, usersById, { from, to, limit = 5 } = {}) {
       if (!day) return false
       if (from && day < from) return false
       if (to && day > to) return false
-      return true
+      // Filtered BEFORE the slice: otherwise a departed rep's sale takes one
+      // of the five places and the strip silently comes up short.
+      return isEntrant(userOf(saleOwnerId(d)))
     })
     // Same-day sales tie-break on created_at, so "what just happened" is in
     // the order it actually happened.
