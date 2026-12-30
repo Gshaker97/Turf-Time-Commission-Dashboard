@@ -8,6 +8,7 @@ import {
 import { shiftDay } from '../utils/competition'
 import { PRESETS_BY_KEY } from '../utils/dateRanges'
 import { fmt } from '../utils/commission'
+import { salesRole } from '../utils/salesRole'
 import { Card, Pill, PillGroup, SecondaryButton, SURFACE, plural } from './ui'
 import RangeButton from './RangeButton'
 import { copyTable } from '../lib/clipboard'
@@ -89,6 +90,12 @@ export default function StandingsBoard({
   periodLabel = '',
 }) {
   const [view, setView] = useState('me')
+  // "if you just want to see your self-gen / set numbers against other closers
+  // or setters that filter exists" — Keaton. Same rule as the existing
+  // leaderboard's pills: STRICT equality, so a rep with no sales role set
+  // shows under All only. `isSetterRole` answers a different question (it
+  // treats unset as both) and would put everyone in every bucket.
+  const [role, setRole] = useState('all')
   const [copied, setCopied] = useState(false)
   // The ticker only revolves when the chips actually OVERFLOW. On a wide
   // screen with two of them, animating would scroll real content off and
@@ -97,13 +104,24 @@ export default function StandingsBoard({
   const trackRef = useRef(null)
   const [roll, setRoll] = useState(null)
   const field = metricField(counted)
+  const userOf = (id) => (usersById instanceof Map ? usersById.get(id) : usersById?.[id])
+
+  // Filtered BEFORE the split, so a setters-only board ranks setters against
+  // setters — which is the whole point of the filter. Club membership is a
+  // threshold on your own revenue, so it is unaffected either way.
+  const board = useMemo(
+    () => role === 'all' ? rows : rows.filter(r => salesRole(userOf(r.id)?.sales_role) === role),
+    [rows, role, usersById])
+  const prevBoard = useMemo(
+    () => role === 'all' ? prevRows : prevRows.filter(r => salesRole(userOf(r.id)?.sales_role) === role),
+    [prevRows, role, usersById])
   const moneyLabel = (COUNTED_AS.find(c => c.key === counted) || COUNTED_AS[0]).label
 
   const { ranked, chasing } = useMemo(
-    () => splitStandings(rows, ladder, field), [rows, ladder, field])
+    () => splitStandings(board, ladder, field), [board, ladder, field])
   const hood = useMemo(() => neighbourhood(ranked, meId), [ranked, meId])
   const gaps = useMemo(() => standingsGaps(ranked, meId, field, ladder), [ranked, meId, field, ladder])
-  const moves = useMemo(() => rankMovement(rows, prevRows, field), [rows, prevRows, field])
+  const moves = useMemo(() => rankMovement(board, prevBoard, field), [board, prevBoard, field])
   // "Recently" means the last week, not the whole board range — on a YTD
   // board an unbounded lookback surfaces "47 days ago" under a strip whose
   // entire job is to say what just happened.
@@ -216,7 +234,7 @@ export default function StandingsBoard({
             <Trophy size={18} style={{ color: GOLD }} /> Standings
           </h2>
           <p className="text-[13px] text-bank-mu mt-0.5">
-            Everyone, company-wide{periodLabel ? ` · ${periodLabel}` : ''}
+            {role === 'all' ? 'Everyone' : role === 'setter' ? 'Setters' : 'Closers'}, company-wide{periodLabel ? ` · ${periodLabel}` : ''}
           </p>
         </div>
         {/* Laptop: range + metric sit top-right, as before. */}
@@ -297,7 +315,10 @@ export default function StandingsBoard({
       </PillGroup>
 
       {ranked.length === 0 ? (
-        <p className="text-[13px] text-bank-fa py-4">No sales in this range yet.</p>
+        <p className="text-[13px] text-bank-fa py-4">
+          {role === 'all' ? 'No sales in this range yet.'
+            : `No ${role === 'setter' ? 'setters' : 'closers'} with sales in this range.`}
+        </p>
       ) : (
         <>
         {/* Phone: one block per rep, nothing off-screen. */}
@@ -393,8 +414,14 @@ export default function StandingsBoard({
         </div>
       )}
 
-      <div className="flex items-center gap-2 pt-1">
-        <SecondaryButton onClick={onCopy} compact>
+      <div className="flex items-center gap-2 pt-1 flex-wrap">
+        {/* Setters against setters, closers against closers. */}
+        <PillGroup className="!p-0.5">
+          {[['all', 'All'], ['setter', 'Setters'], ['closer', 'Closers']].map(([k, lbl]) => (
+            <Pill key={k} active={role === k} onClick={() => setRole(k)} className="!px-2.5 !text-[12px]">{lbl}</Pill>
+          ))}
+        </PillGroup>
+        <SecondaryButton onClick={onCopy} compact className="ml-auto">
           {copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy table</>}
         </SecondaryButton>
       </div>
