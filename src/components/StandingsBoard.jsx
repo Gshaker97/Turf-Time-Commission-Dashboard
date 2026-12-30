@@ -71,6 +71,13 @@ function ClubChip({ club }) {
 // full row of their own.
 const SHORT = { total: 'Total', own: 'Self-gen' }
 
+// "$300k Club" is the admin's own label and reads right in a column headed
+// Club. On a one-line phone row the word is redundant — every chip in that
+// slot is a club — and it costs ~26px of the name's width. Display-only and
+// PHONE-ONLY: the desktop table, the gap lines and the export keep the name
+// exactly as it was typed.
+const shortClub = (name) => String(name || '').replace(/\s+club$/i, '')
+
 const EDGE_FADE = 'linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%)'
 
 const SEC = 'px-2 pt-3 pb-1 text-[11px] font-semibold text-bank-fa'
@@ -101,6 +108,10 @@ export default function StandingsBoard({
   // treats unset as both) and would put everyone in every bucket.
   const [role, setRole] = useState('all')
   const [copied, setCopied] = useState(false)
+  // ONE ROW OPEN AT A TIME. Letting several expand turns the panel back into
+  // the three-line-per-rep wall this replaced; a single id also means tapping
+  // a second rep closes the first with no bookkeeping.
+  const [openRep, setOpenRep] = useState(null)
   // The ticker only revolves when the chips actually OVERFLOW. On a wide
   // screen with two of them, animating would scroll real content off and
   // leave a moving gap — motion for its own sake.
@@ -199,50 +210,81 @@ export default function StandingsBoard({
   // to show — sat outside the scroller with nothing on screen saying so. A
   // number you have to swipe sideways to find is worse than a smaller one.
   // Same answer the Deals page already gives: cards on a phone, table above.
+  // PHONE ROWS. The table needs 640px, so below `lg` every column from Set
+  // Deals rightwards — including the money, the one figure this board exists
+  // to show — sat outside the scroller with nothing on screen saying so.
+  //
+  // ONE LINE PER REP, THE BREAKDOWN BEHIND A TAP (per Keaton: "hide the
+  // individual stats behind a click when on a phone"). The club pill and the
+  // counts could not share a line at 390px, so `flex-wrap` broke them apart
+  // and a rep cost THREE lines — six reps filled the screen. The club is now
+  // plain gold text on the name line and the counts are one tap away, which
+  // is 68px per rep down to 44.
   const PhoneRow = ({ r, rank, mine }) => {
     const club = hasClubs ? clubFor(Number(r[field]) || 0, ladder) : null
     const m = moves.get(r.id)
+    const open = openRep === r.id
     return (
-      <div data-rep={r.id} data-me={mine || undefined} className="py-2.5 px-2"
-        style={mine ? { background: 'rgba(191,164,108,0.08)' } : undefined}>
-        {/* MONEY FORWARD (Keaton's pick from three mocked options). The
-            figure is the loudest thing on the row and the name is quieter —
-            on a competition board the number is what you came for. No value
-            bar under the row: it was mocked and cut, "just crowding the
-            space". */}
-        <div className="flex items-center gap-2">
+      <div data-rep={r.id} data-me={mine || undefined} className="rounded-lg"
+        style={mine ? { background: 'rgba(191,164,108,0.09)' } : undefined}>
+        <button type="button" aria-expanded={open} aria-label={`${r.name}, ${fmt(r[field])}`}
+          onClick={() => setOpenRep(open ? null : r.id)}
+          className="w-full text-left flex items-center gap-2 px-2.5 py-1.5 min-h-[44px]">
           <span className="tabular-nums text-bank-fa text-[13px] w-5 shrink-0">{rank}</span>
           <span className={`text-[13.5px] min-w-0 truncate ${mine ? 'font-semibold' : 'text-bank-mu'}`}
             style={mine ? { color: GOLD } : undefined}>
             {r.name}{mine && <span className="ml-1.5 text-[11px] font-bold" style={{ color: GOLD }}>you</span>}
           </span>
-          {/* NO CENTS on a phone. Seven figures to the penny is four glyphs
-              of noise on the narrowest screen; the desktop table keeps them. */}
-          <span className="ml-auto tabular-nums text-[17px] font-bold whitespace-nowrap"
+          {club && (
+            <span className="text-[10.5px] font-bold shrink-0 whitespace-nowrap"
+              style={{ color: GOLD, opacity: 0.85 }}>{shortClub(club.name)}</span>
+          )}
+          <span className="ml-auto tabular-nums text-[16.5px] font-bold whitespace-nowrap"
             style={{ color: mine || rank === 1 ? GOLD : undefined }}>
             {fmt(r[field])}
           </span>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap mt-1 pl-7 text-[11.5px]">
-          {club && <ClubChip club={club} />}
-          {m && m.delta !== 0 && <Move m={m} />}
-          {/* "set deals", never bare "set" — Set means APPOINTMENTS on the
-              funnel further down this same page. */}
-          <span className="text-bank-fa">
-            {plural(r.setForOthers ?? 0, 'set deal')} · {r.selfGen ?? 0} self-gen · {plural(r.leadCloses ?? 0, 'lead')} closed
-          </span>
-        </div>
+          {/* ALWAYS RENDERED, never conditional: a control that appears on
+              some rows only makes the money column jitter down the list —
+              the fault already fixed once on the Deals page. */}
+          <ChevronDown size={12} aria-hidden
+            className={`shrink-0 text-bank-fa transition-transform ${open ? 'rotate-180' : ''}`}
+            style={{ opacity: 0.55 }} />
+        </button>
+        {open && (
+          <div className="px-2.5 pb-2 pl-9 flex items-center gap-2 flex-wrap text-[11.5px]">
+            {m && m.delta !== 0 && <Move m={m} />}
+            {/* "set deals", never bare "set" — Set means APPOINTMENTS on the
+                funnel further down this same page. */}
+            <span className="text-bank-fa">
+              {plural(r.setForOthers ?? 0, 'set deal')} · {r.selfGen ?? 0} self-gen · {plural(r.leadCloses ?? 0, 'lead')} closed
+            </span>
+          </div>
+        )}
       </div>
     )
   }
 
-  // SECTION HEADINGS, not a gap counter. "· 10 reps between ·" was cold and
-  // said nothing about why the list jumps — per Keaton, "don't like the '10
-  // reps' between label. What happened to it being 'around you'". The count
-  // survives as context on the heading rather than standing in for it.
-  const hoodLabel = hood && hood.skipped > 0
-    ? `Around you · ${hood.skipped} ${hood.skipped === 1 ? 'rep' : 'reps'} above`
-    : 'Around you'
+  // A GROUP, not a card: this board is already inside one, so the panels use
+  // the nested-surface tone and the GAP BETWEEN THEM is the separation. That
+  // is what replaced the rules — per Keaton, "these white lines and then the
+  // '10 inbetween' separation i don't like".
+  const Panel = ({ label, children }) => (
+    <div data-standings-panel className="rounded-xl mb-2 last:mb-0 py-1"
+      style={{ background: 'var(--raise)' }}>
+      {label && (
+        <p className="px-3 pt-1.5 pb-1 text-[10.5px] font-bold uppercase tracking-wider text-bank-fa">
+          {label}
+        </p>
+      )}
+      {children}
+    </div>
+  )
+
+  // NO COUNT ON THE HEADING. "· 10 reps between ·" was replaced by
+  // "Around you · 10 reps above" and Keaton rejected that too. THE RANK
+  // JUMPING 3 → 14 ALREADY SAYS IT: a number that goes from 3 to 14 states
+  // the gap and its size without a sentence, so the heading is just a name.
+  const hoodLabel = 'Around you'
 
   const rankOf = (id) => ranked.findIndex(r => r.id === id) + 1
 
@@ -338,15 +380,21 @@ export default function StandingsBoard({
         </p>
       ) : (
         <>
-        {/* Phone: one block per rep, nothing off-screen. */}
-        <div className="lg:hidden divide-y" style={{ borderColor: 'var(--line)' }}>
+        {/* Phone: two panels with a gap between them, and NO RULES anywhere.
+            `divide-y` used to draw a line between every row AND under each
+            heading, which is what made the list read as a table. */}
+        <div className="lg:hidden">
           {showing === 'all'
-            ? ranked.map((r, i) => <PhoneRow key={r.id} r={r} rank={i + 1} mine={r.id === meId} />)
+            ? <Panel>{ranked.map((r, i) => <PhoneRow key={r.id} r={r} rank={i + 1} mine={r.id === meId} />)}</Panel>
             : <>
-                {hood.rows.length > 0 && <p className={SEC}>Leaders</p>}
-                {hood.leaders.map((r, i) => <PhoneRow key={r.id} r={r} rank={i + 1} mine={r.id === meId} />)}
-                {hood.rows.length > 0 && <p className={SEC}>{hoodLabel}</p>}
-                {hood.rows.map(r => <PhoneRow key={r.id} r={r} rank={rankOf(r.id)} mine={r.id === meId} />)}
+                <Panel label={hood.rows.length > 0 ? 'Leaders' : null}>
+                  {hood.leaders.map((r, i) => <PhoneRow key={r.id} r={r} rank={i + 1} mine={r.id === meId} />)}
+                </Panel>
+                {hood.rows.length > 0 && (
+                  <Panel label={hoodLabel}>
+                    {hood.rows.map(r => <PhoneRow key={r.id} r={r} rank={rankOf(r.id)} mine={r.id === meId} />)}
+                  </Panel>
+                )}
               </>}
         </div>
         <div className="hidden lg:block overflow-x-auto">
