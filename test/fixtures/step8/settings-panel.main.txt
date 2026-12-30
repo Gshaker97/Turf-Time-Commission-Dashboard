@@ -400,6 +400,7 @@ function AddDisposition({ onAdd, existing }) {
       <PayDateRuleEditor />
       <NoteNotifyEditor />
       <ApiKeysEditor />
+      <ClubLaddersEditor />
       <LeadFeedEditor />
       <FieldFeedEditor />
       <ListEditor title="Feed: Not Field Reps" settingKey="feed_non_reps"
