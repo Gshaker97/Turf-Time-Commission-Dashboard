@@ -11,6 +11,7 @@ import assert from 'node:assert/strict'
 import {
   COUNTED_AS, CLUB_PERIODS, metricField, periodOf,
   clubLadder, clubFor, nextClub,
+  splitStandings, neighbourhood, standingsGaps,
 } from '../src/utils/standings.js'
 
 // ── Counted as ────────────────────────────────────────────────────────────
@@ -63,4 +64,63 @@ test('clubFor returns the HIGHEST cleared rung; nextClub the first unmet', () =>
   assert.equal(clubFor(250000, []), null)       // control: no ladder, no club
   assert.equal(nextClub(250000, []), null)
   assert.equal(clubFor(null, l), null)          // a rep with no revenue is in no club
+})
+
+// ── Ranked vs chasing ─────────────────────────────────────────────────────
+// Review Focus 1, 4 and 5 live here: an empty range, a roster shorter than
+// the floor, and a viewer who is not on the board at all.
+test('splitStandings: the floor of five is a floor, never a cap', () => {
+  const rows = [900, 800, 700, 600, 500, 400, 300].map((v, i) => ({ id: 'r' + i, revenue: v }))
+  const ladder = [{ at: 600, name: 'A' }]
+  // four clear the rung, but the top five always rank
+  const a = splitStandings(rows, ladder, 'revenue')
+  assert.deepEqual(a.ranked.map(r => r.id), ['r0', 'r1', 'r2', 'r3', 'r4'])
+  assert.deepEqual(a.chasing.map(r => r.id), ['r5', 'r6'])
+  // six clear it — the ranked set GROWS past five, it is not capped
+  const b = splitStandings(rows, [{ at: 400, name: 'A' }], 'revenue')
+  assert.equal(b.ranked.length, 6)
+})
+
+test('splitStandings: no ladder ranks the top five and gives no club', () => {
+  const rows = [900, 800, 700, 600, 500, 400].map((v, i) => ({ id: 'r' + i, revenue: v }))
+  const r = splitStandings(rows, [], 'revenue')
+  assert.equal(r.ranked.length, 5)
+  assert.equal(r.chasing.length, 1)
+  assert.equal(r.chasing[0].toGo, null)        // nothing to chase without a ladder
+})
+
+test('splitStandings: an empty range and a short roster do not break', () => {
+  assert.deepEqual(splitStandings([], [{ at: 100, name: 'A' }], 'revenue'),
+                   { ranked: [], chasing: [] })
+  const two = [{ id: 'a', revenue: 10 }, { id: 'b', revenue: 5 }]
+  const r = splitStandings(two, [{ at: 100, name: 'A' }], 'revenue')
+  assert.equal(r.ranked.length, 2)             // fewer than the floor: all rank
+  assert.equal(r.chasing.length, 0)
+})
+
+test('neighbourhood: leaders, the skip count, and a viewer who is not ranked', () => {
+  const ranked = Array.from({ length: 9 }, (_, i) => ({ id: 'r' + i, revenue: 900 - i * 10 }))
+  const n = neighbourhood(ranked, 'r6')
+  assert.deepEqual(n.leaders.map(r => r.id), ['r0', 'r1', 'r2'])
+  assert.deepEqual(n.rows.map(r => r.id), ['r4', 'r5', 'r6', 'r7', 'r8'])
+  assert.equal(n.skipped, 1)                                   // r3
+  assert.equal(neighbourhood(ranked, 'nobody'), null)           // admin, or a rep with no sales
+  assert.equal(neighbourhood(ranked, null), null)
+  const short = ranked.slice(0, 2)
+  assert.equal(neighbourhood(short, 'r1').leaders.length, 2)    // never demands three
+  assert.equal(neighbourhood(short, 'r1').skipped, 0)           // never negative
+})
+
+test('standingsGaps: a tie reads level, not a zero gap', () => {
+  const ladder = [{ at: 1000, name: 'A' }]
+  const ranked = [{ id: 'a', name: 'Ann', revenue: 500 }, { id: 'b', name: 'Bob', revenue: 500 },
+                  { id: 'c', name: 'Cal', revenue: 400 }]
+  const g = standingsGaps(ranked, 'b', 'revenue', ladder)
+  assert.equal(g.level, true)
+  assert.equal(g.toPass, 0)
+  assert.equal(g.behindBy, 100)
+  assert.equal(g.toClub, 500)
+  assert.equal(standingsGaps(ranked, 'a', 'revenue', ladder).level, true)
+  assert.equal(standingsGaps(ranked, 'c', 'revenue', ladder).behindBy, null)   // nobody below
+  assert.equal(standingsGaps(ranked, 'zzz', 'revenue', ladder), null)
 })
