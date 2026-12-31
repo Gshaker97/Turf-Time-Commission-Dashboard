@@ -1,7 +1,7 @@
 # 2027 rebuild — the navigation map, the Dashboard, and the leader's team page
 
 **Status.** Settled: the five-tab map, the Dashboard, the leader's team page, and My Card.
-**Open:** Competitions, the laptop layouts, and the push layer.
+**Open:** the Stats page at laptop width, and the push layer.
 
 **Who decided what.** Everything marked *(Keaton)* is his call, in his words where
 quoted. Everything else is my proposal with the reason given, and is his to reverse.
@@ -333,7 +333,7 @@ rep goals costs nothing there. The leader's page goal bar is what needed a new s
 | | Why it is open |
 |---|---|
 | ~~**Competitions**~~ | ~~The "heavy lift" from the original brief.~~ **Designed — see Decision 7 below.** |
-| **Laptop layouts** | Everything above is drawn at 390px. Payroll is run from a laptop. |
+| ~~**Laptop layouts**~~ | **Drawn — see Decision 8 below.** Stats / Advanced stats still outstanding. |
 | **The push layer** | Deferred by Keaton, in scope. |
 | **Dashboard scoping** | Whether the Dashboard itself opens scoped to the viewer. Costs nothing to defer while it is built on the shared engine. |
 
@@ -685,3 +685,111 @@ migration:
 - The year-boundary rule for the date badge (7g).
 - Whether a bracket's rounds are fixed-length or advance when both sides have
   played.
+
+---
+
+# Decision 8 — The laptop layouts
+
+Everything in Decisions 1–7 was drawn at 390px, on purpose: reps are in the
+field and the phone is the harder constraint. But payroll is run from a laptop,
+the Dashboard is a desk page, and My Card is now the default landing spot for
+everyone — so each page needed a second shape. Keaton's instruction was
+**"let's go page by page"**, and each layout below was approved before the next
+was drawn.
+
+## Measured, every cell checked for clipping
+
+| Page | Today | Rebuilt at 1400px |
+|---|---|---|
+| Dashboard | 2,228px (1440) | **674px** |
+| Comps | 5,005px | **816px** |
+| Team page | — (new) | **618px** |
+| My Card | 1,160px | **743px** |
+| The builder | 1,244px of content in an 855px modal | **1040 × 491** |
+
+Every figure above is `getBoundingClientRect` on the rendered page, with every
+money cell, table cell and label checked for `scrollWidth > clientWidth`. Zero
+clipped at any width.
+
+## What the width is spent on, page by page
+
+**The Dashboard.** The summary keeps the full width so the six chips get a real
+row with dividers instead of the phone's cramped 2×3 grid, and the goal bar sits
+beside the headline rather than under it. **The team table and the standings
+become peers**, side by side, so reporting and recognition are visible at once —
+on the phone the standings is a screen above the teams. Trend arrows move inline
+into the Revenue cell.
+**Deliberately NOT done: refilling the columns cut in November** (markup, avg
+deal, set). There is room for them at this width. The cut was deliberate and the
+point of the width is breathing room, not more data.
+
+**Comps.** The clubs become a **hero with the ladder laid out left to right** —
+seven rungs, the cleared ones ticked, the current one ringed, the prize-bearing
+ones flagged with their icon. That is the one thing a phone cannot draw, and it
+lets a rep read their whole year in a line. The photo sits to the *left* of it
+rather than banding across the top, because a 1200px-wide short band wastes the
+width. Contest tiles go **three across, not four** — the photo gets 116px of
+height and nothing truncates. The pending call-out becomes one bar with its
+buttons inline.
+
+**The builder.** The steps become a **left rail carrying your answers** ("Top
+closer", "Revenue · January") rather than an anonymous progress bar, so you can
+see where you are and jump back. **The preview moves beside the form** — flagged
+when the phone version was drawn, shown here. And the credit table gets **aligned
+columns**, so the six rules compare by scanning down rather than reading each row.
+
+**The team page.** The summary strip gets real columns, **each naming its own
+denominator** ("of 19 set · 74% held", "6 of 14 held") — which is what stops a
+rate being read without knowing what it is a rate of. Column headers appear,
+which the phone cannot afford. The expand puts **the funnel beside the reason**
+instead of below it.
+
+**My Card — this REVISES the earlier "it stays a single column" trade.** Keaton:
+*"yes let's visit a different view for laptop"*. The win is one change:
+**the two stat groups become one table**, self-gens and leads as rows, the four
+stats as columns — so 36% closing on self-gens sits directly above 33% on leads
+instead of being two stacked blocks compared by scrolling. The **club ladder runs
+across the hero**, the same component as Comps. Commission moves to the hero's
+right with the personal best beneath it; Open deals and Contests sit side by side.
+
+## Rules that came out of this, and they generalize
+
+**One plain line of fact, never a write-up.** Keaton killed the prose flag
+explanation twice — first as "the red description", then again when the laptop
+drawing re-inflated it into a heading plus two paragraphs: *"i dont think we need
+a full spell out"*. Then tighter still: **"Closing rate is 6%. Team average is
+43%."** Two plain declaratives. The comparison is the part that earns its place —
+6% alone does not tell a manager whether to act. The design doc had this right
+all along ("one plain line of fact"); the drawing drifted, not the decision.
+
+**Each figure is said once.** The first laptop team page printed "closing 6% of
+what he ran" in the funnel caption *and* in the line two inches below it. The
+funnel now carries the show rate ("held 88% of the 41 he set") and the line
+carries the close rate and its benchmark. Same fault class as the Dashboard's
+duplicated month revenue.
+
+**A totals row totals every column, and a rate is computed, never averaged**
+*(Keaton asked for the row; the arithmetic is my pushback)*. He asked to "average
+the closing rate between self gens and leads". **A mean of two rates is not the
+rate of the combined population**: 5/14 is 35.7%, 2/6 is 33.3%, the mean is
+34.5%, but 7 closed ÷ 20 ran is **35.0%**. The gap is trivial on these numbers
+and ugly when the populations are uneven — 100 self-gens at 40% and 2 leads at 0%
+averages to 20% against a true 39%. So the totals row computes closed ÷ ran, the
+same way every other rate on the site does, which also means it can never
+disagree with the rows above it.
+
+**Blank, not a dash, where a label already explains the absence** *(Keaton)*. The
+Leads row's "Appts set" cell is empty: the row says Leads, so the reader already
+knows the rep did not set them. The dash and its caption were both explaining
+what two labels already said.
+
+**19 set against 20 ran is honest and stays.** On the Totals row a rep can have
+sat more appointments than he booked, because some were another rep's leads. It
+invites a double-take; the alternative was hiding a true figure to avoid one.
+
+## Still open
+
+| | Why it is open |
+|---|---|
+| **Stats / Advanced stats** | The last page. Already four table-heavy views built for width, so the work is consistency with the rest rather than re-laying it out. |
+| **The push layer** | Deferred by Keaton, in scope. Still the single biggest lever on the adoption problem: the site writes to `notifications` from exactly one place (`postNote`), so every fact the engine computes daily — Friday's pay, a rank pass, locker distance, a club crossed, a call-out waiting — never leaves the building. |
