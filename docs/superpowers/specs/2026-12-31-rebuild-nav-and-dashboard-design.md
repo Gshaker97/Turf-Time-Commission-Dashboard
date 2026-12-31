@@ -332,7 +332,334 @@ rep goals costs nothing there. The leader's page goal bar is what needed a new s
 
 | | Why it is open |
 |---|---|
-| **Competitions** | The "heavy lift" from the original brief. 3,887 lines, 252 type × goal × credit combinations. Not short of features. |
+| ~~**Competitions**~~ | ~~The "heavy lift" from the original brief.~~ **Designed — see Decision 7 below.** |
 | **Laptop layouts** | Everything above is drawn at 390px. Payroll is run from a laptop. |
 | **The push layer** | Deferred by Keaton, in scope. |
 | **Dashboard scoping** | Whether the Dashboard itself opens scoped to the viewer. Costs nothing to defer while it is built on the shared engine. |
+
+---
+
+# Decision 7 — Competitions
+
+The "heavy lift" from the original brief. Keaton named two faults:
+
+> "The builder is very cheap feeling and isnt well outlined or explained. It
+> needs polished and more robust options as well. When someone wins nothing
+> happens other than we can see it"
+
+## What we measured
+
+| | Today |
+|---|---|
+| The page, as a rep | **5,220px — 6.6 screens** |
+| The page, as Keaton | 5,005px — 6.4 screens |
+| Four live contest cards | 4,565px (Prize Locker alone 1,828px; Company Leaderboard 1,421px, of which 1,012px is standings) |
+| The builder | **21 fields, 1,244px of content in an 855px modal, four abstract dropdowns, ONE line of explanatory text** |
+| What a contest can score | `COMP_METRICS` = 2 entries |
+
+The diagnosis, confirmed by Keaton: the builder is a form rather than a
+conversation (`TYPE`, `METRIC`, `GOAL`, `WHO GETS CREDIT` — four shouted
+abstract nouns), nothing is explained where it is chosen, and there is no
+preview.
+
+## Prior art
+
+Enzy and RepCard were read at Keaton's request ("they both have a comps page
+that work very well"). Most of what is published is vendor marketing, so the
+claims are treated loosely. Three things they have that we do not, all three
+of which Keaton took: **brackets** (knockout tournaments), **penalties as well
+as prizes**, and **milestone recognition**. What they have that we already
+have: live leaderboards, team-vs-team, any-timeframe contests, custom metrics.
+
+One line worth keeping, from RepCard's own contest guide: *the cheapest prize
+that works is recognition* — an argument for spending effort on the winning
+moment rather than on more contest types.
+
+## 7a — Call-outs (rep-created challenges)
+
+Keaton's idea, and the most valuable thing in the rebuild for the adoption
+problem: *"I'd also like reps to be able to do 'call outs' of their own so rep
+x can set up their own mini comp and challenge rep y"*.
+
+Every contest today depends on an admin setting it up, so the floor is only as
+competitive as Keaton's calendar. A call-out is also the one notification that
+writes itself — someone challenged you, by name.
+
+**The engine already has it.** `matchup` (head-to-head), `individual`
+(free-for-all) and `squads` (sides) all exist and score correctly. What is
+missing is (1) reps cannot create contests — `canManage = isAdmin` — and (2)
+there is no challenge-and-accept flow.
+
+### The flow
+
+1. A rep picks **who**, **most what**, **how long**, and **what's at stake**.
+   Four fields, one screen, against the admin builder's 21.
+2. **The person called out accepts or declines** *(Keaton)*. Declining is
+   quiet — only the challenger sees it. A public decline means nobody ever
+   declines, which means people avoid being called out at all.
+3. **Then an admin approves it** *(Keaton, who reversed an earlier "no
+   approval needed" — "It needs admin approval for now")*.
+   - **Accept first, approve second** *(my call)* — the other order has Keaton
+     reviewing challenges that then get declined.
+   - **The gate is a setting, not hard-coded** *(my call)* — "for now" means he
+     will want to loosen it, and it belongs beside the other admin-editable
+     behaviour in `app_settings`.
+4. **Everyone can see a running call-out** *(Keaton)*. The floor watching is
+   most of the point, and it is what makes other people start one.
+
+### Shape follows who is in it
+
+**The rep never picks a type.** One person added is a duel; two or more and a
+*Free-for-all / Teams* choice appears. Behind them: `matchup`, `individual`,
+`squads`. Keaton asked for both of the latter: *"you can do more than one
+person as well if wanted AND you can even set up team call outs, like a 3v3"*.
+
+**The acceptance rule differs by shape, and has to** *(my call)*:
+- a **free-for-all runs with whoever says yes**, as long as two do — a decline
+  just means fewer players;
+- a **team call-out needs everyone**, because `squads` scores by side total and
+  3v2 is a formality, not a contest. A decline therefore offers a **swap**
+  rather than killing the challenge — one person's no must not waste five
+  people's yes.
+
+Sides need not be even; `squads` allows 2v4 and sometimes that is the joke.
+
+**The board follows the shape too.** Two sides get a tug-of-war; three or more
+people get ranked rows, because a tug-of-war only reads with two ends. The gap
+line always states the unit the rep can act on today — "$2,400 · one deal
+swings it", "up 2 deals".
+
+## 7b — Brackets
+
+Knockout rounds, from the Enzy/RepCard reading, picked by Keaton. Seed eight,
+three rounds, a final. **The only genuinely new engine work in Competitions**:
+`competitions.rounds` already exists, so the round structure is there; pairing
+and elimination are new.
+
+A tree does not fit a phone, so the card shows **one round at a time** with the
+path above it (`Round 1 ✓ · Semis · Final`) and the knocked-out **named** below
+— being named after you are out is a record of having been in it.
+
+## 7c — The builder
+
+**"What are you running?" replaces "Type."** Seven templates, each setting the
+four dropdowns behind the scenes: Top closer · Team race · **Head to head** ·
+**Bracket** · Hit a number · Prize ladder · One company goal.
+`Something else — all the options` keeps every existing combination for the
+rare case, so **nothing is removed**; it is just no longer the first thing you
+meet. (Keaton caught that the first draft of this list omitted head-to-head and
+bracket.)
+
+**Every field says what it does, where it is chosen.** "Revenue is baseline,
+the same figure the Dashboard uses — never the job price." "Runs 31 days.
+Deals count by their closing date." "22 reps. Deactivated people aren't
+listed."
+
+**Credit is shown as a worked deal, not named** *(my call, and the fix for the
+worst offender)*. Six options with no explanation anywhere becomes one example
+— *Jeremy sets it, Stephen closes it, $10,000* — with what each rule scores
+them:
+
+| Rule | Jeremy | Stephen |
+|---|---|---|
+| Both get it | $10,000 | $10,000 |
+| Split it | $5,000 | $5,000 |
+| Setter, plus half to the closer | $10,000 | $5,000 |
+| Setter only | $10,000 | — |
+| Closer only | — | $10,000 |
+| Solo deals only | — | — |
+
+Nobody ever has to learn what `lead_bonus` means. And the last row teaches
+something currently impossible to discover without saving a contest and looking
+at it: under *Solo only*, this deal does not count at all.
+
+**A live preview card** sits under the form, showing what reps will see. On a
+laptop it belongs beside the form, not under it.
+
+## 7d — Exclusions
+
+Keaton's addition, and it closes a real hole — nothing stopped a rep winning a
+deal-count contest on five tiny jobs:
+
+> "I would add a page to the builder as well — things that dont count: such as
+> deals below x revenue, cancels, status is x, etc."
+
+**Named "Exclusions"** *(Keaton, over my "What counts")*, and the same word on
+both sides deliberately: a rep and an admin must read the same heading when
+there is a dispute.
+
+The page carries: **smallest deal that scores**; **which statuses count** (from
+the admin-editable list, with Sales Issue off by default — a job in dispute is
+not a win yet); **offices**; and a **minimum-volume floor**, which is what makes
+rate metrics safe to score at all.
+
+**Canceled and Hidden render as locked toggles with the reason.** That is
+already the behaviour — `scores()` gates on `countsInTotals` — and it is
+currently completely invisible. The line beneath them is the one that surprises
+people: *a deal that cancels mid-contest drops out of the standings then and
+there.*
+
+**Reps see the exclusions on the contest** *(Keaton, "so there's no disputes")*,
+collapsed to one line by default. The heading matters less than two things
+inside it: the rules stated **as facts**, and an amber line naming **their own**
+excluded deal — *"1 of your deals is excluded. Rivera — $4,200, under the
+minimum."* A rep almost never disputes the policy; they dispute where their
+deal went.
+
+## 7e — Scoring
+
+**I first reported this as two metrics and was wrong.** Keaton pushed back
+("We have more than just the two you are saying already built into the site"),
+correctly: **`credit_mode` multiplies the metric**, so two metrics × six credit
+modes = **twelve** distinct scoring questions buildable today, plus `team_avg`'s
+per-rep averages of each = **fourteen**. Self-gen deals, leads closed and
+self-gen revenue — which I had listed as new — already exist.
+
+**That is part of the builder problem, not a separate point.** Nobody can
+discover that "self-gen deals" is `METRIC: Deals closed` + `WHO GETS CREDIT:
+Solo only`; you have to multiply two abstract dropdowns in your head. **The fix
+is to offer them as named scoring options** — *Self-gen deals*, *Leads closed*,
+*Revenue you closed* — with the two columns set behind the scenes, exactly as
+the templates set type and goal mode.
+
+**Four new metrics** *(Keaton rejected markup and commission earned from my
+proposed six)*: **appointments set**, **appointments ran**, **close ratio**,
+**show rate**.
+
+Dropping those two collapsed the scope usefully: **every remaining new metric
+is appointment-side.** Set and ran come from `leads`; close ratio is deals ÷ ran
+and show rate is ran ÷ set, so both are arithmetic once the first two exist.
+That is **one engine change** — teach the contest scorers to read `leads`,
+which they have never done — and four metrics fall out of it.
+
+The two rates are only safe because Exclusions can now carry a volume floor.
+Without one, a rep who runs one appointment and closes it has a 100% close rate
+and wins.
+
+## 7f — Prizes by place
+
+`competitions.prize` is a single TEXT column, so today a contest has one prize
+and 2nd place is worth nothing. **A prize per finishing place** *(Keaton)*,
+plus **a line for last place** *(from the RepCard reading, picked by Keaton —
+and he already runs contests this way: his own call-out stake was "loser buys
+lunch")*.
+
+Both ends show on the card. The reason it matters: *"$3,100 behind 2nd"* only
+means something when 2nd is worth something.
+
+## 7g — The page
+
+**Tiles, two across, clicked into, with the standing beneath** *(Keaton)*.
+Picked from three mocked shapes; he chose the one where **the prize is the
+picture**.
+
+- **The photo is already stored.** Migration 067 put a photo on every locker
+  rung and nothing on the page shows it. Where none is set the tile falls back
+  to an icon — one layout, two states, not two layouts.
+  Known: 067 caps photos at 128px / ~8KB because fifteen ride in one row, so at
+  181×76 on a 2× screen they will look soft. Crisp images are the Supabase
+  Storage upgrade 067 already names — `image` holds a URL and nothing in the
+  engine changes.
+- **The badge shows the dates it runs, not days left** *(Keaton)*. "1–31 Jan"
+  says whether a contest is running or upcoming by itself, which removes the
+  second meaning a bare countdown had to carry (`compCountdown` returns `left`
+  **or** `until`). The badge still turns gold when a contest is nearly over, so
+  urgency survives without a number. Measured: widest range `1 Jan–31 Mar` =
+  76px in a 181px tile, nothing clipped. **Open:** a contest crossing the new
+  year needs a year in the range (~110px) — the format needs a rule for when.
+- **Anything needing an answer sits above the contests.** A call-out waiting on
+  you is an action, not a standing.
+- **A tile can only carry the top prize** — measured, two-across gives ~159px of
+  text and "🥩 Steak dinner · 🥈 Half-day Friday" needs ~200px. The full prize
+  list is on the board.
+- **The full standings stay**, behind a tap. Keaton's earlier decision — *"show
+  me everyone's scores for the competition, not just the people that earned
+  it"* — is intact; what changed is that you reach one board at a time instead
+  of scrolling past four.
+
+**Measured: 504–714px for four to six contests, against 5,220 today.**
+
+## 7h — The winning moment
+
+Keaton's second complaint. Three parts *(my proposal)*:
+
+1. **Announced** — the winner rides at the top of the page for a week: name,
+   score, prize.
+2. **Kept** — a row on the winner's own card ("4 contests won · last: 3 v 3
+   Call-out, 21 Dec"), beside prizes earned and best month.
+3. **Recorded** — a **Hall of Fame** in the Records tab: every contest ever
+   won, with its prize, plus a **most-wins board**. The tally is what makes
+   winning cumulative; a contest that ends and vanishes is worth less than one
+   that adds to something you keep.
+
+**Call-out wins are counted separately on that board** *(my call)*. If reps
+create their own challenges, someone can farm wins by calling out the same weak
+rep repeatedly. The approval gate already blocks the extreme case, so this is
+not policed — it is just stated: *a win you set up yourself isn't the same as
+one you were put in.*
+
+## 7i — Milestone moments
+
+From the prior-art reading, picked by Keaton. **`clubCrossings` already detects
+every club crossing** — it feeds the Dashboard's "recently happened" strip — and
+nobody is ever told. The moment names **what is next** ("$50K Club — $12,400
+away"), which turns a milestone into momentum rather than a full stop.
+
+## 7j — Revenue clubs vs the prize locker
+
+Keaton: *"We made the revenue clubs separately from competitions, but it would
+probably be better to have those synced."*
+
+They are the same structure with one load-bearing difference:
+
+| | Revenue clubs | Prize locker |
+|---|---|---|
+| Stored | `app_settings.standings_clubs` | `competitions.tiers` |
+| Shape | `{month, quarter, year: [{at, name}]}` | `[{at, prize, metric, image}]` |
+| Order | sorted ascending | hand-set (067, mixed metrics) |
+| What you get | **the highest rung cleared** — one label | **a count of every rung hit** |
+
+A club is an **identity** ("you're in the $35K Club" — singular, the highest);
+a locker is an **inventory** ("4 of 15 prizes" — everything earned). Both are
+right for their purpose; you would never say "you're in 4 clubs".
+
+**Recommendation (mine, awaiting Keaton's call): merge the ladder, not the
+engines.**
+
+1. A locker contest can **adopt the club ladder** instead of generating its own,
+   so reaching $35K earns the club *and* the prize on that rung — rather than a
+   rep tracking two ladders with different numbers.
+2. **One shared ladder component.** `StandingsBoard` and `PrizeLocker` already
+   draw the same pips, the same "N to the next" and the same gold rung, twice.
+3. **Clubs carry no Exclusions, deliberately.** A contest may rule out deals
+   under $5,000; a club must not, or a rep is in the $35K Club on the Dashboard
+   and out of it on a contest card. Club membership follows the company's one
+   definition of revenue. **This is the one place they must stay unsynced, and
+   it is the important one.**
+
+**Considered and rejected: making clubs a permanent locker contest.** One
+engine, and clubs would inherit prize photos and the Hall of Fame for free — but
+a contest can be deleted, has a countdown, appears in Live, and carries
+exclusions, all wrong for a permanent recognition tier. It would need four flags
+saying "this contest isn't really a contest".
+
+## Schema this implies
+
+All in the jsonb family `rounds` / `tiers` / `sides` already use — one
+migration:
+
+| Column | Shape | For |
+|---|---|---|
+| `competitions.prizes` | `[{ place, prize }]` + a last-place entry | 7f |
+| `competitions.exclusions` | `{ min_deal, statuses, offices, min_volume }` | 7d |
+| `competitions.bracket` | pairings and advancement | 7b |
+| `competitions.created_by` + an accept/approve state | — | 7a |
+
+`COMP_METRICS` grows by four, and the contest scorers learn to read `leads`.
+
+## Still open in Competitions
+
+- Whether to adopt the club-ladder merge above (7j).
+- The year-boundary rule for the date badge (7g).
+- Whether a bracket's rounds are fixed-length or advance when both sides have
+  played.
