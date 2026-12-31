@@ -1,7 +1,7 @@
 # 2027 rebuild — the navigation map, the Dashboard, and the leader's team page
 
 **Status.** Settled: the five-tab map, the Dashboard, the leader's team page, and My Card.
-**Open:** the Stats page at laptop width, and the push layer.
+**Open:** the push layer.
 
 **Who decided what.** Everything marked *(Keaton)* is his call, in his words where
 quoted. Everything else is my proposal with the reason given, and is his to reverse.
@@ -791,5 +791,73 @@ invites a double-take; the alternative was hiding a true figure to avoid one.
 
 | | Why it is open |
 |---|---|
-| **Stats / Advanced stats** | The last page. Already four table-heavy views built for width, so the work is consistency with the rest rather than re-laying it out. |
+| ~~**Stats / Advanced stats**~~ | **Done — see Decision 9.** |
 | **The push layer** | Deferred by Keaton, in scope. Still the single biggest lever on the adoption problem: the site writes to `notifications` from exactly one place (`postNote`), so every fact the engine computes daily — Friday's pay, a rank pass, locker distance, a club crossed, a call-out waiting — never leaves the building. |
+
+---
+
+# Decision 9 — Advanced stats
+
+**Measured first, and it inverted the assumption.** The page was expected to need
+a laptop layout. It does not — it is already a good laptop page. The problem is
+the other direction:
+
+| View | Phone | Laptop |
+|---|---|---|
+| Setters | 1,959px · **2.3 screens** | 900px · 1 screen |
+| Closers | 3,948px · **4.7 screens** | 1,406px · 1.6 |
+| Teams | 1,151px · 1.4 | 900px · 1 screen |
+
+**Two changes, and only one is about width.**
+
+1. **The chooser collapses once you have chosen.** The four 150px door cards stay
+   on screen after you pick one, so the first data row lands at **460px of a
+   900px screen**. As pills it lands at 310px. Same move as the Deals filter
+   collapse.
+2. **On a phone the seven columns become rows.** The row carries the name, the
+   headline figure and the denominator sub-line; the rest opens — the same
+   pattern as the team page, the standings board and the Comps tiles.
+
+**Deliberately unchanged: the table itself.** Every column is labelled, every
+rate names its denominator ("of 2 assigned", "1 of 2 held"), and the close rate
+blanks rather than lying when nothing was held. It is the best-built table on the
+site.
+
+## Does it duplicate the new team page?
+
+Keaton asked, and it is the right question — two pages answering one question
+with different vocabularies is what killed the Performance page.
+
+| | Team page (Card toggle) | Advanced stats |
+|---|---|---|
+| Scope | your team, automatically | company-wide |
+| A person appears | once, combined | **split by role** — separate Setter and Closer boards |
+| Columns | Revenue · Deals · Commission + ran/closed/% | Setters: Revenue closed · **Doors** · Appts set · Sets closed<br>Closers: Revenue closed · Appts ran · Closed · Close rate · **Avg markup** · Commission |
+| Expand | funnel + one line of fact | — |
+| Flags | 📉 😴 at rep level | none |
+| Appointment records | none | every appointment, with status, disposition, notes |
+
+**The overlap is real but narrow: only the Teams door.** Its six columns are
+four-sixths the team page, and the team page does that job better — it is scoped,
+it flags, it carries the funnel.
+
+**What would actually be lost by cutting the whole page** (asked and answered
+before deciding):
+
+- **Doors.** Advanced stats is the ONLY surface for field activity. The Dashboard
+  shows none by decision; My Card had them removed. The feed, table and rollup
+  trigger would keep running with nothing displaying them.
+- **Revenue closed** — the baseline of deals a person *closed*, on its own. The
+  leaderboard's Total Revenue is owned + closed-for-others combined.
+- **Avg markup per closer** — markup on deals they closed, against the
+  Dashboard's markup on deals they *own*. Different denominator.
+- **Role-ranked company boards.** The Dashboard's Setters/Closers pills filter the
+  leaderboard but do not change its columns, so a setter is still judged on
+  closer columns.
+
+Reachable elsewhere, so not lost: appointment records (Leads, filtered to a rep),
+team totals (team page + Dashboard breakdown), close ratio per rep (team page,
+same `deals ÷ setRan` rule), and deals / commission / revenue per person.
+
+**DECIDED (Keaton): keep the page as it is, including the Teams door.** The two
+layout changes above stand; nothing is cut.
