@@ -1,7 +1,7 @@
 # 2027 rebuild — the navigation map, the Dashboard, and the leader's team page
 
-**Status.** Settled: the five-tab map, the Dashboard, and the leader's team page.
-**Open:** My Card, Competitions, the laptop layouts, and the push layer.
+**Status.** Settled: the five-tab map, the Dashboard, the leader's team page, and My Card.
+**Open:** Competitions, the laptop layouts, and the push layer.
 
 **Who decided what.** Everything marked *(Keaton)* is his call, in his words where
 quoted. Everything else is my proposal with the reason given, and is his to reverse.
@@ -233,6 +233,86 @@ place to change them. That is how two pages stay in step without being one page.
   deserves the next three reps" is not answerable on this page.
 - The highlighted row carries **no "you" label** *(Keaton)*: "People know who they are."
 
+### 4. My Card
+
+Measured: **1,954px → 952px**, while *adding* the club, the next check and open deals.
+
+**The club is the hero, and it is the only bold element on the page.** Gold-tinted
+panel, club name, the figure, then a ladder bar to the next rung. The rank is
+deliberately demoted to a small sub-line.
+
+*Why.* The research on this is unusually clear: leaderboard-only gamification stops
+working after six to eight weeks, because a board has one winner and twenty-two losers
+and after two months everyone knows which they are. What keeps working is progression
+measured against yourself. `#1 of 23` is a fact Stephen cannot act on; `$12,400 to the
+$50K Club` is one he can, and so can the rep in 11th.
+
+- **The club names its own period — "2026 YTD"** *(Keaton)*. A club is cumulative while
+  the range picker governs the month below it; without the label that is two periods on
+  one card, which is the trap that killed the Performance page.
+- **Before the first rung the gold goes away.** A plain card, the same ladder pointing
+  at the first club, and their own previous best to beat. This matters more than it
+  looks: on 1 January every rep is in this state, so the card has to work on day one of
+  a year, not only in December. If every hero were gold, gold would mean nothing — the
+  treatment is the reward.
+- **"Next check · estimated"** *(Keaton — American spelling, and the hedge, because he
+  verifies and approves pay before it goes out)*. No deduction shown on it *(Keaton)*,
+  and no sub-line: the label carries it.
+- **Both sides of the funnel** *(Keaton)* — Self gens (appts set · ran · closed ·
+  revenue) and Leads (ran · closed · revenue), with commission. Every rate blanks above
+  100%.
+- **Open deals · not yet paid** *(Keaton)*, with pay dates — not every deal. The scope
+  ladder bottoming out: company → teams → reps → deals, one row component throughout.
+- **Personal bests are two lines, not a block** — the 🔥 chip and "beat $34,100, Oct" on
+  the ladder foot. A best is motivating while it is in reach; a best day from March is a
+  trophy, not a target. The full set belongs on Records, where `personalBests()` already
+  feeds a section.
+- **Contests compress from 446px to ~110px** — one row per contest with your position
+  and what you are chasing, tapping through to Comps.
+- **Cancellations: parked** *(Keaton)*. If added later, a **count** on a rep's card and a
+  **rate** only at team and company level — percentages go degenerate on small integers,
+  the same argument CLAUDE.md already makes about personal bests.
+
+### 5. Goals — the model flipped
+
+*(Keaton)* "no one uses it and the information doesnt really go anywhere."
+
+**Rep goals are removed.** The cause was not the UI: goals flowed *upward*, so fifteen
+people each set a personal number and a team's target was whatever those happened to add
+up to. That is fifteen people's homework producing a figure nobody asked for.
+
+**Goals now flow down.** Company and office goals stay in `monthly_goals`, admin-edited,
+unchanged. A **team goal defaults to a share of the company goal**, split by counted
+headcount *(my call — visible, defensible to the team, and it moves when the team does;
+last year's share would reward the team that did well and punish a new one)*, and is
+**editable by an admin or that team's manager** *(Keaton)*.
+
+The override needs no migration: `rep_goals` already has a `scope='team'` row type that
+has never had an editor, `resolveScopeGoal` already prefers it over the fallback, and its
+RLS already permits admins, the subject, and the subject's manager. The change is to swap
+the fallback from "sum of the members' goals" to "share of the company goal", and give
+that row an editor.
+
+**Consequence checked:** the rebuilt Dashboard has no per-rep Goal column, so removing
+rep goals costs nothing there. The leader's page goal bar is what needed a new source.
+
+### 6. Conventions settled while here
+
+- **Team names are `Team <surname>`** *(Keaton)* — Team Aguilar, Team Bagwell. One change,
+  in `teamLabel()`'s fallback in `utils/team.js`, which renames teams on every surface at
+  once; a custom `profiles.team_name` still wins. The project's own prose already used
+  this form ("Team Niznik merged into Team Jones"); only the UI said it the long way.
+  It is also 8 characters shorter, which is real width back on a phone row.
+  Known edge case, not fixed: two heads sharing a surname would collide.
+- **American spelling throughout** *(Keaton)* — "check", not "cheque".
+- **Icons are visible to everyone** *(Keaton)*, and **reps can open their own team's
+  scope**. Checked rather than assumed: the Dashboard leaderboard is already company-wide
+  with a Commission column, and the expand shows `repCommission` = setter + closer only
+  (`commission.js:191`), so no override money leaks. I argued for holding the icons back
+  from peers on the precedent of the flex/away badges; Keaton overruled it, and his
+  reason stands — people on a sales floor already know who is hot and who is cold.
+
+
 ---
 
 ## What is left to the builder
@@ -252,7 +332,6 @@ place to change them. That is how two pages stay in step without being one page.
 
 | | Why it is open |
 |---|---|
-| **My Card** | Next. Fifteen of twenty-three people, and now shares a tab with the team hub. |
 | **Competitions** | The "heavy lift" from the original brief. 3,887 lines, 252 type × goal × credit combinations. Not short of features. |
 | **Laptop layouts** | Everything above is drawn at 390px. Payroll is run from a laptop. |
 | **The push layer** | Deferred by Keaton, in scope. |
