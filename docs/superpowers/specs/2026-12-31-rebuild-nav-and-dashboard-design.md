@@ -623,19 +623,42 @@ A club is an **identity** ("you're in the $35K Club" — singular, the highest);
 a locker is an **inventory** ("4 of 15 prizes" — everything earned). Both are
 right for their purpose; you would never say "you're in 4 clubs".
 
-**Recommendation (mine, awaiting Keaton's call): merge the ladder, not the
-engines.**
+**DECIDED (Keaton): neither merge nor separate — the clubs absorb the prize.**
 
-1. A locker contest can **adopt the club ladder** instead of generating its own,
-   so reaching $35K earns the club *and* the prize on that rung — rather than a
-   rep tracking two ladders with different numbers.
-2. **One shared ladder component.** `StandingsBoard` and `PrizeLocker` already
-   draw the same pips, the same "N to the next" and the same gold rung, twice.
-3. **Clubs carry no Exclusions, deliberately.** A contest may rule out deals
-   under $5,000; a club must not, or a rep is in the $35K Club on the Dashboard
-   and out of it on a contest card. Club membership follows the company's one
-   definition of revenue. **This is the one place they must stay unsynced, and
-   it is the important one.**
+> "I say the clubs are in there as a standing thing and I'd probably want to
+> include prizes on them with only some of the higher tiers"
+
+Simpler than my recommendation and better. Nothing merges; the club ladder gains
+the one thing it was missing.
+
+- **A club rung gains an optional `prize` and `image`.** Most rungs stay a bare
+  name; **only the higher ones carry a prize**, which is exactly what makes the
+  prize rungs read as the ones worth chasing — if every rung carried something
+  the signal would vanish. A rung with no prize renders as a name and a dash.
+- **No locker contest adopts anything**, so clubs keep their own semantics
+  intact: highest rung cleared (not a count), company-wide revenue, and
+  **no Exclusions** — a rep must never be in the $35K Club on the Dashboard and
+  out of it on a contest card.
+- **The clubs are a standing tile on Comps, pinned above the running contests,
+  full width, with "all year" where a date range would be.** It is the one
+  contest that never ends, so a countdown would be meaningless. Outlined pips
+  mark the rungs carrying a prize.
+- **The ladder is biggest-first**, matching Keaton's earlier call on the locker
+  ("smaller prizes on bottom and they scroll up to see the bigger items").
+- **One shared ladder component**, used by `StandingsBoard`, `PrizeLocker` and
+  this — they already draw the same pips, the same "N to the next" and the same
+  gold rung, two or three times over.
+- **NO MIGRATION.** `standings_clubs` is already an `app_settings` value, so its
+  rungs gain keys for free. The whole change is the editor, the renderer and the
+  shared component.
+
+**The thing to price before setting thresholds** *(flagged, not resolved)*:
+clubs reset each January so a prize rung pays once a year, but — per Keaton's
+own locker decision, "No, no first come" — **everyone who reaches it earns it**.
+Four reps at $100K is four sets of season tickets, unbounded. The recommendation
+is **not** to add a first-come rule but to **set the threshold so the headcount
+is the control**, which keeps the promise honest rather than making two reps race
+to claim a prize they have both already earned.
 
 **Considered and rejected: making clubs a permanent locker contest.** One
 engine, and clubs would inherit prize photos and the Hall of Fame for free — but
@@ -659,7 +682,6 @@ migration:
 
 ## Still open in Competitions
 
-- Whether to adopt the club-ladder merge above (7j).
 - The year-boundary rule for the date badge (7g).
 - Whether a bracket's rounds are fixed-length or advance when both sides have
   played.
