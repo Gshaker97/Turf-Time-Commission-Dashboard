@@ -57,6 +57,27 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
   // "highest score wins" against yourself is not a contest. So the Goal list
   // drops it here rather than offering a mode that can only ever read as a
   // bug once it's saved.
+  // The template the form currently matches. Derived, not stored — a saved
+  // contest re-opens on the template it actually is, and `custom` rather than
+  // a wrong label when it matches none.
+  const tpl = templateFor(form)
+  const tplHint = COMP_TEMPLATES.find(t => t.key === tpl)?.hint || ''
+  const pickTemplate = (key) => setForm(f => applyTemplate(f, key))
+  // Recomputed when the closer share moves, so the table never shows a flat
+  // 50% while the contest is set to something else.
+  const creditRows = useMemo(
+    () => creditExample(10000, { credit_split_pct: form.credit_split_pct }),
+    [form.credit_split_pct])
+  // Stated rather than left to be worked out from two date pickers. Parsed
+  // from the strings, never `new Date(iso)`, which is UTC midnight and reads
+  // as the day before in Arizona.
+  const runDays = useMemo(() => {
+    const d = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null }
+    const a = d(form.start_date), b = d(form.end_date)
+    if (!a || !b) return null
+    const n = Math.round((b - a) / 86400000) + 1
+    return n > 0 ? n : null
+  }, [form.start_date, form.end_date])
   const isAppt = isApptMetric(form.metric)
   const isRate = isRateMetric(form.metric)
   // Switching TO an appointment metric drops a prize ladder, for the reason

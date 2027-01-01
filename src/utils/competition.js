@@ -174,6 +174,98 @@ export const COMP_CREDIT_MODES = [
   { key: 'lead_bonus', label: 'Setter full credit + closer part on a lead' },
 ]
 
+// ── THE BUILDER: templates and a worked deal (Decision 7c) ────────────────
+// Per Keaton: "The builder is very cheap feeling and isnt well outlined or
+// explained." Measured: 21 fields, 1,244px of content in an 855px modal, four
+// abstract dropdowns and ONE line of explanatory text. The deeper problem is
+// that the interesting contests are PRODUCTS of two dropdowns — "self-gen
+// deals" is METRIC: Deals closed × WHO GETS CREDIT: Solo only — so you have to
+// multiply them in your head to discover what the site can already do.
+//
+// "What are you running?" replaces "Type" and sets the dropdowns behind the
+// scenes. NOTHING IS REMOVED: `custom` keeps every existing combination for
+// the rare case, it is just no longer the first thing you meet.
+export const COMP_TEMPLATES = [
+  { key: 'top_closer', label: 'Top closer',
+    hint: 'Everyone ranked on the revenue they sold. The classic.',
+    patch: { type: 'individual', metric: 'revenue', goal_mode: 'race', credit_mode: 'both' } },
+  { key: 'team_race', label: 'Team race',
+    hint: 'Teams ranked on deals closed. Each deal counts once for a team.',
+    patch: { type: 'team', metric: 'deals', goal_mode: 'race', credit_mode: 'both' } },
+  { key: 'head_to_head', label: 'Head to head',
+    hint: 'Two reps, one number. Pick who is in it below.',
+    patch: { type: 'matchup', metric: 'revenue', goal_mode: 'race', credit_mode: 'both' } },
+  { key: 'hit_a_number', label: 'Hit a number',
+    hint: 'Not a race — everyone who reaches the target earns it.',
+    patch: { type: 'individual', metric: 'revenue', goal_mode: 'target', credit_mode: 'both' } },
+  { key: 'prize_ladder', label: 'Prize ladder',
+    hint: 'A rung of prizes. They keep every one they pass, not just the last.',
+    patch: { type: 'individual', metric: 'revenue', goal_mode: 'locker', credit_mode: 'both' } },
+  { key: 'company_goal', label: 'One company goal',
+    hint: 'Everyone pulling toward a single figure, counted once at full value.',
+    patch: { type: 'org', metric: 'revenue', goal_mode: 'target' } },
+  { key: 'custom', label: 'Something else — all the options',
+    hint: 'Every type, metric, goal and credit rule, combined however you like.' },
+]
+
+// Apply a template WITHOUT touching anything it does not speak to — the name,
+// dates, prize and rules are the admin's own work, and a template that wiped
+// them would make switching template a destructive act.
+export function applyTemplate(form, key) {
+  const t = COMP_TEMPLATES.find(x => x.key === key)
+  if (!t || !t.patch) return form
+  return { ...form, ...t.patch }
+}
+
+// Which template a SAVED contest matches, for re-opening it. A contest nothing
+// matches reads as `custom` rather than mislabelling itself.
+export function templateFor(comp) {
+  if (!comp) return 'custom'
+  const hit = COMP_TEMPLATES.find(t => t.patch && Object.entries(t.patch)
+    .every(([k, v]) => (comp[k] ?? (k === 'credit_mode' ? 'both' : null)) === v))
+  return hit?.key || 'custom'
+}
+
+// ── The six credit rules as ONE worked deal ───────────────────────────────
+// Six options with no explanation anywhere becomes one example: Jeremy sets
+// it, Stephen closes it, $10,000 — and what each rule scores them.
+//
+// IT IS COMPUTED BY THE REAL SCORER, never typed out. A hand-written table is
+// a second definition of credit that drifts the first time a rule changes, and
+// it would be wrong in the most expensive place: the screen where someone
+// chooses the rule. The last row teaches something you currently cannot
+// discover without saving a contest and looking at it — under Solo only, a
+// deal with two people on it does not count at all.
+const CREDIT_RULE_NAME = {
+  both:       'Both get it',
+  setter:     'Setter only',
+  closer:     'Closer only',
+  self_gen:   'Solo deals only',
+  split:      'Split it',
+  lead_bonus: 'Setter, plus part to the closer',
+}
+const EX_SETTER = '__example_setter'
+const EX_CLOSER = '__example_closer'
+export function creditExample(amount = 10000, comp = {}) {
+  const day = '2027-01-15'
+  const deal = {
+    id: '__example', setter_id: EX_SETTER, closer_id: EX_CLOSER, sale_date: day,
+    baseline_revenue: amount, job_price: amount, status: 'Paid',
+  }
+  return COMP_CREDIT_MODES.map(m => {
+    const c = {
+      type: 'individual', metric: 'revenue', goal_mode: 'race', start_date: day,
+      end_date: day, credit_mode: m.key, credit_split_pct: comp.credit_split_pct,
+    }
+    return {
+      key: m.key,
+      rule: CREDIT_RULE_NAME[m.key] || m.label,
+      setter: personScore(EX_SETTER, [deal], c).score,
+      closer: personScore(EX_CLOSER, [deal], c).score,
+    }
+  })
+}
+
 // The closer's share under 'split' and 'lead_bonus', clamped. Default half.
 export function creditCloserShare(comp) {
   const v = comp?.credit_split_pct

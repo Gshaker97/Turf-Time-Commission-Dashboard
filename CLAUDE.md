@@ -2996,6 +2996,84 @@ change.
   their recruits move with them? The chart renders either way. It matters the
   day recruiting starts paying.
 
+## The competition builder (Decision 7c, Jan 2027)
+
+Per Keaton: **"The builder is very cheap feeling and isnt well outlined or
+explained. It needs polished and more robust options as well."** Measured,
+which is what turned a feeling into a fix: **21 fields, 1,244px of content in
+an 855px modal, four abstract dropdowns and ONE line of explanatory text.**
+
+- **"What are you running?" REPLACES "Type" as the first thing you meet.**
+  The deeper problem was never the field count — it is that the interesting
+  contests are PRODUCTS of two dropdowns. "Self-gen deals" is `METRIC: Deals
+  closed` × `WHO GETS CREDIT: Solo only`, so nobody could discover it by
+  reading either list. Six templates set the dropdowns behind the scenes.
+  **`custom` ("Something else — all the options") keeps every existing
+  combination, so NOTHING IS REMOVED** — it is just no longer the first thing
+  you meet.
+- **`templateFor` is DERIVED, never stored.** A saved contest re-opens on the
+  template it actually is, and reads `custom` rather than mislabelling itself
+  when it matches none. There is no column and no migration.
+- **`applyTemplate` keeps everything the template does not speak to** — name,
+  prize, dates, rules. A template that wiped them would make switching
+  template a destructive act. Pinned.
+- **NO TEMPLATE IS OFFERED FOR A FEATURE THAT DOES NOT EXIST.** Keaton caught
+  that the design's first draft omitted head-to-head and bracket, and both are
+  in the design — but **a "Bracket" button that silently produces an ordinary
+  head-to-head is worse than no button**, so it arrives with 7b, which is what
+  builds brackets. Pinned by a test, so it cannot be added absent-mindedly.
+- **THE SIX CREDIT RULES ARE SHOWN AS ONE WORKED DEAL** — *Jeremy sets it,
+  Stephen closes it, $10,000* — with what each rule scores them.
+  **`creditExample` COMPUTES IT WITH THE REAL SCORER**, never a typed-out
+  table: a hand-written one is a second definition of credit that drifts the
+  first time a rule changes, and it would be wrong in the most expensive place
+  there is — the screen where someone chooses the rule. It also follows the
+  contest's OWN closer share, so a builder set to 25% never shows a flat 50%.
+  - **The last row teaches something currently undiscoverable without saving a
+    contest and looking at it**: under *Solo deals only*, a deal with two
+    people on it does not count at all.
+  - Plain-English rule names, asserted: **nobody ever has to learn what
+    `lead_bonus` means**, and no engine key reaches the screen.
+- **The worked deal sits BESIDE the dropdown it explains.** A GLOBAL
+  two-column grid over the whole form was built and **reverted**: CSS
+  auto-placement pairs blocks by row, which separated the credit table from
+  its dropdown and left a column of dead space. Only blocks that belong
+  together are paired, and the shell widened to `md:max-w-4xl` to give the
+  pairing room. Height 1,774 → **1,683** at a laptop, 1,955 on a phone, with
+  nothing clipped at 390 / 768 / 1280 / 1440.
+- **Explaining things without restructuring made the reported symptom WORSE**
+  before it got better — the modal hit 1,774px once the picker and the table
+  were added, taller than the 1,244px being complained about. Worth
+  remembering when adding anything else here.
+
+**NOT BUILT, and deliberately left for a focused pass**: the design's left
+rail carrying your answers, and the live preview card beside the form. Those
+are a layout restructure rather than a content fix, and the content fix is
+what the complaint was about.
+
+**THE CSS-VARIABLE FAULT CLASS BIT AGAIN, and measuring is what caught it.**
+The selected template chip used `background: color-mix(… var(--accent) …)` and
+`border: 1px solid var(--accent)` — **`--accent` does not exist in this
+stylesheet** (the accent is `--gold`), so both declarations were DROPPED
+ENTIRELY and the chosen chip rendered with no box at all: measured
+`backgroundColor: rgba(0,0,0,0)`, `borderTopWidth: 0px`, while every unchosen
+chip rendered correctly. It now reuses **`GOLD_WASH`**, which this same file
+already uses for its selected chips. Same family as the People-chart badges
+and the Payroll status chips: **a CSS variable that does not exist takes the
+whole declaration with it, silently.** A browser assertion now pins that the
+chosen chip has a real background and border and differs from the unchosen.
+
+- 12 engine assertions (`test/comp-builder.test.mjs`), mutation-checked four
+  ways: a template that wipes the rest of the form, `templateFor` always
+  claiming the first template, the credit table hard-coding a half share, and
+  a bracket template added anyway each fail named tests.
+- 25 browser assertions: the picker leads the modal and comes before Type,
+  every template is offered and none for brackets, picking one sets the
+  dropdowns (org → target, ladder → locker), the worked deal renders with
+  plain names and aligned figure columns, the selected chip is visibly
+  selected, and the metric explains what revenue means here — with no page
+  errors and no React warnings.
+
 ## Competitions can score APPOINTMENTS (Decision 7e, Jan 2027)
 
 Per Keaton, after being shown the six metrics the site could support: **"No on

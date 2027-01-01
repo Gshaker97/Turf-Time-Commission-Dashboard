@@ -1,7 +1,9 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, Fragment } from 'react'
 import { X, Plus, Trash2, Search, ChevronUp, ChevronDown } from 'lucide-react'
-import { COMP_TYPES, COMP_METRICS, COMP_GOAL_MODES, COMP_CREDIT_MODES, teamAvgRoster, isApptMetric, isRateMetric } from '../utils/competition'
+import { COMP_TYPES, COMP_METRICS, COMP_GOAL_MODES, COMP_CREDIT_MODES, teamAvgRoster, isApptMetric, isRateMetric,
+  COMP_TEMPLATES, applyTemplate, templateFor, creditExample } from '../utils/competition'
 import { headIdSet, teamLabel, teamKeyFor, isFlex, isAway } from '../utils/team'
+import { fmt } from '../utils/commission'
 import { weeksInRange } from '../utils/dateRanges'
 import { fileToPrizePhoto } from '../utils/prizePhoto'
 import { toast } from '../lib/toast'
@@ -92,6 +94,27 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
   // "highest score wins" against yourself is not a contest. So the Goal list
   // drops it here rather than offering a mode that can only ever read as a
   // bug once it's saved.
+  // The template the form currently matches. Derived, not stored — a saved
+  // contest re-opens on the template it actually is, and `custom` rather than
+  // a wrong label when it matches none.
+  const tpl = templateFor(form)
+  const tplHint = COMP_TEMPLATES.find(t => t.key === tpl)?.hint || ''
+  const pickTemplate = (key) => setForm(f => applyTemplate(f, key))
+  // Recomputed when the closer share moves, so the table never shows a flat
+  // 50% while the contest is set to something else.
+  const creditRows = useMemo(
+    () => creditExample(10000, { credit_split_pct: form.credit_split_pct }),
+    [form.credit_split_pct])
+  // Stated rather than left to be worked out from two date pickers. Parsed
+  // from the strings, never `new Date(iso)`, which is UTC midnight and reads
+  // as the day before in Arizona.
+  const runDays = useMemo(() => {
+    const d = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null }
+    const a = d(form.start_date), b = d(form.end_date)
+    if (!a || !b) return null
+    const n = Math.round((b - a) / 86400000) + 1
+    return n > 0 ? n : null
+  }, [form.start_date, form.end_date])
   const isAppt = isApptMetric(form.metric)
   const isRate = isRateMetric(form.metric)
   // Switching TO an appointment metric drops a prize ladder, for the reason
@@ -379,7 +402,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
     // z-[60] so the sheet covers the mobile bottom nav; full height on phones with a sticky action bar.
     <div className="fixed inset-0 z-[60] flex flex-col justify-end md:justify-center md:items-center md:p-4">
       <div className="absolute inset-0" style={{ background: 'rgba(0,0,0,0.62)', backdropFilter: 'blur(3px)' }} onClick={onClose} />
-      <div className="relative w-full md:max-w-2xl h-[100dvh] md:h-auto md:max-h-[95dvh] rounded-none md:rounded-2xl overflow-y-auto flex flex-col"
+      <div className="relative w-full md:max-w-4xl h-[100dvh] md:h-auto md:max-h-[95dvh] rounded-none md:rounded-2xl overflow-y-auto flex flex-col"
         style={{ ...SURFACE.card, boxShadow: 'var(--card-shadow), 0 24px 60px rgba(0,0,0,0.55)', color: 'var(--tx)' }}
         role="dialog" aria-modal="true" aria-label={competition ? 'Edit Competition' : 'New Competition'}>
         <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 sticky top-0 z-10"
@@ -401,6 +424,35 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
               placeholder={form.goal_mode === 'locker' ? 'The headline prize at the top of the ladder' : 'e.g. Steak dinner · Half-day Friday · $250'} />
           </Field>
 
+          {/* "WHAT ARE YOU RUNNING?" REPLACES "TYPE" as the first thing you
+              meet (Decision 7c). The interesting contests are PRODUCTS of two
+              dropdowns — "self-gen deals" is Deals closed × Solo only — so
+              nobody could discover them by reading either list. These set the
+              dropdowns behind the scenes, and "Something else" keeps every
+              combination, so NOTHING IS REMOVED. */}
+          <Field label="What are you running?">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              {COMP_TEMPLATES.map(t => {
+                const on = tpl === t.key
+                return (
+                  <button key={t.key} type="button" onClick={() => pickTemplate(t.key)}
+                    aria-pressed={on} title={t.hint}
+                    className="px-2.5 py-2 min-h-[44px] rounded-xl text-left text-[13px] font-semibold transition-colors"
+                    style={on
+                      // GOLD_WASH, not a hand-rolled colour: `var(--accent)`
+                      // does not exist in this stylesheet, so a shorthand
+                      // naming it is DROPPED ENTIRELY and the selected chip
+                      // renders with no box at all. Measured, not eyeballed.
+                      ? { ...GOLD_WASH, color: 'var(--tx)' }
+                      : { ...SURFACE.well, color: 'var(--mu)' }}>
+                    {t.label}
+                  </button>
+                )
+              })}
+            </div>
+          </Field>
+          {tplHint && <p className="text-[13px] text-bank-mu -mt-2">{tplHint}</p>}
+
           <div className="grid grid-cols-2 gap-3">
             <Field label="Type">
               <Sel value={form.type} onChange={e => changeType(e.target.value)}>
@@ -419,6 +471,20 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
               <DateField value={form.end_date} onChange={e => set('end_date', e.target.value)} style={inputStyle} />
             </Field>
           </div>
+          {/* WHAT THE FIELDS ABOVE ACTUALLY MEAN. Four abstract dropdowns with
+              one line of explanation between them is what made this modal
+              read as cheap; "revenue" in particular has a specific meaning
+              here that has caused real bugs elsewhere. */}
+          <p className="text-[13px] text-bank-mu -mt-2">
+            {isRate
+              ? 'A rate out of appointments the CRM recorded. Set a minimum below, or one appointment closed is 100%.'
+              : isAppt
+              ? 'Appointments from RepCard. Set counts on the day it was booked; ran, on the day it happened.'
+              : form.metric === 'deals'
+              ? 'Deals count by their closing date. Canceled and hidden jobs never count.'
+              : 'Revenue is baseline — the same figure the Dashboard uses, never the job price.'}
+            {runDays != null && ` Runs ${runDays} day${runDays === 1 ? '' : 's'}.`}
+          </p>
 
           {/* Goal: race vs. reach a target */}
           <div className="grid grid-cols-2 gap-3">
@@ -524,12 +590,48 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
             </div>
           )}
 
-          {/* Credit: how setter/closer are attributed */}
+          {/* Credit: how setter/closer are attributed. The worked deal sits
+              BESIDE the dropdown on a laptop — it is the explanation for that
+              one control, so it must never be placed away from it. A GLOBAL
+              two-column grid was tried and reverted: auto-placement pairs
+              blocks by row, which separated these two and left a column of
+              dead space. */}
+          <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-x-5 lg:items-start">
           <Field label="Who gets credit">
             <Sel value={form.credit_mode} onChange={e => set('credit_mode', e.target.value)}>
               {COMP_CREDIT_MODES.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
             </Sel>
           </Field>
+          {/* ONE WORKED DEAL instead of six names. Every figure here is
+              COMPUTED BY THE REAL SCORER, so the table cannot claim something
+              a contest would not pay. The last row teaches what is otherwise
+              undiscoverable without saving a contest and looking at it: under
+              Solo only, a deal with two people on it does not count at all.
+              Columns are aligned so the rules compare by scanning down. */}
+          {!isAppt && (
+            <div className="px-3 py-2.5 space-y-1.5" style={PANEL}>
+              <p className="text-[13px] text-bank-mu">
+                Jeremy sets it, Stephen closes it, {fmt(10000)}:
+              </p>
+              <div className="grid grid-cols-[1fr_88px_88px] gap-x-2 text-[13px]">
+                <span className="text-bank-fa">Rule</span>
+                <span className="text-bank-fa text-right">Jeremy</span>
+                <span className="text-bank-fa text-right">Stephen</span>
+                {creditRows.map(r => {
+                  const on = r.key === form.credit_mode
+                  const cell = (v) => v > 0 ? fmt(v) : '—'
+                  return (
+                    <Fragment key={r.key}>
+                      <span className={on ? 'text-bank-tx font-semibold' : 'text-bank-mu'}>{r.rule}</span>
+                      <span className={`text-right tabular-nums ${on ? 'text-bank-tx font-semibold' : 'text-bank-mu'}`}>{cell(r.setter)}</span>
+                      <span className={`text-right tabular-nums ${on ? 'text-bank-tx font-semibold' : 'text-bank-mu'}`}>{cell(r.closer)}</span>
+                    </Fragment>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+          </div>
           {form.credit_mode === 'lead_bonus' && (
             <div className="px-3 py-3 space-y-2" style={PANEL}>
               <div className="flex items-center justify-between text-[13px]">
