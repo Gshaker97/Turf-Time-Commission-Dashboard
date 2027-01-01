@@ -957,3 +957,54 @@ unreported.
 Deals · Pay · Comps is 280px, comfortably inside 390, with Admin, Import and
 Settings in the account menu. It was designed for clarity; it happens to also fix
 a real bug.
+
+---
+
+# Decision 11 — the Revenue caption
+
+Keaton, on the Dashboard summary: *"I'd remove the baseline subtext and just have
+the total job price subtext with its number"*, and again when it resurfaced:
+*"drop the baseline subtext"*.
+
+**The sub-line under a revenue figure reads `$152,800 total job price`** — no
+`Baseline ·` prefix.
+
+**Why it is right, not just shorter.** The headline *is* revenue, and revenue is
+`baseline_revenue` everywhere on this site (convention #1 in CLAUDE.md). So the
+prefix announced the figure that never varies in order to introduce the one that
+does. Dropping it puts the weight on the job price, which is the only new fact
+the caption carries.
+
+**The word after the number must match its card.** Revenue reads "**total** job
+price"; Avg deal reads "**avg** job price". "Total" on an average is a different
+and wrong number. `KpiFigure` takes its caption from the caller, so each card
+states its own — this is the thing to get right when it is built.
+
+**Five places:** the Deals page's Revenue and Avg deal cards, the Dashboard
+summary sub-line, and the leader's team page summary.
+
+## How this was missed, which is the more useful record
+
+The decision was made early in the design conversation **and never written into
+this document**. Both laptop mockups — the Dashboard and the team page — were
+then drawn with `Baseline · $152,800 total job price`, contradicting it, and
+nothing caught it until Keaton asked what had changed about that box. Both
+mockups have been corrected.
+
+**A decision that is not in the doc is a decision that will be re-made wrong.**
+The same fault class as the one-line flag rule in Decision 8 — except that one
+*was* recorded, which is why the drift was caught by reading rather than by luck.
+
+## What had already shipped before this session (CLAUDE.md, live today)
+
+Separate from the above, and not undone by it:
+
+- `KpiFigure`'s second figure stopped being a second headline and became **a
+  caption** — one number plus "…job price" — which took the Deals KPI row from
+  171px to 114px and removed 100px of dead space from two cards.
+- That caption **wraps rather than truncates**. The old pair carried `truncate`
+  on each half, which rendered `$40,500.00` as `$40,50…` on an iPad — a
+  truncated number that still reads as a real, smaller one.
+- **"Baseline = company's cost basis" came off** the Dashboard's Revenue card: it
+  explained the same word twice and made that card 60px taller than its
+  neighbours.
