@@ -15,6 +15,7 @@ import {
   typeLabel, metricLabel, creditLabel, fmtScore, perRepComp,
   isLocker, compTiers, compCountdown, standingsMovement, compPace, myEntryMatcher,
   isOrgGoal, orgContributors, compDateRange, isRateMetric, rateSub,
+  exclusionFacts, myExcludedDeals,
 } from '../utils/competition'
 import { headIdSet, teamKeyFor, buildChangesByProfile } from '../utils/team'
 import { fmt } from '../utils/commission'
@@ -1012,6 +1013,15 @@ function CompetitionCard({ comp, deals, users, leads = [], profileId, canManage,
         </>
         )}
 
+        {/* EXCLUSIONS, on the rep's side (per Keaton: "I'd want the
+            exclusions listed in the competition details for the reps to see as
+            well so there's disputes"). Collapsed to one line by default — the
+            heading matters less than two things inside it: the rules stated as
+            FACTS, and an amber line naming THEIR OWN excluded deal. A rep
+            almost never disputes the policy; they dispute where their deal
+            went. */}
+        <ExclusionNote comp={dispComp} deals={deals} profileId={profileId} />
+
         {open && comp.rules && (
           <div className="mt-3 p-3 text-[13px] text-bank-mu leading-snug" style={WELL}>
             <p className="text-[13px] font-bold uppercase tracking-wide text-bank-fa mb-1">Rules</p>
@@ -1027,6 +1037,46 @@ function CompetitionCard({ comp, deals, users, leads = [], profileId, canManage,
 // live card, minus the admin buttons / drill-downs — captured to a PNG for
 // dropping into Canva, slides, etc. Rendered off-screen only while exporting.
 const exHeadCol  = '#8c8a84'
+// One line, expandable, plus the viewer's own excluded deal in amber.
+function ExclusionNote({ comp, deals, profileId }) {
+  const [open, setOpen] = useState(false)
+  const facts = useMemo(() => exclusionFacts(comp), [comp])
+  const mine = useMemo(() => myExcludedDeals(comp, deals, profileId), [comp, deals, profileId])
+  // A contest with nothing but the always-on rule and nothing of the viewer's
+  // excluded says nothing — one line of boilerplate on every card is noise.
+  if (facts.length <= 1 && mine.length === 0) return null
+  return (
+    <div className="mt-3">
+      <button onClick={() => setOpen(o => !o)} aria-expanded={open}
+        className="flex items-center gap-1 text-[13px] text-bank-mu hover:text-bank-tx transition-colors min-h-[44px] md:min-h-0">
+        <ChevronDown size={13} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        Exclusions{facts.length > 1 ? ` · ${facts.length - 1} rule${facts.length === 2 ? '' : 's'}` : ''}
+      </button>
+      {mine.length > 0 && (
+        <p className="text-[13px] mt-1" style={{ color: 'var(--warn)' }}>
+          {mine.length === 1
+            ? `1 of your deals is excluded. ${mine[0].deal.customer_name || 'Deal'} — ${fmt(Number(mine[0].deal.baseline_revenue) || 0)}, ${mine[0].reason}.`
+            : `${mine.length} of your deals are excluded — open this for the list.`}
+        </p>
+      )}
+      {open && (
+        <div className="mt-1.5 p-3 text-[13px] text-bank-mu leading-snug space-y-1" style={WELL}>
+          {facts.map((f, i) => <p key={i}>{f}</p>)}
+          {mine.length > 1 && (
+            <div className="pt-1.5 space-y-0.5" style={{ borderTop: '1px solid var(--line)' }}>
+              {mine.map(m => (
+                <p key={m.deal.id} style={{ color: 'var(--warn)' }}>
+                  {m.deal.customer_name || 'Deal'} — {fmt(Number(m.deal.baseline_revenue) || 0)}, {m.reason}.
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function CompetitionExportCard({ comp, deals, users, ghostIds, teamCtx, leads = [] }) {
   // Hide ghost names (this image is a team-facing artifact, like what non-admins see).
   const standings = competitionStandings(comp, deals, users, { hiddenIds: ghostIds, teamCtx, leads })

@@ -18,7 +18,13 @@ test('CompetitionModal save logic (BLANK, form state, pick/type/sides/rounds han
   assert.equal(block(src, 'const BLANK = {', '  const nameOf = (id) =>'), fixture)
 })
 test('the fixture really holds the payload builder', () => {
-  for (const must of ['async function handleSubmit', 'await onSave({', 'credit_split_pct', 'excluded_ids: isTeamAvg', 'autoWeeklyRounds', 'function changeType']) {
+  // EVERY KEY THE EDITOR WRITES IS PINNED HERE. The payload map IS the write,
+  // so a key missing from it is a field the modal appears to accept and
+  // silently drops on save — which is how migration 067's per-prize metric and
+  // photo nearly shipped as a feature that threw itself away on first save.
+  for (const must of ['async function handleSubmit', 'await onSave({', 'credit_split_pct',
+                      'excluded_ids: isTeamAvg', 'autoWeeklyRounds', 'function changeType',
+                      'exclusions: (() =>']) {
     assert.ok(fixture.includes(must), must)
   }
 })

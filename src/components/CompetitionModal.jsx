@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo, Fragment } from 'react'
 import { X, Plus, Trash2, Search, ChevronUp, ChevronDown } from 'lucide-react'
 import { COMP_TYPES, COMP_METRICS, COMP_GOAL_MODES, COMP_CREDIT_MODES, teamAvgRoster, isApptMetric, isRateMetric,
-  COMP_TEMPLATES, applyTemplate, templateFor, creditExample } from '../utils/competition'
+  COMP_TEMPLATES, applyTemplate, templateFor, creditExample, EXCLUSION_DEFAULTS } from '../utils/competition'
 import { headIdSet, teamLabel, teamKeyFor, isFlex, isAway } from '../utils/team'
+import { useSettings } from '../contexts/SettingsContext'
 import { fmt } from '../utils/commission'
 import { weeksInRange } from '../utils/dateRanges'
 import { fileToPrizePhoto } from '../utils/prizePhoto'
@@ -44,6 +45,9 @@ const BLANK = {
   participant_ids: [], manual_scores: {},
   sides: [], rounds: [],
   excluded_ids: [],   // Team Average: people left out of both the total and the head count
+  // EXCLUSIONS (7d) — what does not count. Every rule is OFF when unset,
+  // so a contest that never visits that panel scores exactly as before.
+  exclusions: {},
 }
 const newId = (p) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 
@@ -51,6 +55,7 @@ const newId = (p) => `${p}-${Date.now().toString(36)}-${Math.random().toString(3
 // engine divides by (teamAvgRoster), so the modal can never list someone the
 // score ignores or hide someone it counts.
 export default function CompetitionModal({ competition, users = [], deals = [], teamCtx = null, isAdmin = false, onSave, onClose }) {
+  const { statusLabels = [], offices = [] } = useSettings() || {}
   const [form, setForm] = useState(BLANK)
   const [saving, setSaving] = useState(false)
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
@@ -72,8 +77,12 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
         sides: competition.sides ?? [],
         rounds: (competition.rounds ?? []).map(r => ({ ...r, prize: r.prize ?? '' })),
         excluded_ids: competition.excluded_ids ?? [],
+        // An EXISTING contest keeps exactly what it was saved with —
+        // seeding it with defaults would silently change a running
+        // contest's rules the next time anyone opened it to fix a typo.
+        exclusions: competition.exclusions ?? {},
       })
-    } else setForm(BLANK)
+    } else setForm({ ...BLANK, exclusions: EXCLUSION_DEFAULTS(statusLabels) })
   }, [competition])
 
   const visible  = (u) => isAdmin || !u.ghost   // ghosts only selectable by admins
@@ -115,6 +124,20 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
     const n = Math.round((b - a) / 86400000) + 1
     return n > 0 ? n : null
   }, [form.start_date, form.end_date])
+  // Exclusion editors. A list is stored only when it is a REAL narrowing —
+  // everything ticked means "all of them", which is the same as unset, and
+  // storing it would freeze a contest against a later change to the admin's
+  // status or office list.
+  const pickableStatuses = useMemo(
+    () => statusLabels.filter(st => !/^(canceled|cancelled)$/i.test(String(st || '').trim())),
+    [statusLabels])
+  const setX = (k, v) => setForm(f => ({ ...f, exclusions: { ...(f.exclusions || {}), [k]: v } }))
+  const toggleX = (k, value, all) => setForm(f => {
+    const cur = f.exclusions?.[k]
+    const base = Array.isArray(cur) && cur.length ? cur : all
+    const next = base.includes(value) ? base.filter(x => x !== value) : [...base, value]
+    return { ...f, exclusions: { ...(f.exclusions || {}), [k]: next } }
+  })
   const isAppt = isApptMetric(form.metric)
   const isRate = isRateMetric(form.metric)
   // Switching TO an appointment metric drops a prize ladder, for the reason
@@ -351,6 +374,18 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
       metric: form.metric,
       goal_mode: form.goal_mode,
       goal_target: form.goal_mode === 'target' && form.goal_target !== '' ? Number(form.goal_target) : null,
+      // EXCLUSIONS (7d). Empty rules are stripped so the stored row says what
+      // is actually set, and a contest with no rules stores {} rather than a
+      // shape full of nulls that reads like configuration.
+      exclusions: (() => {
+        const x = form.exclusions || {}
+        const out = {}
+        if (Number(x.min_deal) > 0) out.min_deal = Number(x.min_deal)
+        if (Number(x.min_volume) > 0) out.min_volume = Number(x.min_volume)
+        if (Array.isArray(x.statuses) && x.statuses.length && x.statuses.length < pickableStatuses.length) out.statuses = x.statuses
+        if (Array.isArray(x.offices) && x.offices.length && x.offices.length < offices.length) out.offices = x.offices
+        return out
+      })(),
       // Only a locker stores a ladder, and only rungs with a real number: one
       // with no threshold can never be unlocked, so it is not a prize. Sorted
       // on the way in as well as on the way out, so the stored row reads in
@@ -665,6 +700,90 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
               <p className="text-[13px] text-bank-mu">On a lead (setter ≠ closer), each earns this share of the deal toward the contest. Self-gen deals count fully for the one rep.</p>
             </div>
           )}
+
+
+          {/* ── EXCLUSIONS (Decision 7d, migration 069) ──────────────────────
+              Per Keaton: "things that dont count: such as deals below x
+              revenue, cancels, status is x, etc." It closes a real hole —
+              nothing stopped a rep winning a deal-count contest on five tiny
+              jobs. Named "Exclusions" on BOTH sides deliberately: a rep and an
+              admin must read the same heading when there is a dispute. */}
+          <Field label="Exclusions — what doesn't count">
+            <div className="px-3 py-3 space-y-3" style={PANEL}>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="text-[13px] text-bank-mu">Smallest deal that scores</span>
+                  <Inp type="number" step="any" min="0" placeholder="No minimum"
+                    value={form.exclusions?.min_deal ?? ''}
+                    onChange={e => setX('min_deal', e.target.value)} />
+                </label>
+                {/* A rate is meaningless without a floor: one appointment
+                    closed is a 100% close rate and wins the contest. */}
+                {isRate && (
+                  <label className="block">
+                    <span className="text-[13px] text-bank-mu">Fewest appointments to qualify</span>
+                    <Inp type="number" step="1" min="0" placeholder="No minimum"
+                      value={form.exclusions?.min_volume ?? ''}
+                      onChange={e => setX('min_volume', e.target.value)} />
+                  </label>
+                )}
+              </div>
+
+              {pickableStatuses.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className="text-[13px] text-bank-mu">Which statuses count</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {pickableStatuses.map(st => {
+                      const list = form.exclusions?.statuses
+                      const on = !Array.isArray(list) || list.length === 0 || list.includes(st)
+                      return (
+                        <button key={st} type="button" aria-pressed={on}
+                          onClick={() => toggleX('statuses', st, pickableStatuses)}
+                          className="px-2.5 py-1.5 min-h-[36px] rounded-lg text-[13px]"
+                          style={chipStyle(on)}>{st}</button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {offices.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className="text-[13px] text-bank-mu">Which offices count</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {offices.map(o => {
+                      const list = form.exclusions?.offices
+                      const on = !Array.isArray(list) || list.length === 0 || list.includes(o)
+                      return (
+                        <button key={o} type="button" aria-pressed={on}
+                          onClick={() => toggleX('offices', o, offices)}
+                          className="px-2.5 py-1.5 min-h-[36px] rounded-lg text-[13px]"
+                          style={chipStyle(on)}>{o}</button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* CANCELED AND HIDDEN ARE LOCKED, READ FROM THE ENGINE. They are
+                  already excluded everywhere by `countsInTotals`; a second
+                  switch here would be a second copy of that rule, and the two
+                  would eventually disagree. Showing them is how the existing
+                  behaviour stops being invisible. */}
+              <div className="pt-1 space-y-1">
+                <div className="flex flex-wrap gap-1.5 items-center">
+                  <span className="px-2.5 py-1.5 rounded-lg text-[13px] text-bank-fa"
+                    style={{ border: '1px dashed var(--line)' }}>Canceled — never counts</span>
+                  <span className="px-2.5 py-1.5 rounded-lg text-[13px] text-bank-fa"
+                    style={{ border: '1px dashed var(--line)' }}>Hidden — never counts</span>
+                </div>
+                <p className="text-[13px] text-bank-mu">
+                  Those two are always excluded, here and everywhere else on the site.
+                  A deal that cancels mid-contest drops out of the standings then and there.
+                </p>
+              </div>
+            </div>
+          </Field>
 
           <Field label="Description">
             <Inp value={form.description} onChange={e => set('description', e.target.value)} placeholder="Short summary shown on the card" />

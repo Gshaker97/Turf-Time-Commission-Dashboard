@@ -2996,6 +2996,80 @@ change.
   their recruits move with them? The chart renders either way. It matters the
   day recruiting starts paying.
 
+## Exclusions — what doesn't count (Decision 7d, migration 069, Jan 2027)
+
+Keaton's addition, and it closes a real hole: **nothing stopped a rep winning
+a deal-count contest on five tiny jobs.**
+
+> "I would add a page to the builder as well — things that dont count: such as
+> deals below x revenue, cancels, status is x, etc."
+
+**Named "Exclusions" (his word, over my "What counts"), and the SAME word is
+used on both sides deliberately** — a rep and an admin must read the same
+heading when there is a dispute.
+
+- **`ruleExclusion(deal, comp)` is the one rule**, read by `scores()`, so
+  standings, rounds, team averages and the Team-Average divisor can never
+  disagree about which deals count. Three rules: **smallest deal that scores**,
+  **which statuses count**, **which offices count** — plus the
+  **minimum-volume floor** the rate metrics (7e) already read.
+- **EVERY RULE IS OFF WHEN UNSET**, so a contest that has never been near this
+  panel scores exactly as it did before. **An empty list means "all of them",
+  never "none"** — otherwise turning the feature on once would silently zero
+  every contest. Pinned, and mutation-checked.
+- **The minimum is measured on BASELINE, never the job price** (convention #1).
+  A contest filtering on the headline figure would exclude a different set of
+  deals than the one it scores. It applies to a DEAL-COUNT contest too — that
+  is the whole point of it.
+- **A deal with NO OFFICE is not dropped by an office filter.** That column is
+  blank on a real chunk of history (the gap `/site/data-issues` reports), and
+  dropping those would quietly shrink a contest for a reason nobody chose.
+- **CANCELED AND HIDDEN ARE NOT EXCLUSIONS AND MUST NEVER BE ADDED.** `scores()`
+  already gates on `countsInTotals`; a second copy of that rule is exactly how
+  the two come to disagree. They render as **locked, dashed, non-interactive**
+  labels read from the engine — which is how the existing behaviour stops being
+  invisible without being duplicated. **Canceled is not even offered as a
+  pickable status** (found in the browser, not by eye): ticking it would imply
+  a canceled deal could count, and a switch that does nothing is the precise
+  fault the locked labels exist to avoid.
+- **SALES ISSUE IS OFF BY DEFAULT on a NEW contest** (`EXCLUSION_DEFAULTS`) —
+  a job in dispute is not a win yet. **An EXISTING contest keeps exactly what
+  it was saved with**: seeding defaults on load would silently change a running
+  contest's rules the next time anyone opened it to fix a typo.
+- **A list is stored only when it is a REAL narrowing.** Everything ticked is
+  the same as unset, and storing it would freeze a contest against a later
+  change to the admin's status or office list.
+
+**The rep's side** (per Keaton, "so there's no disputes"): `exclusionFacts`
+states the rules as FACTS in the contest's own words, collapsed to one line by
+default, and the always-on line is the one people are surprised by — *a deal
+that cancels mid-contest drops out of the standings then and there*.
+**`myExcludedDeals` names THEIR OWN excluded deal in amber** — *"1 of your
+deals is excluded. Rivera — $4,200, under the minimum."* A rep almost never
+disputes the policy; they dispute where their deal went. Only deals IN THE
+WINDOW are reported: one outside it was never in the contest, and calling it
+excluded would send them to argue about an unrelated rule. `dealExclusion`
+reports a deal's OWN state before a rule, so a canceled job never reads "under
+the minimum".
+
+**THE PAYLOAD MAP IS THE WRITE, and nothing was catching a dropped key.** A
+probe showed that renaming `exclusions:` in `handleSubmit` left the whole suite
+green — the same fault that nearly shipped 067's per-prize metric as a feature
+that threw itself away on first save. `redesign-competition-modal-logic` now
+pins every key the editor writes, and that pin survives a fixture
+regeneration, which is the path that would otherwise hide it. **Add a field to
+the editor, add it to that list.**
+
+- 19 engine assertions (`test/comp-exclusions.test.mjs`), each with a control,
+  mutation-checked five ways: measuring the minimum on job price, an empty
+  status list meaning none, an office filter dropping blank-office deals,
+  Sales Issue ticked by default, and exclusions not reaching `scores()` at all
+  each fail named tests.
+- 13 browser assertions: the panel renders, the minimum and both pick lists
+  work, canceled and hidden are locked and Canceled is unpickable, Sales Issue
+  starts off while Paid starts on, a rate metric reveals the volume floor (with
+  a revenue contest as the control), nothing clipped, no page errors.
+
 ## The competition builder (Decision 7c, Jan 2027)
 
 Per Keaton: **"The builder is very cheap feeling and isnt well outlined or

@@ -413,8 +413,112 @@ export const compExcluded = (deal) => deal?.comp_excluded === true
 // counts in totals at all (not canceled/hidden), and not pulled from contests.
 // Every scorer goes through it so the standings, the rounds, the team averages
 // and the Team-Average roster can never disagree about which deals count.
+// ── EXCLUSIONS (Decision 7d, migration 069) ──────────────────────────────
+// Per Keaton: "I would add a page to the builder as well — things that dont
+// count: such as deals below x revenue, cancels, status is x, etc." It closes
+// a real hole — nothing stopped a rep winning a deal-count contest on five
+// tiny jobs.
+//
+// CANCELED AND HIDDEN ARE NOT HERE AND MUST NEVER BE ADDED. `scores()` already
+// gates on `countsInTotals`, and a second copy of that rule is exactly how the
+// two come to disagree. The builder renders them as LOCKED toggles read from
+// the engine, which is how they stop being invisible without being duplicated.
+//
+// Every rule is OFF when unset, so a contest that has never been near this
+// page scores exactly as it did before. An empty list means "all of them",
+// never "none" — otherwise turning the feature on once would silently zero
+// every contest.
+const lc = (v) => String(v ?? '').trim().toLowerCase()
+
+// The three rules only. Returns a reason, or null when the deal passes.
+function ruleExclusion(deal, comp) {
+  const x = comp?.exclusions
+  if (!x || typeof x !== 'object') return null
+
+  // Measured on BASELINE, never the job price (convention #1) — a contest that
+  // filtered on the headline figure would exclude a different set of deals
+  // than the one it scores.
+  const min = Number(x.min_deal) || 0
+  const base = Number(deal.baseline_revenue) || 0
+  if (min > 0 && base < min) return `under the minimum of ${fmt(min)}`
+
+  const statuses = Array.isArray(x.statuses) ? x.statuses.filter(Boolean) : []
+  if (statuses.length && !statuses.some(st => lc(st) === lc(deal.status))) {
+    return `status is ${deal.status || 'blank'}`
+  }
+
+  // A deal with NO office is not dropped by an office filter. The column is
+  // blank on a real chunk of history — the known gap the analyst feed reports
+  // — and dropping those would quietly shrink a contest for a reason nobody
+  // chose.
+  const offices = Array.isArray(x.offices) ? x.offices.filter(Boolean) : []
+  if (offices.length && deal.office && !offices.some(o => lc(o) === lc(deal.office))) {
+    return `${deal.office} is not in this contest`
+  }
+  return null
+}
+
+// What to TELL someone about a deal that is not scoring — the rep-facing
+// version, so it reports a deal's own state before it reports a rule. A
+// canceled job reading "under the minimum" would send them to argue about the
+// wrong thing.
+export function dealExclusion(deal, comp) {
+  if (isCanceled(deal)) return 'canceled'
+  if (isHidden(deal)) return 'not counted on this job'
+  if (compExcluded(deal)) return deal.comp_excluded_note
+    ? `excluded from contests — ${deal.comp_excluded_note}` : 'excluded from contests'
+  return ruleExclusion(deal, comp)
+}
+
+// THE RULES AS FACTS, for the rep's side of the contest (per Keaton: "I'd
+// want the exclusions listed in the competition details for the reps to see as
+// well so there's disputes"). Same wording both sides — a rep and an admin
+// must read the same thing when there is an argument.
+//
+// The canceled/hidden line is ALWAYS present, because it always applies and is
+// otherwise completely invisible. The sentence people are actually surprised
+// by is the second half of it.
+export function exclusionFacts(comp) {
+  const x = comp?.exclusions || {}
+  const out = []
+  const min = Number(x.min_deal) || 0
+  if (min > 0) out.push(`Deals under ${fmt(min)} don't count.`)
+  const statuses = Array.isArray(x.statuses) ? x.statuses.filter(Boolean) : []
+  if (statuses.length) out.push(`Only these statuses count: ${statuses.join(', ')}.`)
+  const offices = Array.isArray(x.offices) ? x.offices.filter(Boolean) : []
+  if (offices.length) out.push(`Only these offices count: ${offices.join(', ')}.`)
+  const vol = Number(x.min_volume) || 0
+  if (vol > 0) out.push(`You need at least ${vol} appointment${vol === 1 ? '' : 's'} to be ranked.`)
+  out.push('Canceled and hidden jobs never count — a deal that cancels mid-contest drops out of the standings then and there.')
+  return out
+}
+
+// THE REP'S OWN EXCLUDED DEALS. A rep almost never disputes the policy; they
+// dispute where their deal went. Only deals IN THE WINDOW — one outside it was
+// never in this contest, and calling it "excluded" would send them to argue
+// about a rule that had nothing to do with it.
+export function myExcludedDeals(comp, deals = [], profileId) {
+  if (!profileId) return []
+  const out = []
+  for (const d of deals) {
+    if (!inWindow(d, comp)) continue
+    if (saleOwnerId(d) !== profileId && d.closer_id !== profileId) continue
+    const reason = dealExclusion(d, comp)
+    if (reason) out.push({ deal: d, reason })
+  }
+  return out
+}
+
+// What a NEW contest starts with, given the admin's configured status list.
+// SALES ISSUE IS OFF BY DEFAULT (per the design): a job in dispute is not a
+// win yet. Canceled never appears as a choice at all — it is a locked toggle.
+export const EXCLUSION_DEFAULTS = (statusLabels = []) => ({
+  statuses: statusLabels.filter(st => !/^(sales issue|canceled|cancelled)$/i.test(String(st || '').trim())),
+})
+
 const scores = (deal, comp) =>
   inWindow(deal, comp) && countsInTotals(deal) && !compExcluded(deal)
+  && !ruleExclusion(deal, comp)
 
 const dealValue = (deal, metric) =>
   metric === 'deals' ? 1 : (Number(deal.baseline_revenue) || 0)
@@ -815,10 +919,14 @@ export function competitionEntryDeals(comp, entrantId, deals = [], users = [], o
     // so the drill-down's total disagreed with the standing it explained.
     const canceled = isCanceled(d)
     const excluded = compExcluded(d)
-    const dead = canceled || excluded || isHidden(d)
+    // A deal an EXCLUSION RULE drops is listed the same way — struck out,
+    // worth nothing, with the reason printed — so an admin can see what would
+    // count and why it does not.
+    const ruled = ruleExclusion(d, comp)
+    const dead = canceled || excluded || isHidden(d) || !!ruled
     const value = dealValue(d, comp.metric)
     out.push({ deal: d, value, credit, canceled, excluded, hidden: isHidden(d),
-               contribution: dead ? 0 : value * credit })
+               exclusionReason: ruled, contribution: dead ? 0 : value * credit })
   }
   return out.sort((a, b) => ((a.deal.sale_date ?? '') < (b.deal.sale_date ?? '') ? 1 : -1))
 }
