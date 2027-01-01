@@ -13,7 +13,8 @@
     "prebuild": "eslint src/ scripts/",
     "build": "vite build",
     "preview": "vite preview",
-    "start": "node server.js"
+    "start": "node server.js",
+    "test:permissions": "node --test test/browser/permissions.browser.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.43.4",
