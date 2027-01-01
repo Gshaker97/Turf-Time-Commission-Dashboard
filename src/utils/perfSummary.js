@@ -39,6 +39,7 @@ import { saleOwnerId, teamOfSale, teamLabel, rosterStatus, isAway, countsInHeadc
 import { RAN_STATUSES, apptDay } from './estimates.js'
 import { summarizeActivity } from './fieldActivity.js'
 import { nonRepSet, isNonRep, ranPast } from './leadGaps.js'
+import { rateOrNull } from './rate.js'
 
 const UNASSIGNED = 'unassigned'
 
@@ -51,14 +52,6 @@ const localToday = () => {
 
 function newStats() {
   return { revenue: 0, job: 0, deals: 0, selfGen: 0, leadCloses: 0, leadRevenue: 0, commission: 0, set: 0, setRan: 0, ran: 0, sgRan: 0, leadRan: 0, pastDue: 0, assigned: 0, closes: 0, closesRevenue: 0, closesJob: 0, activityRows: [] }
-}
-
-// A deal-over-appointment rate, or null when it can't be read as a rate:
-// nothing to divide by, or more deals than logged appointments.
-const rateOrNull = (deals, ran) => {
-  if (!ran) return null
-  const pct = (deals / ran) * 100
-  return pct > 100 ? null : pct
 }
 
 // Derived figures computed once at the end so partial sums never leak out.

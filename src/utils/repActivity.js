@@ -28,17 +28,13 @@
 import { RAN_STATUSES, apptDay } from './estimates.js'
 import { countsInTotals } from './commission.js'
 import { saleOwnerId } from './team.js'
+import { rateOrNull } from './rate.js'
 
 const inRange = (d, from, to) => !!d && (!from || d >= from) && (!to || d <= to)
 
-// A rate over 100% measures the gap between two systems, not performance, so
-// it reads blank. Never cap it at 100% — blank says "can't be read as a
-// rate", a cap would lie. The ONE rule, same as perfSummary's `rateOrNull`.
-export const rateOrNull = (top, bottom) => {
-  if (!bottom) return null
-  const r = (top / bottom) * 100
-  return r > 100 ? null : r
-}
+// The cross-source rate rule lives in ./rate.js. Re-exported from here because
+// this module's importers have always taken it from this path.
+export { rateOrNull } from './rate.js'
 
 const newRow = (u) => ({
   id: u.id, name: u.name, ghost: !!u.ghost, role: u.role, active: u.active !== false,
