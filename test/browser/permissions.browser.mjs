@@ -106,11 +106,20 @@ test('a rep and a manager are offered no admin route ANYWHERE on the page', () =
   // and Payroll into the Pay sub-nav. So this no longer asks "is it in the
   // nav" — it asks "is the link reachable at all", with the menu OPEN. That is
   // strictly stronger than what it replaced.
+  // EVERY ROUTE, not just /dashboard. A sub-nav renders only on its own tab's
+  // pages, so the Pay sub-nav does not exist on /dashboard at all — checking
+  // one page let a Payroll leak through unseen. Found by mutation: exposing
+  // Payroll to every role left this test green.
   for (const role of ['rep', 'manager']) {
-    assert.ok(seen[role]['/dashboard'].hrefs.length > 0, `${role}: links must render`)
     assert.ok(seen[role].MENU.length > 0, `${role}: the menu must open`)
+    for (const route of [...OPEN, ...ADMINISH]) {
+      const h = seen[role][route].hrefs
+      assert.ok(h.length > 0, `${role} ${route}: links must render`)
+      for (const r of ['/payroll', '/import', '/admin']) {
+        assert.ok(!h.includes(r), `${role}: ${r} is linked on ${route}`)
+      }
+    }
     for (const r of ['/payroll', '/import', '/admin']) {
-      assert.ok(!seen[role]['/dashboard'].hrefs.includes(r), `${role}: ${r} must not be linked on the page`)
       assert.ok(!seen[role].MENU.includes(r), `${role}: ${r} must not be in the user menu`)
     }
   }
@@ -118,8 +127,13 @@ test('a rep and a manager are offered no admin route ANYWHERE on the page', () =
 
 test('control: an admin can reach all three — Payroll in the sub-nav, Import and Admin in the menu', () => {
   // Without this the test above could pass because the links left the app.
+  // This is what makes the absence test above non-vacuous without a mutation:
+  // the SAME page and the SAME selector, answering the opposite way for an
+  // admin. If the Pay sub-nav stopped rendering, this fails.
   assert.ok(seen.admin['/commissions'].hrefs.includes('/payroll'),
     'admin: Payroll must be offered in the Pay sub-nav')
+  assert.ok(!seen.rep['/commissions'].hrefs.includes('/payroll'),
+    'rep: Payroll must NOT be offered on the very page an admin sees it on')
   for (const r of ['/import', '/admin']) {
     assert.ok(seen.admin.MENU.includes(r), `admin: ${r} must be in the user menu`)
   }
