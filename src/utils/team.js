@@ -97,15 +97,30 @@ export const saleOwnerId = (d) => d.setter_id || d.closer_id || null
 // slices: the official name, else the head's first name.
 // (Deliberately NOT sales_teams.name — those are BONUS PODS (045), a separate
 // model whose lead can be a rep who heads nothing on the org chart.)
+// A team is "Team <surname>" (Keaton, Dec 2026) — never "<full name>'s Team".
+// The official `team_name` on the head always wins, which is what lets a
+// dissolved team keep its name on the historical rows teamOfSale routes to it.
+//
+// NO HEAD AT ALL IS 'Unassigned', never a bare 'Team'. The old default rendered
+// as the word "Team" under a rep who is on none (seen live on the Appointments
+// by-rep board); 'Unassigned' is what the rest of the site already calls that
+// case, and two call sites were writing it themselves to work around this.
+// A head with NO NAME is still a team, so it keeps 'Team': a nameless head is a
+// data problem, and calling it Unassigned would move its deals out of a team
+// that does exist.
+const headSurname = (head) => String(head?.name || '').trim().split(/\s+/).filter(Boolean).pop()
 export const teamLabel = (head) => {
-  if (!head) return 'Team'
+  if (!head) return 'Unassigned'
   const official = String(head.team_name || '').trim()
-  return official || `${head.name || 'Team'}'s Team`
+  if (official) return official
+  const surname = headSurname(head)
+  return surname ? `Team ${surname}` : 'Team'
 }
 export const teamShortLabel = (head) => {
-  if (!head) return 'Team'
+  if (!head) return 'Unassigned'
   const official = String(head.team_name || '').trim()
-  return official || (head.name || 'Team').split(' ')[0]
+  if (official) return official
+  return headSurname(head) || 'Team'
 }
 
 // ── Date-effective team membership ───────────────────────────────────────────

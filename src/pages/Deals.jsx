@@ -527,8 +527,8 @@ export default function Deals() {
           ("$40,500.00" → "$40,50…"). See the KpiFigure note on the pair. */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
         <KpiCard label="Revenue"
-          value={fmt(kpis.baseline)}       valueLabel="Baseline"
-          value2={fmt(kpis.totalJobPrice)} value2Label="job price" />
+          value={fmt(kpis.baseline)}
+          value2={fmt(kpis.totalJobPrice)} value2Label="total job price" />
         <KpiCard label="Commissions"   value={fmt(kpis.totalComm)} gold
           sub="Setter + closer, after deductions" />
         <KpiCard label="Deals"         value={kpis.total}
@@ -536,8 +536,8 @@ export default function Deals() {
         <KpiCard label="Avg Comm" value={fmt(kpis.avgComm)} sub={`${kpis.avgMarkupPct.toFixed(1)}% markup`} />
         <div className="sm:col-span-2 md:col-span-1">
           <KpiCard label="Avg Deal"
-            value={fmt(kpis.avgBaseline)} valueLabel="Baseline"
-            value2={fmt(kpis.avgDeal)}    value2Label="job price" />
+            value={fmt(kpis.avgBaseline)}
+            value2={fmt(kpis.avgDeal)}    value2Label="avg job price" />
         </div>
       </div>
 

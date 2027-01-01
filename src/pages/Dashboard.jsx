@@ -1044,8 +1044,8 @@ export default function Dashboard() {
           five-up waits for `lg`, where there is ~140px to put it in. */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
         <KpiFigure label="Revenue"
-          value={fmt(totals.baseline)}    valueLabel="Baseline"
-          value2={fmt(totals.totalPrice)} value2Label="job price"
+          value={fmt(totals.baseline)}
+          value2={fmt(totals.totalPrice)} value2Label="total job price"
           trend={<Trend cur={totals.baseline} prev={prevPeriod ? prevTotals.baseline : null} suffix="baseline vs prev" />} />
         {/* The caption used to read "Total price − baseline", which is the
             GROSS rep pool — but the figure is `repCommission`, already NET of
@@ -1062,8 +1062,8 @@ export default function Dashboard() {
           sub="Canceled and hidden excluded"
           trend={<Trend cur={totals.deals} prev={prevPeriod ? prevTotals.deals : null} />} />
         <KpiFigure label="Avg Deal Size" className="sm:col-span-2 md:col-span-1"
-          value={fmt(totals.avgDeal)} valueLabel="Baseline"
-          value2={fmt(totals.avgJob)} value2Label="job price"
+          value={fmt(totals.avgDeal)}
+          value2={fmt(totals.avgJob)} value2Label="avg job price"
           trend={<Trend cur={totals.avgDeal} prev={prevPeriod ? prevTotals.avgDeal : null} suffix="baseline vs prev" />} />
       </div>
 

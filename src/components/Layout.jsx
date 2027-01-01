@@ -19,7 +19,7 @@ const NAV = [
   { to: '/home',        icon: Contact,         label: 'My Card',     short: 'Card',    roles: ['rep','manager','director','vp','admin'] },
   { to: '/dashboard',   icon: LayoutDashboard, label: 'Dashboard',   short: 'Stats',   roles: ['rep','manager','director','vp','admin'] },
   { to: '/deals',       icon: BarChart2,       label: 'Deals',       short: 'Deals',   roles: ['rep','manager','director','vp','admin'] },
-  { to: '/leads',       icon: CalendarCheck,   label: 'Leads',       short: 'Leads',   roles: ['rep','manager','director','vp','admin'] },
+  { to: '/leads',       icon: CalendarCheck,   label: 'Appointments', short: 'Appts',  roles: ['rep','manager','director','vp','admin'] },
   { to: '/commissions', icon: DollarSign,      label: 'Commissions', short: 'Pay',     roles: ['rep','manager','director','vp','admin'] },
   { to: '/competitions',icon: Trophy,          label: 'Competitions',short: 'Comps',   roles: ['rep','manager','director','vp','admin'] },
   { to: '/payroll',     icon: Wallet,          label: 'Payroll',     short: 'Payroll', roles: ['vp','admin'] },

@@ -501,7 +501,7 @@ export default function Leads() {
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div className="min-w-0">
           <h1 className="text-lg md:text-xl font-bold text-bank-tx flex items-center gap-2">
-            <CalendarCheck size={18} className="text-bank-mu" /> Leads
+            <CalendarCheck size={18} className="text-bank-mu" /> Appointments
           </h1>
           <p className="text-[13px] text-bank-mu mt-0.5">
             Appointments fed in from the field CRM, in calendar order. An appointment that RAN counts as an estimate —

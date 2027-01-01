@@ -12,7 +12,7 @@ const TITLES = {
   '/dashboard':   'Dashboard',
   '/advanced':    'Advanced stats',
   '/commissions': 'Commissions',
-  '/leads':       'Leads',
+  '/leads':       'Appointments',
   '/myteam':      'Bonus',
   '/performance': 'Performance',
   '/admin':       'Admin Panel',
@@ -202,9 +202,13 @@ export default function NavBar() {
       style={{ background: 'var(--side)', borderBottom: '1px solid var(--line)' }}
     >
       {/* Logo */}
-      <div className="flex items-center gap-2.5 w-48 flex-shrink-0">
+      {/* The two side blocks are EQUAL WIDTH so the centred <h1> is really
+          centred. At 390px, 192px a side is 384 of 390 before px-5 — which is
+          the 17px of sideways scroll every page carried. They shrink TOGETHER
+          below sm, or the title stops being centred. */}
+      <div className="flex items-center gap-2.5 w-28 sm:w-48 flex-shrink-0 min-w-0">
         <Logo size={28} />
-        <span className="font-bold text-bank-tx text-[13px] tracking-tight">{siteName}</span>
+        <span className="font-bold text-bank-tx text-[13px] tracking-tight truncate">{siteName}</span>
       </div>
 
       {/* Page title */}
@@ -213,7 +217,7 @@ export default function NavBar() {
       </h1>
 
       {/* User menu — always shows real (admin) profile info */}
-      <div className="w-48 flex items-center justify-end gap-1" ref={ref}>
+      <div className="w-28 sm:w-48 flex-shrink-0 flex items-center justify-end gap-1" ref={ref}>
         <NotificationBell />
         <button
           onClick={() => setOpen(v => !v)}
