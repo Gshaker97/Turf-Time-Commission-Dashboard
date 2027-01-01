@@ -2996,6 +2996,98 @@ change.
   their recruits move with them? The chart renders either way. It matters the
   day recruiting starts paying.
 
+## Call-outs and the rest of Decision 7's schema (migration 069, Jan 2027)
+
+Four jsonb columns on `competitions`, the same family `rounds` / `tiers` /
+`sides` already use, so Decision 7's whole schema cost ONE migration and no new
+table: **`prizes`** `[{place, prize}]` with a last-place entry (7f),
+**`exclusions`** `{min_deal, statuses, offices, min_volume}` (7d), **`bracket`**
+(7b), and the call-out columns (7a).
+
+**EVERY EXISTING CONTEST IS UNCHANGED BY CONSTRUCTION**: `prizes` defaults to
+`[]`, `exclusions` to `{}`, `kind` to `'admin'` and `callout_state` to
+`'active'`. Asserted, not assumed.
+
+- **`competitions.prize` (064) STAYS as the headline stake.** `prizes` is the
+  full table for the board; the tile has room for one line. Two columns, two
+  jobs.
+- **Canceled and Hidden are NOT in `exclusions` and must never be added** —
+  `scores()` already gates on `countsInTotals`, and a second copy of that rule
+  is exactly how the two come to disagree. The Exclusions UI renders them as
+  locked toggles read from the engine.
+- **`bracket` is separate from `rounds` (038)** because a 038 round is a DATE
+  RANGE and a bracket round is a PAIRING; a contest can have either alone.
+
+### The one permission widening, and how narrow it actually is
+
+A rep may now create a competition — the first time anyone but VP/admin could.
+Per Keaton: reps set up their own mini comps, the person called out accepts or
+declines, **then** an admin approves ("It needs admin approval for now").
+
+- **`competitions_callout_own` is a SECOND permissive policy**; the VP/admin
+  one is untouched and still governs every admin contest. Each clause is
+  load-bearing, and each is mutation-checked: a rep cannot create anything that
+  is not a call-out, cannot create one in someone else's name, **cannot
+  self-approve** (`callout_state = 'pending_accept'` is in the WITH CHECK, so
+  `'active'` is refused on the way in AND on the way out of an update), cannot
+  touch a call-out once it has been accepted, and cannot touch an admin
+  contest at all.
+- **Creating a contest exposes nothing.** Competitions carry no money;
+  standings are computed in the browser from the deal feed the viewer already
+  reads. That is the reason this widening is safe at all — state it when
+  anyone asks.
+- **"DECLINING IS QUIET" IS A DATABASE RULE, NOT A FRONTEND FILTER.** Per
+  Keaton: "A public decline means nobody ever declines, which means people
+  avoid being called out at all." `competitions_read` was `USING (TRUE)`, so a
+  pending or refused call-out would be on the whole floor's screen. It now
+  short-circuits `kind <> 'callout'` to TRUE — **byte-identical behaviour for
+  every row that exists today** — and otherwise needs the contest to be
+  `active`, or the caller to be an admin, the challenger, or invited.
+  `callout_invites` is a flat id array duplicating what is inside
+  `participant_ids`/`sides` precisely so a row-security check never has to walk
+  the side structure.
+- **The state only ever moves through two SECURITY DEFINER functions**, which
+  re-check the caller themselves (057/058's shape): `respond_to_callout` (only
+  someone actually invited may answer) and `approve_callout` (admin only).
+- **The approval gate is a SETTING, not a branch** —
+  `app_settings.callout_requires_approval`, seeded ON. "For now" means he will
+  want to loosen it. **A missing key reads TRUE**: the safe answer when nobody
+  has configured it keeps a human in the loop.
+- **`callout_rule` is the one piece of call-out logic that lives in SQL**,
+  because the RPC has to decide when to advance: `'all'` (a TEAM call-out needs
+  everyone — `squads` scores by side total, so 3v2 is a formality) or `'any2'`
+  (a free-for-all runs with whoever says yes). The SHAPE that picks the rule is
+  decided in the app, where the entrant types live.
+
+### Verified against a real Postgres, and the harness is committed
+
+`bash test/sql/run.sh` spins up a throwaway Postgres 16, loads the migrations
+069 depends on, applies it and runs **26 assertions**. Mutation-checked SIX
+ways — dropping the pending-state pin, the `created_by` pin or the `kind` pin
+from the WITH CHECK, reverting the read policy to `USING (TRUE)`, and removing
+the admin check or the invite check from the RPCs — each fails a NAMED test.
+
+- **069 DEPENDS ON 006** (`app_settings`) as well as 009 and 002/013. Found by
+  running it against an empty database, not by reading it.
+- **TWO TEST TRAPS, both of which gave a confident wrong answer first:**
+  - **An UPDATE inside a helper and a SELECT of its result cannot share one
+    statement.** The subquery reads the statement's snapshot, taken BEFORE the
+    function ran, so it sees the old value, the assertion raises, and the
+    UPDATE rolls back with it — which reads exactly like "the policy refused
+    the write". It cost a real debugging detour; the three compound assertions
+    are now split.
+  - **A mutation that fails to APPLY reports a full pass**, which is
+    indistinguishable from "this guard does not matter". One mutation's
+    quoting collided with the shell heredoc, printed `pass=26`, and nearly
+    banked a guard as unnecessary. Assert the mutation landed first.
+- Postgres refuses to run as root, so the runner starts the cluster as a
+  `pgtest` user, and it stops a previous instance BEFORE deleting the data
+  directory — removing it under a live postmaster leaves the port held and the
+  next start fails with no useful message.
+
+**Nothing in the app reads these columns yet** — this is the schema and its
+permissions, landed and proven first. 7a/7b/7d/7f are still to build.
+
 ## Competitions as TILES (Decision 7g, Jan 2027)
 
 Per Keaton, from three mocked shapes — he picked the one where **the prize is
