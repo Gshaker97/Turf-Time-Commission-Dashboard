@@ -1008,3 +1008,82 @@ Separate from the above, and not undone by it:
 - **"Baseline = company's cost basis" came off** the Dashboard's Revenue card: it
   explained the same word twice and made that card 60px taller than its
   neighbours.
+
+---
+
+# Decision 12 — Deals and Appointments
+
+The last two pages, and the two halves of the new Deals tab.
+
+| | Phone | Laptop | Chrome before the first row |
+|---|---|---|---|
+| **Deals** | 1,498px · 1.8 screens | 900px · 1 screen | **444px** of 900 |
+| **Appointments** (`/leads`) | 1,741px · 2.1 | 1,162px · 1.3 | **419px** of 900 |
+
+## 12a — Deals needs nothing
+
+The vertical-budget work already landed here: the four selects are folded behind
+a Filters button and the KPI cards carry the caption form. The remaining 444px is
+the price of a filter bar, a five-card KPI row and a tab row, and no block in it
+is wrong. **No changes proposed.** (It showed one deal when measured because the
+measurement ran on 1 January and MTD was a one-day range — not a fault.)
+
+The only change reaching this page is Decision 11's caption, on the Revenue and
+Avg deal cards.
+
+## 12b — Appointments: 419px of chrome becomes 178
+
+This page never got the treatment Deals had. Five changes:
+
+1. **The paragraph goes, because the table already says it.** The two-line
+   explanation under the title — "an appointment that RAN counts as an
+   estimate… deal counts and revenue always come from the Deals page" — is
+   exactly what the column sub-labels say where you read them: *"they booked
+   it"*, *"of those"*, *"another rep's"*. Prose explaining what the headers state
+   in place.
+2. **Three selects fold into one Filters button**, same as Deals. **The presets
+   stay visible** — they were put on screen deliberately and hiding them is a
+   change this project has already reverted once.
+3. **Import CSV moves into the `⋯`.** A rare admin action sitting at full button
+   weight above the data.
+4. **The feed warning becomes one line** with a link to where it is fixed.
+   **Kept, deliberately**: a standing alert was wrong on the Dashboard because
+   that page is a scoreboard — this is the page where a broken feed gets fixed,
+   so it belongs here. It just did not need a full-width block for one sentence.
+5. **List | By rep moves up beside the title**, because it is what the page *is*,
+   not a filter on it.
+
+**On a phone the six columns become rows**: Set · Ran · Closed on the row — the
+self-gen funnel, which is the question being asked — and the expand carries the
+rest.
+
+## 12c — The drill-down, which must survive intact
+
+Clicking a rep opens **their appointments**: Date · Customer · Role · Setter ·
+Closer · RepCard outcome. Three details earn their place and none may be lost in
+a restyle:
+
+- **The counterparty is what the eye lands on.** The viewed rep's own name is
+  MUTED on whichever side is theirs. You opened Conner's row; you know it is
+  Conner's. *Who ran it* is the question this board exists to answer.
+- **Another team renders as an amber chip** beside that person. A lead crossing
+  teams is the case that prompted the board.
+- **The outcome is RepCard's own wording** ("Signed Up", "No Showed"), not our
+  normalised status. Nothing links an appointment to a deal, so the rep's own
+  disposition is the honest version; a reconciliation would be fiction.
+
+**On a phone the expand holds BOTH** the leftover numbers (show rate, closing,
+and the leads group under its own divider) and the appointment list beneath, with
+the count in its heading. The laptop row already carries all six columns, so
+there the expand is purely the list. The live code already does this; the first
+mockup drew only the numbers half and was corrected.
+
+## Build items this pass produced (not design questions)
+
+| | Where |
+|---|---|
+| Top-bar user menu `w-48` overflows 17px at 390 | `Layout.jsx` — see Decision 10c |
+| Bottom nav needs 560px for an admin's ten items | fixed by the five-tab nav, Decision 1 |
+| `teamLabel(null)` returns the literal `'Team'` | `team.js:101`; `RepActivityTable.jsx:219` calls it unguarded while **line 265 in the same file guards it**. Fix the fallback to `'Unassigned'` — the word the rest of the site already uses — in the same pass as the `Team <surname>` convention |
+| "Deals Pipeline" → **Sold** | page title |
+| "Leads" → **Appointments** | page title and nav |
