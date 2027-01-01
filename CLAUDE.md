@@ -2996,6 +2996,79 @@ change.
   their recruits move with them? The chart renders either way. It matters the
   day recruiting starts paying.
 
+## The Dashboard rebuild (Decision 2, Jan 2027)
+
+Per Keaton, from an approved mockup. The page was **3,863px** with the teams it
+exists for starting at **1,889px**; it is now **~1,570px** at 1280 with the
+summary at the top. Order: **summary box → records → standings → team rows**,
+with the two charts behind a glyph.
+
+- **ONE SUMMARY BOX replaces the five KPI tiles AND the goal card.** Two cards
+  were answering one question — what the company sold, and whether that is
+  enough. Revenue is the headline; **total job price is its own SUB-LINE, never
+  a chip beside it** (per Keaton) so both figures carry their own label and
+  neither can be read as the other. Then the goal bar, the pace line, then
+  **six chips in two rows of three: Ran · Closed · Close% / Avg deal · Markup ·
+  Commission**.
+- **`closeRatio` IS THE SHARED DENOMINATOR RULE — the card calls the same
+  helper the table below it does**, and a REP scope reads its own side via
+  `closeRatioSide`. Rolling a second expression here is how the Dashboard and
+  Advanced stats came to print two different Close ratios for one person.
+- **AVG COMM % IS THE ONE FIGURE DELETED rather than relocated** (per Keaton:
+  "arent they the same thing?"). It is `repCommission ÷ baseline`; markup is
+  `(job − baseline) ÷ baseline` — the same quantity either side of deductions.
+  It goes because **Commission $ and Revenue are both on the card, so comm % is
+  one chip divided by another**, while markup is derivable from nothing else
+  there. `markupPct` is NOT on `totals` and is derived in the page.
+- **The month's revenue stays inside the goal**, and it is not a repeat of the
+  headline: the headline follows the DATE RANGE, the goal follows the MONTH, so
+  they coincide only on the default MTD preset. Avg job price rides under Avg
+  deal for the same reason — nothing is quietly lost.
+- **TEAM ROWS ARE `rank · name · ran · closed · % · revenue · trend`, and NO
+  ICONS** (per Keaton — icons are a rep-level thing and live on the team page).
+  `RowCells` replaced `StatCells` + `GoalCell`, so every row type in that table
+  changed together and the drilling, in-place team expansion, rep deal panels
+  and total row are untouched.
+  - **THE COST, stated because it is real: Markup, Commission, Goal and Set are
+    no longer side by side across teams.** They follow the SCOPE now — click a
+    team and the summary box's chips are that team's. Nothing is unreachable,
+    but comparing five teams' commission at a glance takes five clicks. The REP
+    LEADERBOARD below is untouched and keeps every column plus Copy table,
+    which is the board Keaton actually pastes into a meeting.
+  - **THE RED-FLAG FLOORS WERE KEPT, deliberately.** `perf_floors` is
+    admin-editable (Admin → Settings) and its ONLY surface was the Set column.
+    Dropping it would have left that panel driving nothing — the same silent
+    staleness as the `rep_goals` mirror. `flagSet` now colours the activity
+    cell, which is what the floor measures.
+- **The records strip lost its sub-text** (per Keaton: one line). The count is
+  already in the header, so "6 company · 6 team · 6 rep" only broke it down.
+- **Standings moved DOWN.** It used to lead the page, which put a board of
+  names above the company's own revenue. The full board is under Comps; this is
+  the teaser, and one engine is behind both.
+- **The charts are behind a bar-chart GLYPH beside the date pill** (per
+  Keaton — a glyph, not a worded button, so it does not compete with the pill).
+  They are the tallest blocks here and the least looked at, so closed by
+  default.
+
+**TWO FAULTS OF MINE, both caught before pushing and both worth remembering:**
+- **A `useMemo` placed after the `if (loading)` early return is React error
+  #310** ("more hooks than the previous render"), and the ErrorBoundary
+  swallows it into "Something broke on this page" — the page renders *nothing*,
+  with no `pageerror` for a probe to catch. Hooks go above every return.
+- **A JSX comment cannot be the expression inside `{cond && ( … )}`** — it
+  parses as two expressions. Put the comment above the condition.
+
+**PROBE TRAPS, two more in the same family as the rest of this file:**
+- **`innerText` UPPERCASES CSS-transformed text.** The `TH` class carries
+  `uppercase`, so a case-sensitive regex for "Ran · Closed · Close %" fails
+  against a header that is rendering perfectly. Fourth time this session.
+- **`document.documentElement.scrollHeight` DOES NOT GROW in this layout** —
+  the scroll container is inside it, so a page-height probe reads the viewport
+  height and a fully-rendered page looks empty. Measure `main`, and verify
+  block ORDER from `main.innerText` (which follows DOM order) rather than from
+  `getBoundingClientRect` on text matches, which happily finds the first
+  coincidental match at the top of the page.
+
 ## The leader's team page (`/team`, "My Team" under Card)
 
 Per Keaton, from an approved mockup. Kept SEPARATE from the Dashboard even

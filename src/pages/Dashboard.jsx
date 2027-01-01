@@ -163,44 +163,6 @@ function closeRatio(st, { isPerson = false, role = null } = {}) {
 }
 const pctOrDash = (v) => (v == null ? '—' : `${v.toFixed(0)}%`)
 
-// The numeric <td>s shared by a drill-table row and an expanded rep sub-row, so
-// the two always line up with the same header. (Revenue, Deals, Set, Close
-// ratio, Markup, Commission — the Goal cell is rendered by the caller since
-// its percentage depends on which goal applies.) Set = every appointment on
-// RepCard's calendar with a day and time, booked in range, any outcome.
-function StatCells({ st, prev, flagSet = false, bold = false, isPerson = false, role = null }) {
-  const base = bold ? 'font-bold text-bank-tx' : 'text-bank-mu'
-  const cr = closeRatio(st, { isPerson, role })
-  return (
-    <>
-      <td className={`${TD} text-bank-tx font-semibold`}>{fmt(st.revenue)}<Delta cur={st.revenue} prev={prev?.revenue} /></td>
-      <td className={`${TD} ${base}`}>{st.deals}<Delta cur={st.deals} prev={prev?.deals} /></td>
-      {/* THE SHOW RATE RIDES UNDER SET, the column it describes. It had no
-          surface at all after the Nov 14 column cut, so the only place a
-          no-show showed up was by quietly dragging the close ratio down —
-          which is how a team came to read 11% off 106 appointments it had
-          not run. Moving the close ratio onto held appointments without
-          printing this would DELETE that fact instead of relocating it. */}
-      <td className={`${TD} ${flagSet ? 'font-bold' : base}`} style={flagSet ? { color: NEG } : undefined}>
-        {st.set ?? 0}
-        {(st.set ?? 0) > 0 && <span className={TD_SUB}>{st.setRan ?? 0} ran{st.showRate != null ? ` · ${st.showRate.toFixed(0)}%` : ''}</span>}
-      </td>
-      <td className={`${TD} ${base}`}>{pctOrDash(cr.pct)}<span className={TD_SUB}>{cr.sub}</span></td>
-      <td className={`${TD} ${base}`}>{st.markupPct != null ? `${st.markupPct.toFixed(1)}%` : '—'}</td>
-      <td className={`${TD} ${base}`}>{fmt(st.commission)}</td>
-    </>
-  )
-}
-
-function GoalCell({ pct, bold = false }) {
-  return (
-    <td className={`${TD} ${bold ? 'font-bold' : ''}`}>
-      {pct == null ? <span className="text-bank-fa">—</span>
-        : <span style={{ color: goalTone(pct) }} className={pct >= 100 ? 'font-semibold' : ''}>{Math.round(pct)}%</span>}
-    </td>
-  )
-}
-
 // Phone view of one table row: the remaining columns as a small grid.
 function MobileStats({ st, prev, goalPct, flagSet, isPerson = false, role = null }) {
   const cr = closeRatio(st, { isPerson, role })
@@ -273,6 +235,34 @@ function GoalEditor({ editing, value, onChange, onBlur, onSave, onCancel, onRese
 // One figure in the summary box. The sub-line is optional and muted — it
 // carries the denominator ("12 of 19 held") or the secondary figure, which is
 // how avg job price and the close-ratio context survive the merge.
+// THE TEAM ROW, per Decision 2: rank, name, `ran · closed · %`, revenue,
+// trend arrow — and NO icons (per Keaton: icons are a rep-level thing, they
+// live on the team page). The eight-column grid it replaces put markup,
+// commission and goal side by side; those follow the SCOPE now, in the summary
+// box's chips, so clicking a team shows its own. `closeRatio` is the shared
+// denominator rule, the same one the card above uses.
+function RowCells({ st, prev, isPerson = false, role = null, bold = false, flagSet = false }) {
+  const cr = closeRatio(st, { isPerson, role })
+  const side = isPerson ? closeRatioSide(role, st) : 'setter'
+  const ran = side === 'closer' ? (st.ran ?? 0) : (st.setRan ?? 0)
+  const closed = side === 'closer' ? (st.closes ?? 0) : (st.deals ?? 0)
+  return (
+    <>
+      <td className="py-2 px-2 text-left">
+        <span className={`tabular-nums ${bold ? 'text-bank-tx font-semibold' : 'text-bank-mu'}`}
+          style={flagSet ? { color: NEG } : undefined}
+          title={flagSet ? 'Below the red-flag floor for appointments set' : undefined}>
+          {ran} ran · {closed} closed · {pctOrDash(cr.pct)}
+        </span>
+      </td>
+      <td className="py-2 px-2 text-right whitespace-nowrap">
+        <span className={`tabular-nums ${bold ? 'font-bold' : 'font-semibold'} text-bank-tx`}>{fmt(st.revenue)}</span>
+        <Delta cur={st.revenue} prev={prev?.revenue} />
+      </td>
+    </>
+  )
+}
+
 function SumChip({ label, value, sub }) {
   return (
     <div className="min-w-0">
@@ -1374,14 +1364,13 @@ export default function Dashboard() {
                   <thead>
                     <tr>
                       <th className={`${TH} text-left pr-2`}>{node.childKind}</th>
-                      {['Revenue','Deals','Set','Close ratio','Markup','Commission','Goal'].map(h =>
-                        <th key={h} className={`${TH} text-right px-2`}>{h}</th>)}
+                      <th className={`${TH} text-left px-2`}>Ran · Closed · Close %</th>
+                      <th className={`${TH} text-right px-2`}>Revenue</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {node.children.map(c => {
+                    {node.children.map((c, ci) => {
                       const st = c.stats
-                      const gp = childGoalPct(c)
                       const fl = c.kind === 'rep' ? repFlags(st, flagFloors) : {}
                       // Company-level team rows expand IN PLACE to show their reps,
                       // instead of re-scoping the whole page (per Keaton).
@@ -1396,6 +1385,7 @@ export default function Dashboard() {
                             : (c.drillable ? onClickUnlessSelecting(() => setScope({ level: c.kind, key: c.key })) : undefined)}
                           className={`border-t border-bank-line ${clickable ? 'cursor-pointer hover:bg-bank-raise' : ''}`}>
                           <td className="py-2 pr-2">
+                            <span className="text-[12px] font-bold text-bank-fa tabular-nums mr-2">{ci + 1}</span>
                             <span className={`font-semibold ${clickable ? 'text-bank-tx' : 'text-bank-mu'}`}>
                               {c.ghost && !isAdmin ? 'Hidden' : c.label}
                               {clickable && <span className="text-bank-gold-tx">{isTeamAcc ? (expanded ? ' ⌄' : ' ›') : ' ›'}</span>}
@@ -1403,14 +1393,11 @@ export default function Dashboard() {
                             {c.kind === 'rep' && <RosterTag repId={c.key} />}
                             {c.sub && <span className={TD_SUB}>{c.sub}</span>}
                           </td>
-                          <StatCells st={st} prev={c.prev} flagSet={!!fl.set} isPerson={c.kind === 'rep'} role={c.kind === 'rep' ? usersById[c.key]?.sales_role : null} />
-                          <GoalCell pct={gp} />
+                          <RowCells st={st} prev={c.prev} flagSet={!!fl.set} isPerson={c.kind === 'rep'} role={c.kind === 'rep' ? usersById[c.key]?.sales_role : null} />
                         </tr>
                         {isTeamAcc && expanded && teamRepRows(c.key).map(r => {
-                          const rg = repGoalMap[r.id]
-                          const rgp = rg ? (r.revenue / rg) * 100 : null
                           const repOpen = expandedReps.has(r.id)
-                          const drillColCount = 1 + 6 + 1
+                          const drillColCount = 3
                           return (
                             <Fragment key={`rep-${c.key}-${r.id}`}>
                             <tr
@@ -1420,8 +1407,7 @@ export default function Dashboard() {
                               <td className="py-2 pr-2 pl-7">
                                 <span className="text-bank-mu text-[13px]">{r.ghost && !isAdmin ? 'Hidden' : r.name}<span className="text-bank-gold-tx">{repOpen ? ' ⌄' : ' ›'}</span></span><RosterTag repId={r.id} />
                               </td>
-                              <StatCells st={r} prev={r.prev} isPerson role={usersById[r.id]?.sales_role} />
-                              <GoalCell pct={rgp} />
+                              <RowCells st={r} prev={r.prev} isPerson role={usersById[r.id]?.sales_role} />
                             </tr>
                             {repOpen && (
                               <tr style={{ background: 'var(--bg)' }}>
@@ -1438,8 +1424,7 @@ export default function Dashboard() {
                     })}
                     <tr className="border-t border-bank-line" style={{ background: 'var(--raise)' }}>
                       <td className="py-2 pr-2 font-bold text-bank-tx">{node.title}</td>
-                      <StatCells st={node.stats} prev={node.prev} bold isPerson={node.level === 'rep'} role={node.level === 'rep' ? usersById[scope.key]?.sales_role : null} />
-                      <GoalCell pct={nodeGoalPct} bold />
+                      <RowCells st={node.stats} prev={node.prev} bold isPerson={node.level === 'rep'} role={node.level === 'rep' ? usersById[scope.key]?.sales_role : null} />
                     </tr>
                   </tbody>
                 </table>
