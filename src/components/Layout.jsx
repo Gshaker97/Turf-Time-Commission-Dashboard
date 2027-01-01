@@ -3,8 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard, BarChart2, DollarSign,
   Eye, X,
-  Contact, Trophy,
-} from 'lucide-react'
+  Contact, Trophy, ShieldCheck } from 'lucide-react'
 import NavBar from './NavBar'
 import Notices from './Notices'
 import DialogHost from './DialogHost'
@@ -43,6 +42,10 @@ const NAV = [
     { to: '/myteam',      label: 'Bonus', team: true },
   ] },
   { key: 'comps',    to: '/competitions', icon: Trophy,          label: 'Competitions', short: 'Comps',    roles: ALL },
+  { key: 'admin',    to: '/admin',        icon: ShieldCheck,     label: 'Admin',        short: 'Admin',    roles: ['admin'], children: [
+    { to: '/admin',  label: 'Admin' },
+    { to: '/import', label: 'Import' },
+  ] },
 ]
 
 // Which children this viewer may actually see. The route guards in App.jsx are

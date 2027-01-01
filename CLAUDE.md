@@ -2996,6 +2996,39 @@ change.
   their recruits move with them? The chart renders either way. It matters the
   day recruiting starts paying.
 
+## Admin is a TAB for admins (Jan 2027) — reversing part of Decision 1
+
+Decision 1 folded **Admin + Import into the account menu**, per Keaton, to get
+the phone nav from ten items (560px on a 390px screen, needing a sideways
+swipe) down to five tabs. That was right for the rep nav and WRONG for Keaton,
+who reported it as **"I don't have an admin page anymore"**.
+
+**THE PAGE WAS NEVER GONE — it was behind a control that does not read as one
+on a phone.** On a laptop the account button renders "Keaton Shaker · Turf Time
+· KS ⌄", which is obviously a profile. At 390px it collapses to a bare
+**two-letter circle**, and he read it as a logo. Behind that circle was the
+ONLY route to Admin and Import. His words: "makes sense to have it tucked in
+there on the laptop, but the app version doesn't have a profile button".
+
+- **The fix is a SIXTH NAV ITEM gated to `roles: ['admin']`**, so a rep's and a
+  manager's nav is still the five we designed — it is a sixth tab only for the
+  people who can open it. Measured at 390px: **6 tabs × 65px, no overflow, no
+  clipped label**; reps and managers still measure 5 × 78px.
+- **The menu entries STAY.** This is a second door, not a move — Keaton likes
+  it tucked away on the laptop, and the sidebar there is icon-only so a sixth
+  icon costs nothing.
+- **It was NOT put in the top bar**, which was the obvious first idea. Both
+  side blocks of `NavBar` are `w-28 sm:w-48` and must stay EQUAL or the centred
+  `<h1>` stops being centred; at 390px the bell (44px) and the account button
+  (55px) already nearly fill 112px, so a third icon would have overflowed.
+- Mutation-checked: opening the tab to `ALL` fails the harness's "a rep and a
+  manager are offered no admin route ANYWHERE" assertion.
+
+**THE LESSON IS ABOUT THE PHONE, not about Admin.** A control whose only
+affordance is a person's initials is invisible on a phone. Before putting
+anything behind the account menu again, ask whether it is reachable by someone
+who has never been told where it is.
+
 ## The Dashboard rebuild (Decision 2, Jan 2027)
 
 Per Keaton, from an approved mockup. The page was **3,863px** with the teams it
