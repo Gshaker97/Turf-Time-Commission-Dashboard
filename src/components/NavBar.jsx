@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { LogOut, ChevronDown, Eye, ChevronRight, KeyRound, Check, Glasses, Bell } from 'lucide-react'
+import { useLocation, useNavigate, Link } from 'react-router-dom'
+import { LogOut, ChevronDown, Eye, ChevronRight, KeyRound, Check, Glasses, Bell, Lock, Upload, ShieldCheck } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { toast } from '../lib/toast'
 import { useSettings } from '../contexts/SettingsContext'
@@ -111,7 +111,13 @@ function NotificationBell() {
 
 export default function NavBar() {
   const { pathname } = useLocation()
-  const { realProfile, profile: effProfile, signOut, isPreviewMode, previewAs, clearPreview, changePassword, demoMode, viewAsUser } = useAuth()
+  const { realProfile, profile: effProfile, signOut, isPreviewMode, previewAs, clearPreview, changePassword, demoMode, viewAsUser, isAdmin: effAdmin } = useAuth()
+  // The admin section of this menu gates on the EFFECTIVE profile — the same
+  // one Guard in App.jsx uses — not on realProfile like the rest of the menu.
+  // An admin previewing as a rep would otherwise be offered links that redirect
+  // straight back to /dashboard. The rest of the menu deliberately shows the
+  // REAL profile, because that is how you get back out of preview.
+  const effRole = effProfile?.role
   const { siteName } = useSettings()
   useEffect(() => { document.title = siteName }, [siteName])
   const [open,        setOpen]        = useState(false)
@@ -221,6 +227,8 @@ export default function NavBar() {
         <NotificationBell />
         <button
           onClick={() => setOpen(v => !v)}
+          aria-label="Account menu"
+          aria-expanded={open}
           className="flex items-center gap-2.5 min-h-[44px] md:min-h-0 text-bank-mu hover:text-bank-tx transition-colors"
         >
           <div className="text-right hidden sm:block">
@@ -260,6 +268,30 @@ export default function NavBar() {
                 {profile?.role}
               </span>
             </div>
+
+            {/* ADMIN PAGES LIVE HERE, not in the tab bar. Ten flat nav entries
+                needed 560px in a 390px phone, so an admin had to swipe the bar
+                sideways to reach Admin at all. These three are used rarely and
+                by few people, which is exactly what a menu is for — and the
+                LOCK says "only available to us" (Keaton) rather than the item
+                simply not being there, which told nobody anything.
+                The ROUTES are still guarded in App.jsx; this is a label. */}
+            {(effAdmin || effRole === 'vp') && (
+              <div className="border-b border-bank-line pb-1 mb-1">
+                <p className="px-4 pt-1 pb-0.5 text-[13px] font-bold uppercase tracking-wider text-bank-fa">Admin</p>
+                {[
+                  { to: '/import', label: 'Import', Icon: Upload, show: effAdmin || effRole === 'vp' },
+                  { to: '/admin', label: 'Admin', Icon: ShieldCheck, show: effAdmin },
+                ].filter(i => i.show).map(({ to, label, Icon }) => (
+                  <Link key={to} to={to} onClick={() => setOpen(false)}
+                    className="w-full flex items-center justify-between gap-2 px-4 py-2 min-h-[44px] md:min-h-0 text-[13px] text-bank-mu hover:text-bank-tx hover:bg-bank-raise transition-colors"
+                  >
+                    <span className="flex items-center gap-2"><Icon size={14} />{label}</span>
+                    <Lock size={11} className="text-bank-fa" />
+                  </Link>
+                ))}
+              </div>
+            )}
 
             {/* View site as role — admin only. Permission preview for screen
                 sharing: you stay you, overrides/payroll/admin disappear. */}

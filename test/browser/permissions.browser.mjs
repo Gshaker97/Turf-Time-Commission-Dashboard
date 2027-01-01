@@ -30,6 +30,11 @@ const snap = () => {
     override: (text.match(/override/gi) || []).length,
     goalEditors: [...document.querySelectorAll('button,a')].filter(b => /edit goal/i.test(b.getAttribute('title') || '')).length,
     nav: [...document.querySelectorAll('nav a')].map(a => a.getAttribute('href')),
+    // EVERY link on the page, not just the nav's. Phase 2 moved Import and
+    // Admin into the user menu, so a nav-only check would now pass while the
+    // menu leaked them. This is the stronger question: is the link reachable
+    // at all?
+    hrefs: [...document.querySelectorAll('a[href]')].map(a => a.getAttribute('href')),
     money: /\$[\d,]+/.test(text),
   }
 }
@@ -48,6 +53,12 @@ test.before(async () => {
       await p.goto(BASE + r, { waitUntil: 'networkidle' }); await p.waitForTimeout(1500)
       seen[role][r] = await p.evaluate(snap)
     }
+    // The user menu holds the admin pages now, and it starts closed. The menu
+    // button is the last button in the top bar (the bell is the first).
+    await p.goto(BASE + '/dashboard', { waitUntil: 'networkidle' }); await p.waitForTimeout(1200)
+    await p.locator('button[aria-label="Account menu"]').click(); await p.waitForTimeout(500)
+    seen[role].MENU = await p.evaluate(() =>
+      [...document.querySelectorAll('a[href]')].map(a => a.getAttribute('href')))
     await p.close()
   }
 })
@@ -90,19 +101,37 @@ test('control: an admin reaches all four', () => {
 })
 
 // ── 3. The nav does not advertise what it cannot open ───────────────────────
-test('the nav offers a rep and a manager no admin route', () => {
+test('a rep and a manager are offered no admin route ANYWHERE on the page', () => {
+  // Phase 2 moved Import and Admin out of the tab bar and into the user menu,
+  // and Payroll into the Pay sub-nav. So this no longer asks "is it in the
+  // nav" — it asks "is the link reachable at all", with the menu OPEN. That is
+  // strictly stronger than what it replaced.
   for (const role of ['rep', 'manager']) {
-    const nav = seen[role]['/dashboard'].nav
-    assert.ok(nav.length > 0, `${role}: nav must render`)
+    assert.ok(seen[role]['/dashboard'].hrefs.length > 0, `${role}: links must render`)
+    assert.ok(seen[role].MENU.length > 0, `${role}: the menu must open`)
     for (const r of ['/payroll', '/import', '/admin']) {
-      assert.ok(!nav.includes(r), `${role}: nav must not list ${r}`)
+      assert.ok(!seen[role]['/dashboard'].hrefs.includes(r), `${role}: ${r} must not be linked on the page`)
+      assert.ok(!seen[role].MENU.includes(r), `${role}: ${r} must not be in the user menu`)
     }
   }
 })
 
-test('control: the admin nav lists all three', () => {
-  const nav = seen.admin['/dashboard'].nav
-  for (const r of ['/payroll', '/import', '/admin']) assert.ok(nav.includes(r), `admin nav must list ${r}`)
+test('control: an admin can reach all three — Payroll in the sub-nav, Import and Admin in the menu', () => {
+  // Without this the test above could pass because the links left the app.
+  assert.ok(seen.admin['/commissions'].hrefs.includes('/payroll'),
+    'admin: Payroll must be offered in the Pay sub-nav')
+  for (const r of ['/import', '/admin']) {
+    assert.ok(seen.admin.MENU.includes(r), `admin: ${r} must be in the user menu`)
+  }
+})
+
+test('the Pipeline tab offers both its pages, to everyone', () => {
+  // The five-tab nav is only honest if a tab actually reaches its children.
+  for (const role of Object.keys(WHO)) {
+    const h = seen[role]['/deals'].hrefs
+    assert.ok(h.includes('/deals') && h.includes('/leads'),
+      `${role}: the Pipeline sub-nav must offer both Appointments and Deals`)
+  }
 })
 
 // ── 4. Editing the company goal is admin-only ───────────────────────────────

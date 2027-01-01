@@ -2,8 +2,8 @@ import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard, BarChart2, DollarSign,
-  ShieldCheck, Eye, X,
-  Contact, Wallet, Trophy, Upload, CalendarCheck, Users,
+  Eye, X, Lock,
+  Contact, Trophy,
 } from 'lucide-react'
 import NavBar from './NavBar'
 import Notices from './Notices'
@@ -12,25 +12,60 @@ import ErrorBoundary from './ErrorBoundary'
 import { useAuth } from '../contexts/AuthContext'
 import { fetchMyTeams } from '../lib/db'
 
+const ALL = ['rep', 'manager', 'director', 'vp', 'admin']
+
+// FIVE TABS, each a GROUP of one or more pages. Ten flat entries needed 560px
+// of bottom bar (10 x the 56px touch minimum) in a 390px phone, so an admin had
+// to SWIPE THE NAV SIDEWAYS to reach Admin. Five groups need 280px and fit.
+//
+// A group's label never repeats a child's: the tab is "Pipeline" and its
+// children are Appointments and Deals, because a parent and a child must not
+// name the same concept (Decision 13 — the third time that trap has been fixed
+// in this codebase). Admin and Import moved into the user menu in NavBar.
 const NAV = [
-  // MY CARD — the rep's own page, and the default landing spot. Renamed from
-  // "Home" (per Keaton) with an id-card icon: the product already called it
-  // "My card" in the admin dropdown and on the Share button.
-  { to: '/home',        icon: Contact,         label: 'My Card',     short: 'Card',    roles: ['rep','manager','director','vp','admin'] },
-  { to: '/dashboard',   icon: LayoutDashboard, label: 'Dashboard',   short: 'Stats',   roles: ['rep','manager','director','vp','admin'] },
-  { to: '/deals',       icon: BarChart2,       label: 'Deals',       short: 'Deals',   roles: ['rep','manager','director','vp','admin'] },
-  { to: '/leads',       icon: CalendarCheck,   label: 'Appointments', short: 'Appts',  roles: ['rep','manager','director','vp','admin'] },
-  { to: '/commissions', icon: DollarSign,      label: 'Commissions', short: 'Pay',     roles: ['rep','manager','director','vp','admin'] },
-  { to: '/competitions',icon: Trophy,          label: 'Competitions',short: 'Comps',   roles: ['rep','manager','director','vp','admin'] },
-  { to: '/payroll',     icon: Wallet,          label: 'Payroll',     short: 'Payroll', roles: ['vp','admin'] },
-  { to: '/import',      icon: Upload,          label: 'Import',      short: 'Import',  roles: ['vp','admin'] },
-  { to: '/admin',       icon: ShieldCheck,     label: 'Admin',       short: 'Admin',   roles: ['admin'] },
+  { key: 'card',     to: '/home',         icon: Contact,         label: 'My Card',      short: 'Card',     roles: ALL },
+  { key: 'stats',    to: '/dashboard',    icon: LayoutDashboard, label: 'Dashboard',    short: 'Stats',    roles: ALL },
+  { key: 'pipeline', to: '/deals',        icon: BarChart2,       label: 'Pipeline',     short: 'Pipeline', roles: ALL, children: [
+    { to: '/leads', label: 'Appointments' },
+    { to: '/deals', label: 'Deals' },
+  ] },
+  { key: 'pay',      to: '/commissions',  icon: DollarSign,      label: 'Pay',          short: 'Pay',      roles: ALL, children: [
+    { to: '/commissions', label: 'Commissions' },
+    // Payroll is vp/admin — the lock says so rather than the item simply not
+    // being there, which is what Keaton asked for. The ROUTE is still guarded
+    // in App.jsx; this list is a label, never the gate.
+    { to: '/payroll',     label: 'Payroll', roles: ['vp', 'admin'], locked: true },
+    // Bonus is data-driven (a pod lead is a plain rep), so it cannot be a role
+    // rule — `canSeeTeam` decides it.
+    { to: '/myteam',      label: 'Bonus', team: true },
+  ] },
+  { key: 'comps',    to: '/competitions', icon: Trophy,          label: 'Competitions', short: 'Comps',    roles: ALL },
 ]
 
-// "My Team" — the private team-bonus view. Shown only to a sales-team LEAD or an
-// admin, which is data-driven (a lead is a plain rep), so it can't live in the
-// role-based NAV list above.
-const MY_TEAM_NAV = { to: '/myteam', icon: Users, label: 'Bonus', short: 'Bonus' }
+// Which children this viewer may actually see. The route guards in App.jsx are
+// the real gate; this only decides what is OFFERED, so the two must agree or
+// the nav advertises a page that redirects.
+const visibleKids = (group, roles, canSeeTeam) =>
+  (group.children || []).filter(c =>
+    (!c.roles || c.roles.some(r => roles.includes(r))) &&
+    (!c.team || canSeeTeam))
+
+// Clicking a tab lands on the group's OWN `to` — its default page — and falls
+// back to the first page the viewer can actually see. The two differ on
+// purpose: Pipeline lists Appointments first because that is the order the
+// funnel runs in, but Deals is the page people actually open, so that is where
+// the tab lands. The fallback matters for a viewer who cannot see the default.
+const groupHome = (group, roles, canSeeTeam) => {
+  const kids = visibleKids(group, roles, canSeeTeam)
+  if (!kids.length) return group.to
+  return kids.some(c => c.to === group.to) ? group.to : kids[0].to
+}
+
+// A tab is active when the current page is the tab itself OR any of its
+// children. NavLink's own isActive only matches its own `to`, so it cannot
+// light "Pipeline" while you are on /leads.
+const groupHolds = (group, pathname) =>
+  group.to === pathname || (group.children || []).some(c => c.to === pathname)
 
 export default function Layout() {
   // The window must not scroll while the shell is mounted (see h-dvh below).
@@ -54,12 +89,13 @@ export default function Layout() {
 
   // Admin-flag users see admin-gated nav items in addition to their title's.
   const effectiveRoles = isAdmin ? [role, 'admin'] : [role]
+  const seeTeam = isAdmin || canSeeTeam
   const items = NAV.filter(n => n.roles.some(r => effectiveRoles.includes(r)))
-  // Bonus sits right after Dashboard (before Deals), not at the end.
-  if (isAdmin || canSeeTeam) {
-    const dash = items.findIndex(n => n.to === '/dashboard')
-    items.splice(dash >= 0 ? dash + 1 : items.length, 0, MY_TEAM_NAV)
-  }
+  // The sub-nav only appears where there is a genuine choice: one visible page
+  // under a tab is not a choice, it is the tab.
+  const active = items.find(n => groupHolds(n, pathname))
+  const kids = active ? visibleKids(active, effectiveRoles, seeTeam) : []
+  const subNav = kids.length > 1 ? kids : []
 
   return (
     // h-dvh, not h-screen: on a phone, 100vh is the viewport WITH the browser
@@ -121,29 +157,30 @@ export default function Layout() {
             style={{ background: 'var(--side)', borderRight: '1px solid var(--line)' }}
           >
             <nav className="px-2 group-hover:px-3 space-y-0.5 flex-1">
-              {items.map(({ to, icon: Icon, label }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  title={label}
-                  className={({ isActive }) =>
-                    `flex items-center gap-3 px-2 group-hover:px-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors
-                     justify-center group-hover:justify-start ${
-                      isActive
-                        ? 'bg-[rgba(191,164,108,0.12)] text-bank-gold-tx border border-[rgba(191,164,108,0.30)]'
-                        : 'text-bank-mu hover:text-bank-tx hover:bg-bank-raise border border-transparent'
-                    }`
-                  }
-                >
-                  {({ isActive }) => (
-                    <>
-                      <Icon size={18} strokeWidth={isActive ? 2.5 : 1.5}
-                        className={isActive ? 'text-bank-gold-tx flex-shrink-0' : 'text-bank-fa flex-shrink-0'} />
-                      <span className="hidden group-hover:inline whitespace-nowrap">{label}</span>
-                    </>
-                  )}
-                </NavLink>
-              ))}
+              {/* Active state is the GROUP's, not the link's: NavLink's own
+                  isActive matches only its own `to`, so it could never light
+                  Pipeline while you are on /leads. */}
+              {items.map(n => {
+                const { icon: Icon, label } = n
+                const on = groupHolds(n, pathname)
+                return (
+                  <NavLink
+                    key={n.key}
+                    to={groupHome(n, effectiveRoles, seeTeam)}
+                    title={label}
+                    className={`flex items-center gap-3 px-2 group-hover:px-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors
+                       justify-center group-hover:justify-start ${
+                        on
+                          ? 'bg-[rgba(191,164,108,0.12)] text-bank-gold-tx border border-[rgba(191,164,108,0.30)]'
+                          : 'text-bank-mu hover:text-bank-tx hover:bg-bank-raise border border-transparent'
+                      }`}
+                  >
+                    <Icon size={18} strokeWidth={on ? 2.5 : 1.5}
+                      className={on ? 'text-bank-gold-tx flex-shrink-0' : 'text-bank-fa flex-shrink-0'} />
+                    <span className="hidden group-hover:inline whitespace-nowrap">{label}</span>
+                  </NavLink>
+                )
+              })}
             </nav>
 
             {/* Role badge — dot when collapsed, full text on hover */}
@@ -166,6 +203,29 @@ export default function Layout() {
               <div className="w-6 h-6 border-2 border-bank-line border-t-bank-mu rounded-full animate-spin" />
             </div>
           }>
+            {/* The tab's pages. Rendered only where there is a real choice —
+                one visible page under a tab is not a choice, it is the tab. */}
+            {subNav.length > 1 && (
+              <div className="flex items-center gap-1 mb-3 md:mb-4 p-1 rounded-xl w-fit max-w-full overflow-x-auto"
+                style={{ background: 'var(--raise)' }}>
+                {subNav.map(c => {
+                  const on = c.to === pathname
+                  return (
+                    <NavLink key={c.to} to={c.to}
+                      className={`flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] md:min-h-0 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-colors ${
+                        on ? 'text-bank-gold-tx' : 'text-bank-fa hover:text-bank-tx'
+                      }`}
+                      style={on ? { background: 'rgba(191,164,108,0.16)' } : undefined}>
+                      {c.label}
+                      {/* The lock says "this one is only yours", which is what
+                          was asked for — an item that simply vanished told a
+                          non-admin nothing, and told an admin nothing either. */}
+                      {c.locked && <Lock size={11} className="text-bank-fa flex-shrink-0" />}
+                    </NavLink>
+                  )
+                })}
+              </div>
+            )}
             <ErrorBoundary key={pathname}>
               <Outlet />
             </ErrorBoundary>
@@ -184,24 +244,22 @@ export default function Layout() {
           paddingBottom: 'env(safe-area-inset-bottom)',
         }}
       >
-        {items.map(({ to, icon: Icon, label, short }) => (
-          <NavLink
-            key={to}
-            to={to}
-            className={({ isActive }) =>
-              `flex flex-col items-center justify-center gap-1 py-2 flex-1 min-w-[56px] min-h-[44px] transition-colors ${
-                isActive ? 'text-bank-gold-tx' : 'text-bank-fa'
-              }`
-            }
-          >
-            {({ isActive }) => (
-              <>
-                <Icon size={22} strokeWidth={isActive ? 2.5 : 1.5} />
-                <span className="text-[13px] font-medium leading-none">{short}</span>
-              </>
-            )}
-          </NavLink>
-        ))}
+        {items.map(n => {
+          const { icon: Icon, short } = n
+          const on = groupHolds(n, pathname)
+          return (
+            <NavLink
+              key={n.key}
+              to={groupHome(n, effectiveRoles, seeTeam)}
+              className={`flex flex-col items-center justify-center gap-1 py-2 flex-1 min-w-[56px] min-h-[44px] transition-colors ${
+                on ? 'text-bank-gold-tx' : 'text-bank-fa'
+              }`}
+            >
+              <Icon size={22} strokeWidth={on ? 2.5 : 1.5} />
+              <span className="text-[13px] font-medium leading-none">{short}</span>
+            </NavLink>
+          )
+        })}
       </nav>
 
     </div>
