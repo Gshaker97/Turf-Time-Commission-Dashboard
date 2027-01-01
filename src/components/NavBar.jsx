@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { useLocation, useNavigate, Link } from 'react-router-dom'
-import { LogOut, ChevronDown, Eye, ChevronRight, KeyRound, Check, Glasses, Bell, Lock, Upload, ShieldCheck } from 'lucide-react'
+import { LogOut, ChevronDown, Eye, ChevronRight, KeyRound, Check, Glasses, Bell, Upload, ShieldCheck } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { toast } from '../lib/toast'
 import { useSettings } from '../contexts/SettingsContext'
@@ -287,7 +287,8 @@ export default function NavBar() {
                     className="w-full flex items-center justify-between gap-2 px-4 py-2 min-h-[44px] md:min-h-0 text-[13px] text-bank-mu hover:text-bank-tx hover:bg-bank-raise transition-colors"
                   >
                     <span className="flex items-center gap-2"><Icon size={14} />{label}</span>
-                    <Lock size={11} className="text-bank-fa" />
+                    <span className="text-[9px] font-bold uppercase tracking-wider px-1 py-0.5 rounded"
+                      style={{ background: 'var(--raise)', color: 'var(--fa)' }}>admin</span>
                   </Link>
                 ))}
               </div>

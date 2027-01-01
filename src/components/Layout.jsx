@@ -2,7 +2,7 @@ import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard, BarChart2, DollarSign,
-  Eye, X, Lock,
+  Eye, X,
   Contact, Trophy,
 } from 'lucide-react'
 import NavBar from './NavBar'
@@ -217,10 +217,14 @@ export default function Layout() {
                       }`}
                       style={on ? { background: 'rgba(191,164,108,0.16)' } : undefined}>
                       {c.label}
-                      {/* The lock says "this one is only yours", which is what
-                          was asked for — an item that simply vanished told a
-                          non-admin nothing, and told an admin nothing either. */}
-                      {c.locked && <Lock size={11} className="text-bank-fa flex-shrink-0" />}
+                      {/* The WORD, not a lock (Keaton). A lock conventionally
+                          means "you cannot open this", and these are precisely
+                          the things only he CAN open — so the icon says the
+                          opposite of what is true. The word is unambiguous. */}
+                      {c.locked && (
+                        <span className="text-[9px] font-bold uppercase tracking-wider px-1 py-0.5 rounded flex-shrink-0"
+                          style={{ background: 'var(--card)', color: 'var(--fa)' }}>admin</span>
+                      )}
                     </NavLink>
                   )
                 })}
