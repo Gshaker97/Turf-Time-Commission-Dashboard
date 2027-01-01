@@ -15,6 +15,8 @@
 // ============================================================
 import { fmt, isCanceled, isHidden, countsInTotals } from './commission.js'
 import { teamOfSale, teamLabel, headIdSet, countsInHeadcount, saleOwnerId } from './team.js'
+import { repActivity } from './repActivity.js'
+import { rateOrNull } from './rate.js'
 
 export const COMP_TYPES = [
   { key: 'individual', label: 'Individual' },
@@ -48,9 +50,42 @@ export const ORG_ENTRANT_ID = 'org'
 // A per-rep-average contest: scores are "metric ÷ reps", not raw totals.
 export const perRepComp = (comp) => comp?.type === 'team_avg'
 export const COMP_METRICS = [
-  { key: 'revenue', label: 'Revenue (baseline)' },
-  { key: 'deals',   label: 'Deals closed' },
+  { key: 'revenue',     label: 'Revenue (baseline)' },
+  { key: 'deals',       label: 'Deals closed' },
+  { key: 'appts_set',   label: 'Appointments set' },
+  { key: 'appts_ran',   label: 'Appointments ran' },
+  { key: 'close_ratio', label: 'Close ratio (deals ÷ appointments held)' },
+  { key: 'show_rate',   label: 'Show rate (held ÷ booked)' },
 ]
+
+// ── APPOINTMENT METRICS (Decision 7e) ──────────────────────────────────────
+// Keaton picked four of the six proposed and rejected markup and commission
+// earned ("No on the mark up and commission earned. The rest are good"). That
+// rejection collapsed the scope usefully: every survivor is appointment-side,
+// so this is ONE change — the scorers learn to read `leads` — and four metrics
+// fall out of it.
+//
+// THE DEFINITIONS ARE NOT NEW AND MUST NOT BE. `repActivity` already computes
+// set / ran / closed per rep, carrying the two appointment dates (051), the
+// ignored-row rule (049) and the cross-source blanking rule, and it is the
+// engine My Card and the Leads by-rep board already share. A third definition
+// of "ran" living in this file is the exact fault this project has paid for
+// twice — once when "Set" meant deals on one page and appointments on another,
+// and once when one person's Close ratio read two different numbers on two
+// screens. So this routes to that engine; it does not re-derive anything.
+//
+// The two DENOMINATORS are the ones the Dashboard settled on, the second of
+// them twice: a close ratio divides by appointments that were HELD, never by
+// appointments booked, because a no-show is a setting problem and must never
+// drag a closing rate down. Setting quality has its own metric — the show rate.
+const APPT_SPECS = {
+  appts_set:   { field: 'set' },                 // credited on the day it was BOOKED
+  appts_ran:   { field: 'ran' },                 // credited on the day it HAPPENED
+  show_rate:   { num: 'ran',    den: 'set' },    // of what they booked, how much ran
+  close_ratio: { num: 'closed', den: 'ran' },    // deals over appointments HELD
+}
+export const isApptMetric = (k) => !!APPT_SPECS[k]
+export const isRateMetric = (k) => !!APPT_SPECS[k]?.num
 export const COMP_GOAL_MODES = [
   { key: 'race',   label: 'Race — highest score wins' },
   { key: 'target', label: 'Target — reach a number to earn it' },
@@ -148,6 +183,22 @@ export function creditCloserShare(comp) {
 }
 
 export const typeLabel    = (k) => COMP_TYPES.find(t => t.key === k)?.label   ?? k
+// THE DENOMINATOR IS NAMED, always. That is the whole lesson from the
+// Dashboard's close ratio: a team once read "11% · 12 of 106 set" having never
+// run 106 appointments. A bare percentage hides which population it came from.
+export function rateSub(entry, comp) {
+  if (!isRateMetric(comp?.metric)) return ''
+  const den = Number(entry?.den) || 0
+  const num = Number(entry?.num) || 0
+  const noun = comp.metric === 'close_ratio' ? 'held' : 'booked'
+  const floor = Number(comp.exclusions?.min_volume) || 0
+  // Below the floor the row scores nothing, so it must say so rather than
+  // print a 0% that looks like a real result.
+  if (entry?.belowFloor) return `${den} of ${floor} ${noun} needed`
+  if (!den) return `nothing ${noun}`
+  return `${num} of ${den} ${noun}`
+}
+
 export const metricLabel  = (k) => COMP_METRICS.find(m => m.key === k)?.label ?? k
 export const creditLabel  = (k) => COMP_CREDIT_MODES.find(c => c.key === k)?.label ?? 'Setter & closer'
 export const goalModeLabel = (k) => COMP_GOAL_MODES.find(g => g.key === k)?.label ?? 'Race'
@@ -155,8 +206,13 @@ export const goalModeLabel = (k) => COMP_GOAL_MODES.find(g => g.key === k)?.labe
 // score of a Team Average contest, or its goal target.
 export const fmtScore = (value, metric, perRep = false) => {
   const v = Number(value) || 0
-  const base = metric === 'deals'
-    ? `${Number.isInteger(v) ? v : v.toFixed(1)} deal${v === 1 ? '' : 's'}`
+  const n = Number.isInteger(v) ? v : v.toFixed(1)
+  const base = isRateMetric(metric)
+    ? `${Math.round(v)}%`
+    : metric === 'appts_set' || metric === 'appts_ran'
+    ? `${n} appointment${v === 1 ? '' : 's'}`
+    : metric === 'deals'
+    ? `${n} deal${v === 1 ? '' : 's'}`
     : fmt(v)
   return perRep ? `${base} / rep` : base
 }
@@ -687,6 +743,76 @@ export function competitionStatus(comp, todayISO) {
 // opts.hiddenIds: entrant ids to drop from the displayed standings (ghost users
 // for non-admins). Their deals still feed team scores — only their own row is
 // removed, then ranks are renumbered.
+// ── Scoring an APPOINTMENT metric ─────────────────────────────────────────
+// One repActivity run per standings build, windowed to the competition (or to
+// the displayed ROUND, since the page passes the displayed comp). Entrants then
+// read their own members off it.
+function apptContext(comp, deals, users, opts) {
+  const rows = repActivity(opts.leads || [], deals, {
+    users, from: comp.start_date, to: comp.end_date,
+  }).rows
+  return {
+    spec: APPT_SPECS[comp.metric],
+    byRep: new Map(rows.map(r => [r.id, r])),
+    teamCtx: opts.teamCtx,
+  }
+}
+
+// Which people an entrant is. Each branch mirrors that type's DEAL scorer, so
+// an appointment contest groups people the same way a deal contest does — the
+// legacy `team` type by raw manager_id, a squad by `personInSide`.
+function apptMembers(entrant, comp, users, teamCtx) {
+  if (comp.type === 'org') return users.map(u => u.id)
+  if (comp.type === 'team' || comp.type === 'team_avg')
+    return [entrant.id, ...users.filter(u => u.manager_id === entrant.id).map(u => u.id)]
+  if (comp.type === 'squads') {
+    const side = (comp.sides || []).find(s => s.id === entrant.id) || {}
+    return users.filter(u => personInSide(u.id, comp.end_date, side, teamCtx)).map(u => u.id)
+  }
+  return [entrant.id]
+}
+
+function apptScore(entrant, comp, ctx, users, deals) {
+  const { spec, byRep } = ctx
+  const ids = apptMembers(entrant, comp, users, ctx.teamCtx)
+  let count = 0, num = 0, den = 0
+  for (const id of ids) {
+    const r = byRep.get(id)
+    if (!r) continue
+    if (spec.field) count += Number(r[spec.field]) || 0
+    else { num += Number(r[spec.num]) || 0; den += Number(r[spec.den]) || 0 }
+  }
+
+  // A COUNT. Team Average divides it by the SAME roster the deal scorer uses,
+  // so the "÷ N reps" a card prints is one number with one definition.
+  if (spec.field) {
+    if (comp.type === 'team_avg') {
+      const roster = teamAvgRoster(entrant.id, deals, users, comp, ctx.teamCtx)
+      const n = roster.length || 1
+      return { score: count / n, revenue: 0, total: count, count: roster.length }
+    }
+    return { score: count, revenue: 0 }
+  }
+
+  // A RATE. Computed from the SUMS, never averaged from the rows — averaging
+  // two reps' rates weights a rep with two appointments as heavily as one with
+  // forty, which is a different number and is wrong.
+  //
+  // THE VOLUME FLOOR is what makes a rate safe to score at all: without one, a
+  // rep who runs a single appointment and closes it has a 100% close rate and
+  // wins the contest. It lives in `exclusions` (migration 069), which is why
+  // that page had to exist before rates could be offered.
+  const floor = Number(comp.exclusions?.min_volume) || 0
+  if (floor > 0 && den < floor) return { score: 0, revenue: 0, num, den, belowFloor: true }
+
+  // rateOrNull is THE cross-source rule: over 100% and a zero denominator both
+  // read as "this cannot be read as a rate". A null cannot be ranked, so it
+  // scores 0 and the row carries the reason rather than stating a false number.
+  const pct = rateOrNull(num, den)
+  if (pct == null) return { score: 0, revenue: 0, num, den, rateUnreadable: den > 0 }
+  return { score: Math.round(pct), revenue: 0, num, den }
+}
+
 export function competitionStandings(comp, deals = [], users = [], opts = {}) {
   const nameOf = (id) => users.find(u => u.id === id)?.name ?? '—'
   const hidden = opts.hiddenIds
@@ -712,7 +838,10 @@ export function competitionStandings(comp, deals = [], users = [], opts = {}) {
   // ONE scorer call, parameterised by the competition — so the second metric a
   // mixed locker needs is the SAME engine run again with `metric` swapped,
   // never a second definition of scoring that could drift from this one.
-  const runScore = (e, c) => c.type === 'org'
+  const apptCtx = isApptMetric(comp.metric) ? apptContext(comp, deals, users, opts) : null
+  const runScore = (e, c) => apptCtx && isApptMetric(c.metric)
+    ? apptScore(e, c, apptCtx, users, deals)
+    : c.type === 'org'
     ? orgScore(deals, c)
     : c.type === 'team'
     ? teamScore(e.id, deals, users, c)
@@ -746,7 +875,11 @@ export function competitionStandings(comp, deals = [], users = [], opts = {}) {
       // Average entries also carry the raw total and head count so the page
       // can show "12 deals ÷ 4 reps" under the average.
       return { ...e, score, revenue: computed.revenue, manual: hasManual,
-               total: computed.total, count: computed.count, scores }
+               total: computed.total, count: computed.count, scores,
+               // A rate carries its own numerator and denominator so a card can
+               // print "2 of 3 held", and the reason it is unreadable or unscored.
+               num: computed.num, den: computed.den,
+               belowFloor: computed.belowFloor, rateUnreadable: computed.rateUnreadable }
     })
     .sort((a, b) => b.score - a.score)
     .map((e, i) => {

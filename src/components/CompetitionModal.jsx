@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { X, Plus, Trash2, Search, ChevronUp, ChevronDown } from 'lucide-react'
-import { COMP_TYPES, COMP_METRICS, COMP_GOAL_MODES, COMP_CREDIT_MODES, teamAvgRoster } from '../utils/competition'
+import { COMP_TYPES, COMP_METRICS, COMP_GOAL_MODES, COMP_CREDIT_MODES, teamAvgRoster, isApptMetric, isRateMetric } from '../utils/competition'
 import { headIdSet, teamLabel, teamKeyFor, isFlex, isAway } from '../utils/team'
 import { weeksInRange } from '../utils/dateRanges'
 import { fileToPrizePhoto } from '../utils/prizePhoto'
@@ -92,7 +92,20 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
   // "highest score wins" against yourself is not a contest. So the Goal list
   // drops it here rather than offering a mode that can only ever read as a
   // bug once it's saved.
-  const goalModes = isOrg ? COMP_GOAL_MODES.filter(g => g.key !== 'race') : COMP_GOAL_MODES
+  const isAppt = isApptMetric(form.metric)
+  const isRate = isRateMetric(form.metric)
+  // Switching TO an appointment metric drops a prize ladder, for the reason
+  // above. Everything else about the contest is kept.
+  const changeMetric = (m) => {
+    setForm(f => ({
+      ...f,
+      metric: m,
+      goal_mode: isApptMetric(m) && f.goal_mode === 'locker' ? 'race' : f.goal_mode,
+      tiers: isApptMetric(m) ? [] : f.tiers,
+    }))
+  }
+  const goalModes = (isOrg ? COMP_GOAL_MODES.filter(g => g.key !== 'race') : COMP_GOAL_MODES)
+    .filter(g => !(isAppt && g.key === 'locker'))
   // Team Average picks from every team head (incl. a director with directs,
   // same rule as the People chart); the older 'team' type keeps managers only.
   const pickBase = isTeamAvg ? teamHeads : form.type === 'team' ? managers : sellers
@@ -395,7 +408,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
               </Sel>
             </Field>
             <Field label="Metric">
-              <Sel value={form.metric} onChange={e => set('metric', e.target.value)}>
+              <Sel value={form.metric} onChange={e => changeMetric(e.target.value)}>
                 {COMP_METRICS.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
               </Sel>
             </Field>
@@ -415,12 +428,16 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
               </Sel>
             </Field>
             {form.goal_mode === 'target' && (
-              <Field label={isTeamAvg
+              <Field label={isRate
+                ? `Target (${form.metric === 'close_ratio' ? 'close ratio' : 'show rate'} %)`
+                : isAppt
+                ? (isTeamAvg ? 'Target (avg appointments per rep)' : 'Target (appointments)')
+                : isTeamAvg
                 ? (form.metric === 'deals' ? 'Target (avg deals per rep)' : 'Target (avg $ baseline per rep)')
                 : (form.metric === 'deals' ? 'Target (deals)' : 'Target ($ baseline)')}>
                 <Inp type="number" step="any" min="0" value={form.goal_target}
                   onChange={e => set('goal_target', e.target.value)}
-                  placeholder={isTeamAvg ? (form.metric === 'deals' ? 'e.g. 4' : 'e.g. 25000') : (form.metric === 'deals' ? 'e.g. 20' : 'e.g. 100000')} />
+                  placeholder={isRate ? 'e.g. 40' : isAppt ? 'e.g. 60' : isTeamAvg ? (form.metric === 'deals' ? 'e.g. 4' : 'e.g. 25000') : (form.metric === 'deals' ? 'e.g. 20' : 'e.g. 100000')} />
               </Field>
             )}
           </div>

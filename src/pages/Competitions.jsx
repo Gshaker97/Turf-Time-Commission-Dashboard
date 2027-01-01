@@ -7,14 +7,14 @@ import {
 import { format } from 'date-fns'
 import { toPng, toBlob } from 'html-to-image'
 import { useAuth } from '../contexts/AuthContext'
-import { fetchCompetitions, fetchCompanyDeals, fetchUsers, fetchTeamChanges, insertCompetition, updateCompetition, deleteCompetition, updateDeal } from '../lib/db'
+import { fetchCompetitions, fetchCompanyDeals, fetchUsers, fetchTeamChanges, fetchLeads, insertCompetition, updateCompetition, deleteCompetition, updateDeal } from '../lib/db'
 import { copyTable } from '../lib/clipboard'
 import {
   competitionStandings, competitionStatus, competitionEntryDeals,
   compRounds, roundStatus, roundStandings, roundWinner,
   typeLabel, metricLabel, creditLabel, fmtScore, perRepComp,
   isLocker, compTiers, compCountdown, standingsMovement, compPace, myEntryMatcher,
-  isOrgGoal, orgContributors, compDateRange,
+  isOrgGoal, orgContributors, compDateRange, isRateMetric, rateSub,
 } from '../utils/competition'
 import { headIdSet, teamKeyFor, buildChangesByProfile } from '../utils/team'
 import { fmt } from '../utils/commission'
@@ -62,6 +62,9 @@ function scoreParts(e, comp) {
   let sub = ''
   if (perRep) {
     if (!e.manual) sub = `${fmtScore(e.total, comp.metric)} ÷ ${e.count} rep${e.count === 1 ? '' : 's'}`
+  } else if (isRateMetric(comp.metric)) {
+    // A rate's second figure is the counts behind it, never money.
+    sub = rateSub(e, comp)
   } else if (comp.metric === 'deals' && e.revenue > 0) {
     sub = fmt(e.revenue)
   }
@@ -721,7 +724,7 @@ function Contributors({ comp, deals, users, opts, open, onToggle }) {
   )
 }
 
-function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, teamCtx, onEdit, onDelete, onExport, onCopy, onRoundWinner, onToggleComp, copied, exporting, wide = false, canFeature = false, featured = false, onFeature, onPresent }) {
+function CompetitionCard({ comp, deals, users, leads = [], profileId, canManage, isAdmin, teamCtx, onEdit, onDelete, onExport, onCopy, onRoundWinner, onToggleComp, copied, exporting, wide = false, canFeature = false, featured = false, onFeature, onPresent }) {
   // EVERY entrant is listed by default (per Keaton: "show me everyone's scores
   // for the competition, not just the people that earned it"). It used to show
   // the top 5 behind a "Show all N" link — and on a TARGET contest the top of
@@ -731,7 +734,7 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
   const [open, setOpen] = useState(true)
   const [conOpen, setConOpen] = useState(false)
   const ghostIds = useMemo(() => new Set(users.filter(u => u.ghost).map(u => u.id)), [users])
-  const opts = useMemo(() => ({ hiddenIds: isAdmin ? null : ghostIds, teamCtx }), [isAdmin, ghostIds, teamCtx])
+  const opts = useMemo(() => ({ hiddenIds: isAdmin ? null : ghostIds, teamCtx, leads }), [isAdmin, ghostIds, teamCtx, leads])
 
   // Rounds: default view = the currently active round, else Overall. Every
   // round is a fresh race; Overall spans the whole competition window.
@@ -1024,9 +1027,9 @@ function CompetitionCard({ comp, deals, users, profileId, canManage, isAdmin, te
 // live card, minus the admin buttons / drill-downs — captured to a PNG for
 // dropping into Canva, slides, etc. Rendered off-screen only while exporting.
 const exHeadCol  = '#8c8a84'
-function CompetitionExportCard({ comp, deals, users, ghostIds, teamCtx }) {
+function CompetitionExportCard({ comp, deals, users, ghostIds, teamCtx, leads = [] }) {
   // Hide ghost names (this image is a team-facing artifact, like what non-admins see).
-  const standings = competitionStandings(comp, deals, users, { hiddenIds: ghostIds, teamCtx })
+  const standings = competitionStandings(comp, deals, users, { hiddenIds: ghostIds, teamCtx, leads })
   const perRep = perRepComp(comp)
   // This card renders at its own sizes (14px bold / 12px), so it measures
   // with its own fonts rather than borrowing the live card's numbers.
@@ -1188,11 +1191,11 @@ function PresentOverlay({ comp, standings, movement, onClose }) {
 // hunt for their own name on every board, and on a target contest the top of
 // the board is the people who have already won, so they were scrolling.
 // One row per LIVE contest they are actually in; nothing when that is none.
-function YourSpot({ comps, deals, users, profile, teamCtx, isAdmin, ghostIds }) {
+function YourSpot({ comps, deals, users, profile, teamCtx, isAdmin, ghostIds, leads = [] }) {
   const rows = useMemo(() => {
     if (!profile?.id) return []
     const hiddenIds = isAdmin ? null : ghostIds
-    const opts = { hiddenIds, teamCtx }
+    const opts = { hiddenIds, teamCtx, leads }
     const me = users.find(u => u.id === profile.id)
     const myTeamKey = me ? teamKeyFor(me, teamCtx?.heads ?? new Set()) : null
     const out = []
@@ -1209,7 +1212,7 @@ function YourSpot({ comps, deals, users, profile, teamCtx, isAdmin, ghostIds }) 
       })
     }
     return out
-  }, [comps, deals, users, profile, teamCtx, isAdmin, ghostIds])
+  }, [comps, deals, users, profile, teamCtx, isAdmin, ghostIds, leads])
 
   if (!rows.length) return null
   const me = users.find(u => u.id === profile?.id)
@@ -1619,12 +1622,12 @@ function RecordBook({ deals, users, isAdmin, dataStartDate, teamCtx }) {
 // A finished competition, minimized: one compact strip (name · dates · winner)
 // that expands to the full card for reference.
 function PastCompRow(props) {
-  const { comp, deals, users, isAdmin, teamCtx } = props
+  const { comp, deals, users, isAdmin, teamCtx, leads = [] } = props
   const [expand, setExpand] = useState(false)
   const ghostIds = useMemo(() => new Set(users.filter(u => u.ghost).map(u => u.id)), [users])
   const winner = useMemo(
-    () => competitionStandings(comp, deals, users, { hiddenIds: isAdmin ? null : ghostIds, teamCtx })[0] ?? null,
-    [comp, deals, users, isAdmin, ghostIds, teamCtx]
+    () => competitionStandings(comp, deals, users, { hiddenIds: isAdmin ? null : ghostIds, teamCtx, leads })[0] ?? null,
+    [comp, deals, users, isAdmin, ghostIds, teamCtx, leads]
   )
   return (
     <div>
@@ -1656,6 +1659,11 @@ export default function Competitions() {
   const canManage = isAdmin
   const [comps, setComps] = useState([])
   const [deals, setDeals] = useState([])
+  // APPOINTMENTS, for the four appointment metrics (Decision 7e). A deal
+  // contest ignores this entirely; an appointment contest cannot score
+  // without it, and with an empty feed every entrant reads 0 rather than
+  // the page failing — which is what a deploy before the feed lands looks like.
+  const [leads, setLeads] = useState([])
   const [users, setUsers] = useState([])
   const [teamChanges, setTeamChanges] = useState([])
   const [loading, setLoading] = useState(true)
@@ -1764,12 +1772,13 @@ export default function Competitions() {
 
   useEffect(() => { load() }, [])
   async function load() {
-    const [{ data: c }, { data: d }, { data: u }, { data: tc }] = await Promise.all([
+    const [{ data: c }, { data: d }, { data: u }, { data: tc }, { data: ld }] = await Promise.all([
       // COMPANY-WIDE on purpose (see Dashboard): standings and the Record
       // Book are company-wide for every role, so they must not read the
       // RLS-trimmed deal list or a rep holds every record by default.
-      fetchCompetitions(), fetchCompanyDeals(), fetchUsers(), fetchTeamChanges()])
-    setComps(c || []); setDeals(d || []); setUsers(u || []); setTeamChanges(tc || []); setLoading(false)
+      fetchCompetitions(), fetchCompanyDeals(), fetchUsers(), fetchTeamChanges(), fetchLeads()])
+    setComps(c || []); setDeals(d || []); setUsers(u || []); setTeamChanges(tc || [])
+    setLeads(ld || []); setLoading(false)
   }
 
   // Date-effective team membership for squads scoring — same rule as the
@@ -1792,7 +1801,7 @@ export default function Competitions() {
     const map = new Map()
     const me = users.find(u => u.id === profile?.id)
     const myTeamKey = me ? teamKeyFor(me, teamCtx?.heads ?? new Set()) : null
-    const opts = { hiddenIds: isAdmin ? null : ghostIds, teamCtx }
+    const opts = { hiddenIds: isAdmin ? null : ghostIds, teamCtx, leads }
     for (const c of liveComps) {
       const standings = competitionStandings(c, deals, users, opts)
       const mine = profile?.id
@@ -1812,7 +1821,7 @@ export default function Competitions() {
   // whole race, not whichever round a card happened to be left on.
   const presentData = useMemo(() => {
     if (!presentComp) return null
-    const opts = { hiddenIds: isAdmin ? null : ghostIds, teamCtx }
+    const opts = { hiddenIds: isAdmin ? null : ghostIds, teamCtx, leads }
     return {
       standings: competitionStandings(presentComp, deals, users, opts),
       movement: standingsMovement(presentComp, deals, users, opts, todayISO()),
@@ -1946,7 +1955,7 @@ export default function Competitions() {
         ) : (
           <div className="space-y-2">
             {pastComps.map(comp => (
-              <PastCompRow key={comp.id} comp={comp} deals={deals} users={users}
+              <PastCompRow key={comp.id} comp={comp} deals={deals} users={users} leads={leads}
                 profileId={profile?.id} canManage={canManage} isAdmin={isAdmin} teamCtx={teamCtx}
                 onEdit={(c) => { setEditComp(c); setModal(true) }} onDelete={handleDelete}
                 onExport={exportOne} onCopy={copyOne} onRoundWinner={handleRoundWinner}
@@ -1965,7 +1974,7 @@ export default function Competitions() {
         <>
           {/* Where am I — above the boards, so nobody has to hunt for their
               own name on every contest. */}
-          <YourSpot comps={liveComps} deals={deals} users={users} profile={profile}
+          <YourSpot comps={liveComps} deals={deals} users={users} profile={profile} leads={leads}
             teamCtx={teamCtx} isAdmin={isAdmin} ghostIds={ghostIds} />
 
           {/* ONE live contest fills the width. It used to sit in a half-width
@@ -1988,7 +1997,7 @@ export default function Competitions() {
           </div>
           {featured && (
             <div className="mt-3">
-              <CompetitionCard comp={featured} deals={deals} users={users}
+              <CompetitionCard comp={featured} deals={deals} users={users} leads={leads}
                 profileId={profile?.id} canManage={canManage} isAdmin={isAdmin} teamCtx={teamCtx}
                 onEdit={(c) => { setEditComp(c); setModal(true) }} onDelete={handleDelete}
                 onExport={exportOne} onCopy={copyOne} onRoundWinner={handleRoundWinner}
@@ -2010,7 +2019,7 @@ export default function Competitions() {
       {exportComp && (
         <div style={{ position: 'fixed', left: -99999, top: 0, pointerEvents: 'none', zIndex: -1 }} aria-hidden>
           <div ref={exportRef}>
-            <CompetitionExportCard comp={exportComp} deals={deals} users={users} ghostIds={ghostIds} teamCtx={teamCtx} />
+            <CompetitionExportCard comp={exportComp} deals={deals} users={users} ghostIds={ghostIds} teamCtx={teamCtx} leads={leads} />
           </div>
         </div>
       )}

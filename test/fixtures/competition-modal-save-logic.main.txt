@@ -57,7 +57,20 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
   // "highest score wins" against yourself is not a contest. So the Goal list
   // drops it here rather than offering a mode that can only ever read as a
   // bug once it's saved.
-  const goalModes = isOrg ? COMP_GOAL_MODES.filter(g => g.key !== 'race') : COMP_GOAL_MODES
+  const isAppt = isApptMetric(form.metric)
+  const isRate = isRateMetric(form.metric)
+  // Switching TO an appointment metric drops a prize ladder, for the reason
+  // above. Everything else about the contest is kept.
+  const changeMetric = (m) => {
+    setForm(f => ({
+      ...f,
+      metric: m,
+      goal_mode: isApptMetric(m) && f.goal_mode === 'locker' ? 'race' : f.goal_mode,
+      tiers: isApptMetric(m) ? [] : f.tiers,
+    }))
+  }
+  const goalModes = (isOrg ? COMP_GOAL_MODES.filter(g => g.key !== 'race') : COMP_GOAL_MODES)
+    .filter(g => !(isAppt && g.key === 'locker'))
   // Team Average picks from every team head (incl. a director with directs,
   // same rule as the People chart); the older 'team' type keeps managers only.
   const pickBase = isTeamAvg ? teamHeads : form.type === 'team' ? managers : sellers

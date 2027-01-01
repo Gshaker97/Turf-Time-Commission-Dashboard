@@ -2996,6 +2996,100 @@ change.
   their recruits move with them? The chart renders either way. It matters the
   day recruiting starts paying.
 
+## Competitions can score APPOINTMENTS (Decision 7e, Jan 2027)
+
+Per Keaton, after being shown the six metrics the site could support: **"No on
+the mark up and commission earned. The rest are good."** That rejection
+collapsed the scope usefully — every survivor is appointment-side, so this is
+ONE change (the scorers learn to read `leads`) and four metrics fall out of it:
+**Appointments set**, **Appointments ran**, **Close ratio**, **Show rate**.
+
+- **THE DEFINITIONS ARE NOT NEW AND MUST NOT BE.** `repActivity` already
+  computes set / ran / closed per rep, carrying the two appointment dates
+  (051), the ignored-row rule (049) and the cross-source blanking rule, and it
+  is the engine My Card and the Leads by-rep board already share. A third
+  definition of "ran" living in `competition.js` is the exact fault this project
+  has paid for twice — once when "Set" meant DEALS on one page and
+  APPOINTMENTS on another, and once when one person's Close ratio read two
+  different numbers on two screens. `apptContext` runs that engine once per
+  standings build, windowed to the competition (or to the displayed ROUND,
+  since the page passes the displayed comp), and entrants read their members
+  off it. **Never re-derive an appointment count here.**
+- **The two DENOMINATORS are the ones the Dashboard settled on**, the second of
+  them twice: a close ratio divides by appointments **HELD**, never booked,
+  because a no-show is a setting problem and must never drag a closing rate
+  down. Setting quality has its own metric, the show rate (held ÷ booked).
+- **A GROUP RATE IS COMPUTED FROM THE SUMS, never averaged from the rows.**
+  Ann 3 of 4 and Ben 1 of 2 is 4 of 6 = 67%, not the mean of 75 and 50 = 63% —
+  averaging weights Ben's two appointments as heavily as Ann's four. Pinned,
+  and mutation-checked with a scorer that averages the per-row rates.
+- **THE VOLUME FLOOR is what makes a rate safe to score at all.** Without one a
+  rep who runs a single appointment and closes it has a 100% close rate and
+  wins the contest. It reads `comp.exclusions.min_volume` (migration 069),
+  which is why the Exclusions page had to exist before rates could be offered.
+  A below-floor row scores 0 and **says what it needed** ("1 of 3 held
+  needed"), never a bare 0% that looks like a real result.
+- **`rateOrNull` is still THE cross-source rule.** Over 100% and a zero
+  denominator both read as "this cannot be read as a rate" — deals come from
+  the site and appointments from the CRM, so a rep can close with no
+  appointment logged. A null cannot be RANKED, so it scores 0 and the row
+  carries `rateUnreadable` rather than stating a false number. **Never cap at
+  100%.**
+- **`rateSub(entry, comp)` names the denominator, always** — "2 of 3 held",
+  "3 of 4 booked". A bare percentage hides which population it came from; a
+  team row once read "11% · 12 of 106 set" having never run 106 appointments.
+  It lives beside the specs so the board, the width measurement and the export
+  cannot disagree, and it feeds `scoreParts`, which is already the one rule for
+  the two trailing figures.
+- **CREDIT MODE does not apply.** An appointment is not a deal: `set` belongs to
+  whoever booked it and `ran` to whoever sat it, which `repActivity` already
+  decides. Applying `lead_bonus` — setter full credit plus closer part share on
+  top — would make one appointment worth 1.5 appointments. Asserted.
+- **A PRIZE LOCKER IS NOT OFFERED on an appointment metric**, and switching to
+  one drops an existing ladder (the same shape as `changeType` moving an org
+  contest off a race). Migration 067 gives each rung its OWN `metric` and that
+  column only knows `deals | revenue`, so `compTiers` would fall a rung back to
+  revenue and the ladder would compare an appointment count against
+  money-labelled prizes. Half-working is worse than not offered. Extending the
+  ladder to appointment rungs means extending 067's per-prize metric too.
+- **THE PAGE HAS TO PASS `leads`, and that was the one real gap** — the engine
+  reads `opts.leads` and `Competitions.jsx` fetched deals, users and team
+  changes but not appointments, so every entrant scored 0 while the unit
+  rendered correctly. Found in the browser, not by the unit tests, which pass
+  leads directly. It is threaded beside `teamCtx` to all SIX standings call
+  sites (the card, the export card, Your spot, the tiles, Present mode and
+  `PastCompRow`); **a new standings call site needs it too, or that surface
+  silently reads zero.** With an empty feed every entrant reads 0 rather than
+  the page failing, which is what a deploy before the feed lands looks like.
+- `fmtScore` renders the new units ("4 appointments", "75%"); the target
+  field in the builder names the unit it is asking for.
+- 17 engine assertions (`test/comp-appt-metrics.test.mjs`), each with a
+  control, mutation-checked SIX ways: dividing a close ratio by booked,
+  averaging a group rate from the rows, removing the volume floor, capping a
+  rate at 100%, counting a Set on the day it ran, and dropping the noun from
+  the sub-line each fail named tests.
+- **Browser pass, and what it did and did not prove.** It verified the four
+  metrics are offered, that a locker is withheld on a rate metric (with a deal
+  metric as the control), that the target field names the unit, that a contest
+  saves, and that the board prints appointment counts and percentages with no
+  money figure. It did **not** get a multi-appointment board on screen: the
+  demo appointments sit in the recent past and I could not drive `DateField`
+  to a past window from Playwright (neither Page keys nor arrows reached the
+  day grid). The multi-row figures were verified instead by running the REAL
+  demo data through the engine directly — Stephen reads 4 set / 2 ran / 100%
+  close / 50% show — and the sub-line wording is pinned in node. The board did
+  score exactly the one appointment booked inside the window that was actually
+  set, which it could not do unless the feed were reaching the engine.
+- **FIVE PROBE BUGS in one session, all of them reading as code faults.**
+  `button[aria-expanded]` is not the same set as "the tiles"; `innerText`
+  UPPERCASES css-transformed text; `document.documentElement.scrollHeight` does
+  not grow in this layout (measure `main`); **`input[type=text]` does not match
+  an `<input>` with no type attribute**, so a field silently never got filled
+  and the save button stayed disabled; and **PageUp moved the calendar
+  FORWARD**, so a probe built a contest starting next month and read its
+  correct zeros as a bug. Check that a probe's selector matches, and that the
+  fixture it built is the one you meant, before believing what it says.
+
 ## Call-outs and the rest of Decision 7's schema (migration 069, Jan 2027)
 
 Four jsonb columns on `competitions`, the same family `rounds` / `tiers` /
