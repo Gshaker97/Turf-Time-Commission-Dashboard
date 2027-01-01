@@ -1087,3 +1087,45 @@ mockup drew only the numbers half and was corrected.
 | `teamLabel(null)` returns the literal `'Team'` | `team.js:101`; `RepActivityTable.jsx:219` calls it unguarded while **line 265 in the same file guards it**. Fix the fallback to `'Unassigned'` — the word the rest of the site already uses — in the same pass as the `Team <surname>` convention |
 | "Deals Pipeline" → **Sold** | page title |
 | "Leads" → **Appointments** | page title and nav |
+
+---
+
+# Decision 13 — the tab is Pipeline, and the pages keep their own names
+
+Keaton, on the proposed "Sold": *"i don't like sold because it also includes
+appointments that didn't sell."*
+
+**He was objecting to the wrong word and found the right fault.** "Sold" was
+only ever meant to rename the DEALS PAGE (Decision 12's build item), not the
+tab — but the objection exposes what that rename was papering over: the tab was
+**Deals** and one of its two children was **also** the deals.
+
+**A PARENT AND A CHILD MUST NOT NAME THE SAME CONCEPT.** This is the
+two-levels-in-one-header-row trap, for the third recorded time in this codebase
+— the Dashboard leaderboard's `Deals · Self-Gen · Lead Closes` (a total, a slice
+inside it, and something outside it, at one level) and the Leads by-rep board's
+`Ran` / `Leads Ran`. Both were fixed by flattening. Here the fix is the same
+shape, applied upward: **name the parent for what the pair IS**, and let each
+child keep its own plain name.
+
+- **The tab is `Pipeline`.** It is the only candidate that says WHY those two
+  pages live together: an appointment becomes a deal, and the tab is that
+  journey. Rejected: **Sales** (every tab here is sales, so it distinguishes
+  nothing — the objection that killed "Activity"), **Jobs** (the business's own
+  word, but an appointment that never sold is not a job — Keaton's own
+  objection, one level up), **Records** (true, it is the only tab of individual
+  rows, but cold).
+- **Known tension, accepted**: in sales "pipeline" often implies open work,
+  while this includes Paid deals. Against that, the page has carried the title
+  "Deals Pipeline" for a long time and nobody has read it that way.
+- **The children are `Appointments` and `Deals`.**
+
+## This CANCELS a build item
+
+Decision 12 listed `"Deals Pipeline" → Sold` and Phase 1 deliberately held it
+for the nav phase. **It is now withdrawn, not deferred**: the deals page is
+called Deals, which is what it has always been, and no rename happens there at
+all. The surviving rename from that list — `Leads → Appointments` — shipped in
+Phase 1.
+
+**The nav (Decision 1) therefore reads: Card · Stats · Pipeline · Pay · Comps.**
