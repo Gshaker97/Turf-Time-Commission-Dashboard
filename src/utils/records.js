@@ -8,9 +8,9 @@
 // data-start cutoff are excluded (pre-June-2026 data isn't atomized).
 // ============================================================
 import { format } from 'date-fns'
-import { countsInTotals } from './commission'
-import { saleOwnerId, teamOfSale, teamLabel } from './team'
-import { weekStartOf } from './dateRanges'
+import { countsInTotals } from './commission.js'
+import { saleOwnerId, teamOfSale, teamLabel } from './team.js'
+import { weekStartOf } from './dateRanges.js'
 
 const monthLabel = (mk) => format(new Date(mk + '-15T12:00:00'), 'MMMM yyyy')
 const weekLabel  = (wk) => 'Week of ' + format(new Date(wk + 'T12:00:00'), 'MMM d, yyyy')

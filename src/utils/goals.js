@@ -12,10 +12,10 @@
 //     the same period type ("carried") — a new week never starts blank
 // ============================================================
 import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, subMonths } from 'date-fns'
-import { countsInTotals } from './commission'
-import { saleOwnerId } from './team'
-import { weekStartOf } from './dateRanges'
-import { estimatesFor } from './estimates'
+import { countsInTotals } from './commission.js'
+import { saleOwnerId } from './team.js'
+import { weekStartOf } from './dateRanges.js'
+import { estimatesFor } from './estimates.js'
 
 const f = (d) => format(d, 'yyyy-MM-dd')
 

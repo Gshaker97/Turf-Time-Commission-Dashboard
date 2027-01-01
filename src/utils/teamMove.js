@@ -11,8 +11,8 @@
 // for free and without a second definition to keep in step.
 // ============================================================
 
-import { countsInTotals } from './commission'
-import { buildChangesByProfile, headIdSet, managerAsOf, saleOwnerId, teamLabel, teamOfSale } from './team'
+import { countsInTotals } from './commission.js'
+import { buildChangesByProfile, headIdSet, managerAsOf, saleOwnerId, teamLabel, teamOfSale } from './team.js'
 
 // ── Dates ───────────────────────────────────────────────────────────────────
 // TODAY IN ARIZONA, which is the company's day and the one the database uses
