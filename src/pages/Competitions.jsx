@@ -14,7 +14,7 @@ import {
   compRounds, roundStatus, roundStandings, roundWinner,
   typeLabel, metricLabel, creditLabel, fmtScore, perRepComp,
   isLocker, compTiers, compCountdown, standingsMovement, compPace, myEntryMatcher,
-  isOrgGoal, orgContributors,
+  isOrgGoal, orgContributors, compDateRange,
 } from '../utils/competition'
 import { headIdSet, teamKeyFor, buildChangesByProfile } from '../utils/team'
 import { fmt } from '../utils/commission'
@@ -217,6 +217,77 @@ function StakeBand({ comp }) {
       )}
       {target > 0 && <span className="text-[13px] text-bank-mu">at {fmtScore(target, comp.metric, perRep)}</span>}
     </div>
+  )
+}
+
+// ── The contest TILE (Decision 7g) ───────────────────────────────
+// Keaton picked this from three mocked shapes: the one where THE PRIZE IS THE
+// PICTURE. Four to six contests now cost 504-714px against 5,220px of stacked
+// full cards, and you reach one board at a time instead of scrolling past four.
+//
+// A tile carries the TOP prize only — measured, two-across leaves ~159px of
+// text and "Steak dinner + Half-day Friday" needs ~200px. The full prize list
+// is on the board, which is one tap away.
+//
+// The photo is already stored: migration 067 put an `image` on every locker
+// rung and nothing on the page ever showed it. Where none is set the tile falls
+// back to an icon — ONE layout in two states, never two layouts. 067 caps those
+// photos at 128px/~8KB because fifteen ride in one row, so they are soft when
+// stretched; the upgrade 067 already names (Supabase Storage, `image` holds a
+// URL) changes nothing here.
+function tilePhoto(comp) {
+  for (const t of compTiers(comp)) if (t.image) return t.image
+  return null
+}
+// The one prize a tile can show: the contest's own stake, else the top rung's.
+function tilePrize(comp) {
+  const p = String(comp.prize || '').trim()
+  if (p) return p
+  const tiers = compTiers(comp)
+  for (const t of tiers) if (String(t.prize || '').trim()) return String(t.prize).trim()
+  return ''
+}
+
+function CompTile({ comp, standings, mine, open, onOpen }) {
+  const range = compDateRange(comp, todayISO())
+  const c = compCountdown(comp, todayISO())
+  // The badge turns gold when a contest is nearly over, so urgency survives
+  // without spending the badge on a number (Keaton chose dates over a count).
+  const urgent = c?.kind === 'left' && c.days <= 3
+  const photo = tilePhoto(comp)
+  const prize = tilePrize(comp)
+  const perRep = perRepComp(comp)
+  return (
+    <button onClick={() => onOpen(open ? null : comp.id)}
+      aria-expanded={open}
+      className="text-left rounded-2xl overflow-hidden transition-colors w-full"
+      style={{ ...SURFACE.card,
+               border: open ? '1px solid color-mix(in srgb, var(--gold) 55%, transparent)'
+                            : '1px solid var(--line)' }}>
+      <div className="h-[76px] w-full flex items-center justify-center overflow-hidden"
+        style={{ background: photo ? 'var(--raise)' : GOLD_WASH }}>
+        {photo
+          ? <img src={photo} alt="" className="w-full h-full object-cover" />
+          : <Trophy size={26} className="text-bank-gold-tx opacity-70" />}
+      </div>
+      <div className="px-3 py-2.5 min-w-0">
+        <p className="text-[13px] font-bold text-bank-tx leading-snug line-clamp-2 break-words">{comp.name}</p>
+        {prize && (
+          <p className="mt-1 text-[12px] text-bank-gold-tx font-semibold leading-snug line-clamp-1 break-words">
+            {prize}
+          </p>
+        )}
+        {range && (
+          <p className="mt-1.5 text-[12px] font-semibold tabular-nums whitespace-nowrap"
+            style={{ color: urgent ? 'var(--gold-tx)' : 'var(--fa)' }}>{range}</p>
+        )}
+        <p className="mt-1 text-[12px] text-bank-mu tabular-nums whitespace-nowrap">
+          {mine
+            ? <>#{mine.rank} of {standings.length} · {fmtScore(mine.score, comp.metric, perRep)}</>
+            : <>{standings.length} {standings.length === 1 ? 'entrant' : 'entrants'}</>}
+        </p>
+      </div>
+    </button>
   )
 }
 
@@ -1391,7 +1462,7 @@ function RecordBook({ deals, users, isAdmin, dataStartDate, teamCtx }) {
     // missing "Right now" column was.
     if (sharePb.length) {
       const pv = (x, v) => (x.unit === 'deals' ? `${v} deal${v === 1 ? '' : 's'}` : fmt(v))
-      rows.push({ section: `Personal bests in play \u00b7 ${pbLabel}` },
+      rows.push({ section: `Personal bests in play · ${pbLabel}` },
         ...sharePb.map(x => [
           x.title, pv(x, x.value), x.name, x.periodLabel,
           x.status === 'new'
@@ -1717,13 +1788,25 @@ export default function Competitions() {
   }, [sorted])
 
   // Which live contest gets the full row: the pinned one, or the only one.
+  const tileData = useMemo(() => {
+    const map = new Map()
+    const me = users.find(u => u.id === profile?.id)
+    const myTeamKey = me ? teamKeyFor(me, teamCtx?.heads ?? new Set()) : null
+    const opts = { hiddenIds: isAdmin ? null : ghostIds, teamCtx }
+    for (const c of liveComps) {
+      const standings = competitionStandings(c, deals, users, opts)
+      const mine = profile?.id
+        ? standings.find(myEntryMatcher(c, profile.id, myTeamKey, me?.manager_id ?? null)) || null
+        : null
+      map.set(c.id, { standings, mine })
+    }
+    return map
+  }, [liveComps, deals, users, profile, teamCtx, isAdmin, ghostIds])
+
   const featured = useMemo(() => {
     if (liveComps.length === 1) return liveComps[0]
     return liveComps.find(c => c.id === featuredId) || null
   }, [liveComps, featuredId])
-  const gridComps = useMemo(
-    () => liveComps.filter(c => c.id !== featured?.id),
-    [liveComps, featured])
 
   // Present mode shows the contest's OVERALL board — a meeting wants the
   // whole race, not whichever round a card happened to be left on.
@@ -1890,29 +1973,29 @@ export default function Competitions() {
               what made the whole page read as an afterthought. With several
               live, the pinned one (or none) takes the row and the rest keep
               the two-up grid. */}
+          {/* TILES, two across, clicked into, with the board beneath (Decision
+              7g). The pin this replaces was display-only and chose which ONE
+              contest went full width — which is exactly what opening a tile
+              now does, remembered in the same per-browser key, so nothing that
+              behaviour offered is lost. */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {liveComps.map(comp => (
+              <CompTile key={comp.id} comp={comp}
+                standings={tileData.get(comp.id)?.standings || []}
+                mine={tileData.get(comp.id)?.mine || null}
+                open={comp.id === featuredId} onOpen={feature} />
+            ))}
+          </div>
           {featured && (
-            <div className="mb-3">
+            <div className="mt-3">
               <CompetitionCard comp={featured} deals={deals} users={users}
                 profileId={profile?.id} canManage={canManage} isAdmin={isAdmin} teamCtx={teamCtx}
                 onEdit={(c) => { setEditComp(c); setModal(true) }} onDelete={handleDelete}
                 onExport={exportOne} onCopy={copyOne} onRoundWinner={handleRoundWinner}
                 onToggleComp={canManage ? handleToggleComp : null}
                 copied={copiedId === featured.id} exporting={exporting}
-                wide canFeature={liveComps.length > 1} featured={featured.id === featuredId}
+                wide canFeature={false} featured={false}
                 onFeature={feature} onPresent={setPresentComp} />
-            </div>
-          )}
-          {gridComps.length > 0 && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {gridComps.map(comp => (
-                <CompetitionCard key={comp.id} comp={comp} deals={deals} users={users}
-                  profileId={profile?.id} canManage={canManage} isAdmin={isAdmin} teamCtx={teamCtx}
-                  onEdit={(c) => { setEditComp(c); setModal(true) }} onDelete={handleDelete}
-                  onExport={exportOne} onCopy={copyOne} onRoundWinner={handleRoundWinner}
-                  onToggleComp={canManage ? handleToggleComp : null}
-                  copied={copiedId === comp.id} exporting={exporting}
-                  canFeature={liveComps.length > 1} onFeature={feature} onPresent={setPresentComp} />
-              ))}
             </div>
           )}
         </>

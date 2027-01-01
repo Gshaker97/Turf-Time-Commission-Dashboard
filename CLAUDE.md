@@ -2996,6 +2996,71 @@ change.
   their recruits move with them? The chart renders either way. It matters the
   day recruiting starts paying.
 
+## Competitions as TILES (Decision 7g, Jan 2027)
+
+Per Keaton, from three mocked shapes — he picked the one where **the prize is
+the picture**. The Live tab was a stack of full cards (one pinned full-width
+plus a two-column grid of the rest), so four contests cost ~5,220px and you
+scrolled past three boards to reach the fourth.
+
+- **Tiles two across, clicked into, with the board beneath.** Measured: 4 tiles
+  at 177px/390px and 283px/1280px, 2 per row on a phone and 4 on a laptop,
+  nothing clipped at 390 / 768 / 1280 / 1440, and the page goes 844px closed →
+  1,593px with one board open.
+- **THE PIN IS NOT LOST, IT IS WHAT A TILE NOW DOES.** `tt_comps_featured` held
+  which ONE contest went full width, per browser; opening a tile writes the same
+  key, so the remembered choice survives and the interaction replaces the
+  control rather than removing it.
+- **`myEntryMatcher` gives the tile its "#2 of 22" line** — the same rule
+  `YourSpot` and the card use. It exists precisely because three copies had
+  drifted; a fourth on the tile would be the same bug again.
+- **A tile carries the TOP prize only** (`comp.prize`, else the first rung with
+  one). Measured in the design pass: two-across leaves ~159px of text and two
+  prizes need ~200px. The full list is on the board, one tap away.
+- **The photo is migration 067's, finally shown.** `tilePhoto` takes the first
+  rung carrying an `image`; with none, the tile draws an icon on the gold wash
+  — ONE layout in two states, never two layouts. 067 caps those at 128px/~8KB
+  because fifteen ride in one row, so they are soft when stretched; the upgrade
+  067 names (Supabase Storage, `image` holds a URL) changes nothing here.
+
+### The badge is the DATES, and the year rule was settled by measuring
+
+Per Keaton, dates over a days-left countdown: "1–31 Jan" says by itself whether
+a contest is running or upcoming, which removes the second meaning a bare
+number had to carry (`compCountdown` returns `left` **or** `until`, and nothing
+on the badge said which). The badge still turns gold at ≤3 days left, so
+urgency survives without spending the badge on a number.
+
+**`compDateRange(comp, todayISO)` in `competition.js` is the rule**, and it
+prints a year ONLY where its absence would mislead — a year on every badge is
+noise in the common case:
+- crossing a year → **two-digit** years on both ends (`1 Dec '26–31 Jan '27`),
+  or "1 Dec–31 Jan" reads as a range running backwards. **Two digits because
+  four CLIPPED**: `20 Nov 2026–31 Jan 2027` did not fit a 177px tile at 390px,
+  measured, and a clipped date is worse than a terse one. The design doc left
+  this open ("the format needs a rule for when"); the measurement decided it.
+- wholly in another year → one year at the end (`1–31 Mar 2026`);
+- otherwise → no year.
+A single day prints once (`9 Feb`), never as a range of itself, and a missing
+or impossible date returns **null** so the tile omits the badge — a half-written
+"1 Jan–" reads as a bug. Dates come from `parseDay` (the local `(y, m, d)`
+constructor), never `new Date(iso)`, which is UTC midnight and renders as the
+day before in Arizona.
+
+**PROBE TRAP, the third of this family in one session: `button[aria-expanded]`
+is not the same set as "the tiles".** The page has other expandable controls,
+so `.first()` clicked one of those and the test reported "clicking a tile does
+not open the board" against code that worked perfectly. Filter to the tiles
+(by their text or their height) before believing what a click test says.
+Same lesson as the `\d`-in-a-generated-script bug and the PersonPicker
+`onMouseDown` one: **check that a probe's selector matches before believing
+what it says about the code.**
+
+**Still to build from Decision 7** (none of it started): call-outs (7a),
+brackets (7b), the builder rework (7c), Exclusions (7d), the four
+appointment-side metrics (7e), prizes by place (7f), the winning moment and
+Hall of Fame (7h), milestone moments (7i), and clubs absorbing a prize (7j).
+
 ## Admin is a TAB for admins (Jan 2027) — reversing part of Decision 1
 
 Decision 1 folded **Admin + Import into the account menu**, per Keaton, to get

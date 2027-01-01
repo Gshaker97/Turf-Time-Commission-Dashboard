@@ -201,6 +201,48 @@ export function shiftDay(iso, days) {
 // still running, which is why `competitionStatus` only ends it past `end_date`.
 // Returns null when there is nothing to count down to (no end date, already
 // over, or switched off).
+// ── The tile's date badge (Decision 7g) ───────────────────────────────────
+// Keaton chose the DATES a contest runs over a days-left countdown: "1-31 Jan"
+// says whether a contest is running or upcoming by itself, which removes the
+// second meaning a bare countdown had to carry (compCountdown returns `left`
+// OR `until`, and nothing on the badge said which).
+//
+// THE YEAR RULE, which the design doc left open. A year is printed only when
+// its absence would mislead, because a year on every badge is noise in the
+// common case (a contest inside the current year):
+//   - the range CROSSES a year boundary -> both ends carry a TWO-DIGIT year,
+//     or "1 Dec-31 Jan" reads as a range running backwards. Two digits
+//     because four CLIPPED in a 177px tile at 390px (measured) — and a
+//     clipped date is worse than a terse one;
+//   - the range sits wholly in another year -> one year at the end;
+//   - otherwise -> no year at all.
+// A single day prints once ("9 Feb"), never as a range of itself.
+//
+// Dates are parsed from the STRING via parseDay, never `new Date(iso)` — that
+// is UTC midnight and renders as the day BEFORE west of Greenwich, and Arizona
+// is UTC-7. parseDay also rejects an impossible date (2027-02-31), so a junk
+// value yields null rather than a silently shifted day.
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+
+export function compDateRange(comp, todayISO) {
+  const a = parseDay(comp?.start_date)
+  const b = parseDay(comp?.end_date)
+  // A half-written badge ("1 Jan-") reads as a bug; the tile omits it instead.
+  if (!a || !b) return null
+  const thisYear = parseDay(todayISO)?.getFullYear()
+  const ay = a.getFullYear(), by = b.getFullYear()
+  const crossesYear = ay !== by
+  const otherYear = !crossesYear && thisYear != null && ay !== thisYear
+  const d = (x) => x.getDate()
+  const m = (x) => MON[x.getMonth()]
+  const yy = (y) => `'${String(y).slice(2)}`
+  if (crossesYear) return `${d(a)} ${m(a)} ${yy(ay)}\u2013${d(b)} ${m(b)} ${yy(by)}`
+  const tail = otherYear ? ` ${ay}` : ''
+  if (a.getTime() === b.getTime()) return `${d(a)} ${m(a)}${tail}`
+  if (a.getMonth() === b.getMonth()) return `${d(a)}\u2013${d(b)} ${m(a)}${tail}`
+  return `${d(a)} ${m(a)}\u2013${d(b)} ${m(b)}${tail}`
+}
+
 export function compCountdown(comp, todayISO) {
   if (!comp || !todayISO) return null
   if (comp.active === false) return null
