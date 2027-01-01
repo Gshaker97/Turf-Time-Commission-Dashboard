@@ -2996,6 +2996,63 @@ change.
   their recruits move with them? The chart renders either way. It matters the
   day recruiting starts paying.
 
+## The leader's team page (`/team`, "My Team" under Card)
+
+Per Keaton, from an approved mockup. Kept SEPARATE from the Dashboard even
+though five of its seven blocks are identical: Card is you and your people,
+Stats is the company. `/team` had been a redirect to `/home` since the old
+Team page was deleted; this reclaims the path.
+
+- **SCOPE DECIDES THE ROWS.** A director, VP or admin sees the teams and drills
+  into one with a breadcrumb back; everyone else opens straight onto their own
+  team, because there is nothing else for them to pick. Tapping a rep expands
+  in place. **No role guard** (per Keaton: "i dont see the harm in reps seeing
+  the new manage pages") — it exposes nothing the company-wide Dashboard
+  leaderboard does not already show every rep.
+- **THE ROW SUB-LINE IS `ran · closed · %`, never a headcount** — per Keaton the
+  single most valuable change in the design, because one number cannot separate
+  two different problems. A rep running 36 appointments and closing 2 has a
+  CLOSING problem; a rep running 19 and closing 1 has an ACTIVITY problem.
+- **WHICH ran/closed A PERSON'S ROW SHOWS IS `closeRatioSide`**, the shared rule
+  in `utils/salesRole.js` — never an expression rolled here. That is the whole
+  reason the function exists: the Dashboard and Advanced stats each had their
+  own and one person read two different Close ratios on two screens. A GROUP
+  (a team row) is always the setting unit and uses `setRan`/`deals`, the
+  `!isPerson` branch every page keeps.
+- **COMMISSION IS `repCommission` — setter + closer, NEVER `+ overrides`.**
+  `buildPerformance`'s per-rep `commission` is already that rep's own share.
+- It reads **`fetchCompanyDeals()`, never `fetchDeals()`** (a rep's restricted
+  feed would report one person's work as their whole team's), and
+  `saleOwnerId` for last-sale ownership — not `setter_id || closer_id`
+  written out again.
+- **THE FLAGS ARE ONE LINE OF FACT WITH A NUMBER IN IT** (`utils/teamFlags.js`),
+  bare icons on the row, explained only on expand (per Keaton: "I dont want the
+  red description"). 😴 `No sale in 45 days` — a rep who has NEVER sold is not
+  quiet, there being no day to count from. 📉 `Close rate 24% → 6% since
+  November` — the rate must at least have HALVED from a rate worth having
+  (`SLIDE_FLOOR`), because without a floor 4% → 1% "halves twice over" and says
+  nothing. 🏆 `Best month ever — beats $94,100, October` — via `personalBests`,
+  so "best" is not defined twice, a tie is not a record, and **it is about the
+  CURRENT month**: a huge December does not flag in January. An AWAY rep gets
+  no flags, the rule `repFlags` already follows.
+
+**THE PERMISSIONS HARNESS MUST OPEN WHAT A PAGE COLLAPSES.** This page hides
+every per-rep figure — revenue, commission, the funnel — behind a row click,
+and `test/browser/permissions.browser.mjs` snapshotted the page closed. Proven
+by mutation: adding an `Override` figure to the rep expand left **all 10
+assertions green**. The harness now drills into a team and expands a rep before
+snapshotting. Any future page that collapses detail needs the same treatment —
+a test that never opens the drawer proves nothing about what is inside it. The
+harness also **starts its own preview server** now: it silently reported 0/10
+against a dead one twice in one session, which looks identical to a
+catastrophic permissions failure.
+
+**A CHARACTER COUNT IS A PROXY FOR "DID THIS RENDER" AND IT MISREADS A SHORT
+EMPTY STATE.** A rep's own team over a one-day range is 239 chars of fully
+working page, under the harness's 300-char floor. `/team` is asserted on its
+own eight date presets instead, which render in every state — a stronger claim
+than length, not a weaker one.
+
 ## Permissions model — who can SEE vs CHANGE
 
 **Editing data anywhere is admin-only** (`isAdmin` from `useAuth()` = the `admin`

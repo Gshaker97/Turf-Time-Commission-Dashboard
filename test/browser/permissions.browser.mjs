@@ -13,12 +13,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import pkg from '/opt/node-tools/node_modules/playwright/index.js'
+import { spawn } from 'node:child_process'
 
 const { chromium } = pkg
 const BASE = process.env.PERM_BASE || 'http://localhost:4321'
 const EXE = process.env.PERM_CHROME || '/opt/pw-browsers/chromium-1243/chrome-linux64/chrome'
 
-const OPEN     = ['/home', '/dashboard', '/deals', '/leads', '/commissions', '/competitions', '/advanced']
+// /team is the leader's team page — a NEW surface that renders per-rep
+// commission, so it has to be in here from the day it exists.
+const OPEN     = ['/home', '/dashboard', '/deals', '/leads', '/commissions', '/competitions', '/advanced', '/team']
 const ADMINISH = ['/payroll', '/import', '/admin', '/myteam']
 const WHO = { rep: 'stephen@turftime.com', manager: 'jared@turftime.com', admin: 'admin@turftime.com' }
 
@@ -36,12 +39,39 @@ const snap = () => {
     // at all?
     hrefs: [...document.querySelectorAll('a[href]')].map(a => a.getAttribute('href')),
     money: /\$[\d,]+/.test(text),
+    // The page's OWN date presets. A character count is a proxy for "did this
+    // render" and it misreads a page whose empty state is legitimately short
+    // (a rep's team on a one-day range is 239 chars of working page). This
+    // asks the real question instead.
+    datePills: [...document.querySelectorAll('button')]
+      .filter(b => /^(This Week|Last Week|MTD|Last Month|This Quarter|Last Quarter|YTD|All Time)$/.test(b.innerText.trim())).length,
   }
+}
+
+// START OUR OWN SERVER if nothing is answering. A security test that needs a
+// separate command run first is a test that does not get run — this one was
+// silently reporting 0/10 against a dead preview twice in one session, which
+// looks identical to a catastrophic permissions failure. We only ever stop a
+// server we started ourselves.
+const reachable = async () => {
+  try { await fetch(BASE, { signal: AbortSignal.timeout(2000) }); return true } catch { return false }
+}
+let server = null
+async function ensureServer() {
+  if (await reachable()) return
+  const port = new URL(BASE).port || '4321'
+  server = spawn('npx', ['vite', 'preview', '--port', port, '--strictPort'], { stdio: 'ignore', detached: false })
+  for (let i = 0; i < 25; i++) {
+    await new Promise(r => setTimeout(r, 800))
+    if (await reachable()) return
+  }
+  throw new Error(`could not start a preview server on ${BASE} — run "npm run build" first`)
 }
 
 let browser
 const seen = {}
 test.before(async () => {
+  await ensureServer()
   browser = await chromium.launch({ executablePath: EXE, args: ['--no-sandbox'] })
   for (const [role, email] of Object.entries(WHO)) {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 } })
@@ -51,6 +81,20 @@ test.before(async () => {
     seen[role] = {}
     for (const r of [...OPEN, ...ADMINISH]) {
       await p.goto(BASE + r, { waitUntil: 'networkidle' }); await p.waitForTimeout(1500)
+      // THE MOST SENSITIVE FIGURES ON /team ARE BEHIND A CLICK. It hides each
+      // rep's revenue, commission and funnel in a collapsed expand, so a
+      // snapshot of the closed page cannot see them — and a leak there was
+      // invisible to this harness. MUTATION-PROVEN: adding an Override figure
+      // to the rep expand left all 10 assertions green until these clicks
+      // existed. Any future page that collapses detail needs the same
+      // treatment; a test that never opens the drawer proves nothing about
+      // what is in it.
+      if (r === '/team') {
+        for (let i = 0; i < 2; i++) {
+          const row = p.locator('main button').filter({ hasText: 'ran ·' }).first()
+          if (await row.count()) { await row.click(); await p.waitForTimeout(900) }
+        }
+      }
       seen[role][r] = await p.evaluate(snap)
     }
     // The user menu holds the admin pages now, and it starts closed. The menu
@@ -62,13 +106,23 @@ test.before(async () => {
     await p.close()
   }
 })
-test.after(async () => { await browser?.close() })
+test.after(async () => { await browser?.close(); server?.kill() })
 
 // ── Vacuity guards — every assertion below is about ABSENCE, so first prove
 //    the pages actually rendered. A blank app passes an absence test.
 test('pages render for every role (so the absence tests mean something)', () => {
   for (const role of Object.keys(WHO)) {
-    for (const r of OPEN) assert.ok(seen[role][r].chars > 300, `${role} ${r}: rendered only ${seen[role][r].chars} chars`)
+    for (const r of OPEN) {
+      // A character count is a PROXY for "did this render", and it misreads a
+      // page whose empty state is legitimately short — a rep's own team over a
+      // one-day range is 239 chars of fully working page. For /team, ask the
+      // real question: did the page render its OWN controls?
+      if (r === '/team') {
+        assert.equal(seen[role][r].datePills, 8, `${role} ${r}: the page's own date presets did not render`)
+      } else {
+        assert.ok(seen[role][r].chars > 300, `${role} ${r}: rendered only ${seen[role][r].chars} chars`)
+      }
+    }
     assert.ok(seen[role]['/dashboard'].money, `${role}: the Dashboard must show money figures`)
   }
 })
@@ -136,6 +190,16 @@ test('control: an admin can reach all three — Payroll in the sub-nav, Import a
     'rep: Payroll must NOT be offered on the very page an admin sees it on')
   for (const r of ['/import', '/admin']) {
     assert.ok(seen.admin.MENU.includes(r), `admin: ${r} must be in the user menu`)
+  }
+})
+
+test('the team page renders for every role and shows no override', () => {
+  // It reads the company-wide feed and prints a commission figure per rep, so
+  // it is exactly the page where the mask has to hold.
+  for (const role of Object.keys(WHO)) {
+    assert.equal(seen[role]['/team'].path, '/team', `${role} must reach /team`)
+    assert.equal(seen[role]['/team'].datePills, 8, `${role}: /team must render its own controls`)
+    assert.equal(seen[role]['/team'].override, 0, `${role}: /team must not mention override`)
   }
 })
 

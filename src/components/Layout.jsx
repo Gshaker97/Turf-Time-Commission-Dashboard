@@ -23,7 +23,10 @@ const ALL = ['rep', 'manager', 'director', 'vp', 'admin']
 // name the same concept (Decision 13 — the third time that trap has been fixed
 // in this codebase). Admin and Import moved into the user menu in NavBar.
 const NAV = [
-  { key: 'card',     to: '/home',         icon: Contact,         label: 'My Card',      short: 'Card',     roles: ALL },
+  { key: 'card',     to: '/home',         icon: Contact,         label: 'My Card',      short: 'Card',     roles: ALL, children: [
+    { to: '/home', label: 'My Card' },
+    { to: '/team', label: 'My Team' },
+  ] },
   { key: 'stats',    to: '/dashboard',    icon: LayoutDashboard, label: 'Dashboard',    short: 'Stats',    roles: ALL },
   { key: 'pipeline', to: '/deals',        icon: BarChart2,       label: 'Pipeline',     short: 'Pipeline', roles: ALL, children: [
     { to: '/leads', label: 'Appointments' },

@@ -40,6 +40,7 @@ const ImportDeals = lazyWithReload(() => import('./pages/ImportDeals'))
 const SetPassword = lazyWithReload(() => import('./pages/SetPassword'))
 const Leads       = lazyWithReload(() => import('./pages/Leads'))
 const MyTeam      = lazyWithReload(() => import('./pages/MyTeam'))
+const Team        = lazyWithReload(() => import('./pages/Team'))
 
 function Spinner() {
   return (
@@ -102,7 +103,13 @@ function AppRoutes() {
             company/office goals are still edited on the Dashboard.
             Both old paths redirect rather than 404, so bookmarks and the Team
             page's long-standing redirect still land somewhere real. */}
-        <Route path="team"  element={<Navigate to="/home" replace />} />
+        {/* The leader's team page. /team redirected to /home after the old
+            Team page was deleted; this reclaims the path for the rebuilt one.
+            No role guard: a rep opens straight onto their own team, which
+            exposes nothing the company-wide Dashboard leaderboard does not
+            already show them (per Keaton: "i dont see the harm in reps seeing
+            the new manage pages"). */}
+        <Route path="team"  element={<Team />} />
         <Route path="goals" element={<Navigate to="/home" replace />} />
         {/* Performance MERGED into the Dashboard — same numbers, one scope
             bar, no second vocabulary. Kept as a redirect so old links and
