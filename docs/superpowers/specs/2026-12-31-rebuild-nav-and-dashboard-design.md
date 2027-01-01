@@ -1,7 +1,7 @@
 # 2027 rebuild — the navigation map, the Dashboard, and the leader's team page
 
 **Status.** Settled: the five-tab map, the Dashboard, the leader's team page, and My Card.
-**Open:** the push layer.
+**Open:** the push layer, and two measured layout bugs (Decision 10).
 
 **Who decided what.** Everything marked *(Keaton)* is his call, in his words where
 quoted. Everything else is my proposal with the reason given, and is his to reverse.
@@ -861,3 +861,99 @@ same `deals ÷ setRan` rule), and deals / commission / revenue per person.
 
 **DECIDED (Keaton): keep the page as it is, including the Teams door.** The two
 layout changes above stand; nothing is cut.
+
+---
+
+# Decision 10 — Pay, Admin, and two overflow bugs
+
+Keaton: *"Any adjustments to the pay page, payroll, commissions? And admin page
+needs an overhaul."* Measured all five before answering.
+
+| Page | Phone | Laptop |
+|---|---|---|
+| Payroll | 2,016px · 2.4 screens | 1,322px · 1.5 |
+| Commissions | 1,108px · 1.3 | 945px · 1.1 |
+| Bonus (`/myteam`) | 844px · 1 screen | 900px · 1 |
+| Admin → People | 1,769px · 2.1 | 1,362px · 1.5 |
+| **Admin → Settings** | **10,482px · 12.4 screens** | **7,548px · 8.4** |
+
+## 10a — The Pay pages need nothing
+
+Payroll is dense but it is the admin workspace, and it was rebuilt from a design
+review Keaton approved — the run card, "Before you pay" and the payee table are
+the strongest screens on the site. Commissions and Bonus are about one screen
+each. **No changes proposed and none made.**
+
+## 10b — Admin → Settings: eighteen flat sections
+
+The worst page on the site, by a distance — worse than Competitions was at 6.6
+screens. Eighteen sections in one scroll, no grouping, no navigation, no search.
+To change the pay date rule you scroll past six unrelated things; to find the API
+keys you have to know they are called "Outside Access".
+
+**Six groups** (the membership is the decision; the names are mine):
+
+| Group | Holds |
+|---|---|
+| **Branding** | Logo · Site Name |
+| **Deals** | Deal Statuses · Payment Methods · Offices · Override Exclusion Items |
+| **Pay** | Override Rates · Pay Date Rule |
+| **Recognition** | Clubs · Dashboard Red-Flag Floors |
+| **Feeds** | Lead Feed (CRM webhook) · Feed: Not Field Reps · Estimates From Leads |
+| **Data & history** ⚠ | Data Start Date · Sync: Excluded Reps · Sync: Skip Deal Names |
+
+**The sync skip lists live under Data & history, not Feeds.** A wrong entry there
+silently stops a deal importing — that is the "careful" category, not a feed
+setting. (The first mockup counted them in both groups; caught and corrected.)
+
+### The shape — decided by Keaton over two rejected alternatives
+
+1. **A left rail carrying the summaries.** Rejected: *"The side panel is given
+   too much space in my opinion"* — measured, it cost 248px of a 690px content
+   pane, 23% spent permanently on navigation.
+2. **Groups as pills after you pick one** (the Advanced stats doors pattern,
+   proposed as a compromise). Also rejected: *"I don't like that."*
+3. **CHOSEN: a card grid to land on, and straight into the group with a back
+   link.** *"I want the top pic but not toggles when you click into it."*
+
+**Measured: landing 433px, inside a group 392px**, against 7,548 today. Content
+width inside a group is **938px** rather than the rail's 690.
+
+### What the grid does that a list of eighteen cannot
+
+- **The landing page IS an audit.** Every card states what that group is
+  currently set to — "Manager 3% · Dir/VP 5%, Tucson 3.75% · Friday, week +1" —
+  so the whole configuration of the site reads from one screen without opening
+  anything. Today, to learn what the override rates are, you scroll to them.
+- **"Careful" is its own band, with a border and a reason** ("these change what
+  the whole site counts"). A flat list of siblings cannot say that.
+- **Search**, in the header in both states. Eighteen settings means you usually
+  know what you want, and "Outside Access (API keys)" is unfindable otherwise.
+- **Each group leads with what it does and what the consequence is** — "Changing
+  a rate never re-prices a deal already sold", "Existing pay dates never move".
+  That knowledge currently lives in CLAUDE.md and nowhere a user can see it.
+
+## 10c — Two overflow bugs, found by measurement
+
+**Neither is on the page that reported it.** The Commissions page measured a 17px
+sideways scroll at 390px; probing it found the cause elsewhere, twice.
+
+**1. The shared top bar (17px, every page).** `div.w-48` — the user menu — inside
+`nav.h-14` with `px-5` padding puts its right edge at 407 in a 390px viewport.
+**Already documented in CLAUDE.md** from the vertical-budget work, at 360px:
+*"the shared layout's top-bar user menu (`w-48` in `Layout.jsx`), present on
+untouched pages too."* Same bug, 30px further up the width range. The fix is to
+let that menu shrink below 192px on a phone.
+
+**2. The bottom nav scrolls sideways for an admin (the real one).** It measures
+**560px of items in a 390px phone** — ten entries at a 56px minimum: Card, Stats,
+Deals, Pay, Comps, Leads, Commissions, Payroll, Import, Admin — with
+`overflow-x: auto`, so it does not clip, it scrolls. **On a phone you must swipe
+the nav bar sideways to reach Admin, and nothing on screen says it is there.** A
+rep sees six items (336px) and has never hit it, which is why it has gone
+unreported.
+
+**The five-tab nav from Decision 1 fixes this by construction**: Card · Stats ·
+Deals · Pay · Comps is 280px, comfortably inside 390, with Admin, Import and
+Settings in the account menu. It was designed for clarity; it happens to also fix
+a real bug.
