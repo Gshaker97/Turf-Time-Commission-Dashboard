@@ -4075,6 +4075,114 @@ with the two charts behind a glyph.
   `getBoundingClientRect` on text matches, which happily finds the first
   coincidental match at the top of the page.
 
+## The laptop layouts (Decision 8, Jan 2027)
+
+Decisions 1–7 were drawn at 390px on purpose — reps are in the field and the
+phone is the harder constraint. But payroll is run from a laptop, the Dashboard
+is a desk page and My Card is the default landing spot, so each needed a second
+shape. Keaton's instruction was **"let's go page by page"**.
+
+**MEASURED, not eyeballed, at 390 / 768 / 1280 / 1400 / 1920** — `main`'s
+scrollHeight plus every leaf element checked for `scrollWidth > clientWidth`,
+with a deliberate ellipsis on a label skipped and any clipped MONEY figure
+still flagged. Dashboard **1,608px → 1,059px** at 1400; My Card **1,790 →
+1,655** for a rep with leads; the Team page was already a good laptop page at
+844. **Nothing clipped and no sideways scroll at any width.**
+
+- **THE BREAKPOINT IS `xl` (1280), NOT `lg`.** `lg` is 1024, which every iPad
+  meets in landscape — the mistake the tablet pass already paid for. A layout
+  that needs two columns of figures belongs at `xl`.
+- **EVERY CHANGE IS ADDITIVE: the phone shape still renders below `xl`.** Each
+  of the three is a second rendering of the same figures, never a replacement,
+  and each is pinned that way (`hidden xl:block` beside `xl:hidden`). A
+  five-column table on a 390px screen is the failure this guards against.
+
+**The Dashboard.**
+- **THE TEAM TABLE AND THE STANDINGS BECOME PEERS**, side by side, so
+  reporting and recognition are visible at once — on the phone the standings
+  is a whole screen above the teams, so the order there stays summary →
+  records → standings → teams.
+  - **The split is `1.5fr 1fr`, table-favoured, never even.** The table
+    carries six columns of figures against the board's name-and-two; an even
+    split clipped the Commission column, measured. `StandingsBoard` takes a
+    `className` and is given `xl:order-2` so it sits to the RIGHT while the
+    table stays first in the DOM.
+- The six chips become **one row with dividers** (`divide-x` on the ROW, so
+  nothing is added to `SumChip` and the phone keeps its 2×3 grid), and the
+  **goal sits beside the headline** rather than under it — the divider flips
+  from a top border to a left one at the same breakpoint.
+- **Deliberately NOT done: refilling the columns cut in November** (markup,
+  avg deal, set). There is room at this width. The cut was deliberate and the
+  point of the width is breathing room, not more data.
+- Known, pre-existing: the `GoalEditor` rows overflow their flex box by 8px at
+  **every** width including 1600, so it is intrinsic to that input and not the
+  two-column split; no figure is clipped.
+
+**My Card — this REVISES the earlier "it stays a single column" trade** (per
+Keaton: "yes let's visit a different view for laptop"). The win is one change:
+**the two stat groups become ONE TABLE**, self-gens and leads as rows, the four
+stats as columns, so 36% closing on self-gens sits directly above 33% on leads
+instead of being two stacked blocks compared by scrolling.
+- **A TOTALS ROW TOTALS EVERY COLUMN, AND A RATE IS COMPUTED, NEVER AVERAGED.**
+  Keaton asked to "average the closing rate between self gens and leads"; the
+  arithmetic is the pushback. **A mean of two rates is not the rate of the
+  combined population**: 5/14 is 35.7%, 2/6 is 33.3%, the mean is 34.5%, but 7
+  closed ÷ 20 ran is **35.0%**. Trivial there and ugly when the populations are
+  uneven — 100 self-gens at 40% and 2 leads at 0% averages to 20% against a
+  true 39%. So it is `rateOrNull(tClosed, tRan)`, the same rule every other
+  rate on the site uses, which also means it can never disagree with the rows
+  above it.
+- **BLANK, NOT A DASH, where a label already explains the absence** (per
+  Keaton). The Leads row's "Appts set" cell is EMPTY: the row says Leads, so
+  the reader already knows the rep did not set them, and a dash plus a caption
+  were both explaining what two labels already said. `<Cell blank />`
+  short-circuits to an empty `<td>` — which is not the same thing as rendering
+  the em dash `pct(null)` would give.
+- **19 set against 20 ran is honest and stays.** On the Totals row a rep can
+  have sat more appointments than he booked, because some were another rep's
+  leads. It invites a double-take; the alternative was hiding a true figure to
+  avoid one. There is deliberately **no rate under Appts ran** on that row —
+  its denominator would be `set`, which does not cover the leads.
+- The two recognition cards (Contests · Your best ever) sit side by side. The
+  approved drawing paired Contests with **"Open deals"**, which was never
+  built as its own block (the stat drill-down serves it), so the pairing is
+  with the adjacent card instead — stated rather than silently substituted.
+  **A FLEX, not a 2-column grid**: "Your best ever" is conditional, and with
+  one child a grid leaves half the row empty while `flex-1` fills it.
+
+**The Team page.** The row's packed sub-line becomes **real columns with
+headers, EACH NAMING ITS OWN DENOMINATOR** ("of 19 held", "of 4 sat") — which
+is what stops a rate being read without knowing what it is a rate of. Column
+headers are what the phone cannot afford, which is why the one packed line
+survives there.
+- **The columns are fixed-width and LEFT-aligned**, so the figures start on
+  one x down the list — the same rule the Competitions board had to learn
+  (measured: two x positions, one per column).
+- **THE DENOMINATOR NOUN COMES FROM `sides()`, never written out at the call
+  site.** It is "held" for a setting unit and "sat" for a closer, resolved by
+  `closeRatioSide`. Hard-coding a noun here is how the Dashboard and Advanced
+  stats came to print two different Close ratios for one person.
+
+**Still NOT built from Decision 8, and deliberately**: the builder's left rail
+and the preview beside the form (7c already records that as "a layout
+restructure rather than a content fix", left for a focused pass), and the Comps
+club hero with the ladder laid out left to right.
+
+- 7 assertions (`test/laptop-layouts.test.mjs`) — the two arithmetic rules plus
+  the call-site rules a measurement cannot catch — mutation-checked six ways:
+  the totals rate as a mean, the Leads cell as a dash, the table rendering on a
+  phone, the rep list losing its columns, an even Dashboard split, and the
+  board on the left each fail named tests.
+- 25 browser assertions. **Three of the first four failures were the probe's**,
+  each a documented trap: the admin has NO leads so the Leads and Totals rows
+  correctly did not render (**check the fixture is the one you meant** — rerun
+  as Stephen, who has 2 lead closes); the denominator noun `sat` was missing
+  from the probe's alternation; and a `[^}]+` in a source regex could not cross
+  the `}` inside `${s.ran}`. The code was right in all three.
+- **Demo cannot drive the totals RATE** — its appointment store is empty, so
+  `ran` is 0 and the rate blanks. That is why the arithmetic is pinned in node
+  and the browser only checks the sums.
+
 ## The leader's team page (`/team`, "My Team" under Card)
 
 Per Keaton, from an approved mockup. Kept SEPARATE from the Dashboard even

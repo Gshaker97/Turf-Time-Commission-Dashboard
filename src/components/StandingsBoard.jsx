@@ -131,7 +131,7 @@ export default function StandingsBoard({
   // leaves the building). An unused prop here would read as a gate that isn't.
   ladder = [], meId = null, todayISO = '',
   range = {}, onRangeChange, counted = 'total', onCountedChange,
-  periodLabel = '',
+  periodLabel = '', className = '',
 }) {
   const [view, setView] = useState('me')
   // "if you just want to see your self-gen / set numbers against other closers
@@ -334,7 +334,7 @@ export default function StandingsBoard({
   const rankOf = (id) => ranked.findIndex(r => r.id === id) + 1
 
   return (
-    <Card className="space-y-3" data-standings-board>
+    <Card className={`space-y-3 ${className}`} data-standings-board>
       {/* Header */}
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div className="min-w-0">

@@ -48,7 +48,23 @@ function sides(row, isGroup) {
     : { ran: row.setRan, closed: row.deals, rate: row.heldCloseRate, ranLabel: 'ran', of: 'held' }
 }
 
-function Row({ rank, name, sub, value, flags = [], onClick, open, children, chevron }) {
+// DECISION 8: at laptop width the sub-line becomes REAL COLUMNS with headers,
+// EACH NAMING ITS OWN DENOMINATOR — which is what stops a rate being read
+// without knowing what it is a rate of. The phone keeps the one packed line,
+// because column headers are what it cannot afford.
+const TeamHead = ({ onRep }) => (
+  <div className="hidden xl:flex items-center gap-3 px-3.5 pb-1.5 text-[12px] font-bold uppercase tracking-wider text-bank-fa">
+    <span className="w-5 flex-shrink-0" />
+    <span className="flex-1 min-w-0">{onRep ? 'Rep' : 'Team'}</span>
+    <span className="w-[104px] text-left flex-shrink-0">Appts ran</span>
+    <span className="w-[104px] text-left flex-shrink-0">Closed</span>
+    <span className="w-[116px] text-left flex-shrink-0">Close ratio</span>
+    <span className="w-[112px] text-right flex-shrink-0">Revenue</span>
+    <span className="w-3.5 flex-shrink-0" />
+  </div>
+)
+
+function Row({ rank, name, sub, cols, value, flags = [], onClick, open, children, chevron }) {
   return (
     <div style={SURFACE.card} className="rounded-xl mb-2 overflow-hidden">
       <button onClick={onClick}
@@ -61,9 +77,22 @@ function Row({ rank, name, sub, value, flags = [], onClick, open, children, chev
                 in the expand, never on the row. */}
             {flags.map(f => <span key={f.key} title={f.line} className="text-[13px] leading-none flex-shrink-0">{f.icon}</span>)}
           </span>
-          <span className="block text-[12px] text-bank-fa mt-0.5 tabular-nums">{sub}</span>
+          <span className="block text-[12px] text-bank-fa mt-0.5 tabular-nums xl:hidden">{sub}</span>
         </span>
-        <span className="text-[14px] font-bold text-bank-tx tabular-nums flex-shrink-0">{value}</span>
+        {cols && (
+          <>
+            {/* MEASURED COLUMNS, left-aligned and fixed in width, so the
+                figures line up down the list — the same rule the Competitions
+                board had to learn. Each carries its own denominator. */}
+            <span className="hidden xl:block w-[104px] flex-shrink-0 text-[14px] text-bank-tx tabular-nums">{cols.ran}</span>
+            <span className="hidden xl:block w-[104px] flex-shrink-0 text-[14px] text-bank-tx tabular-nums">{cols.closed}</span>
+            <span className="hidden xl:block w-[116px] flex-shrink-0 text-[14px] tabular-nums">
+              <span className="text-bank-tx">{cols.rate}</span>
+              <span className="block text-[12px] text-bank-fa">{cols.rateOf}</span>
+            </span>
+          </>
+        )}
+        <span className={`text-[14px] font-bold text-bank-tx tabular-nums flex-shrink-0 ${cols ? 'xl:w-[112px] xl:text-right' : ''}`}>{value}</span>
         {chevron === 'into' ? <ChevronRight size={14} className="text-bank-fa flex-shrink-0" />
           : open ? <ChevronDown size={14} className="text-bank-fa flex-shrink-0" />
           : <ChevronRight size={14} className="text-bank-fa flex-shrink-0" />}
@@ -179,6 +208,7 @@ export default function Team() {
       <DateRangeFilter from={range.from} to={range.to} preset={range.preset}
         onChange={(v) => { setRange(v); setOpenRep(null) }} className="mb-3" />
 
+      {!team && teamRows.length > 0 && <TeamHead />}
       {!team && (
         teamRows.length === 0 ? <EmptyBlock>No team activity in this range.</EmptyBlock> :
         teamRows.map((t, i) => {
@@ -186,12 +216,14 @@ export default function Team() {
           return (
             <Row key={t.key} rank={i + 1} name={t.label} chevron="into"
               sub={`${s.ran} ran · ${s.closed} closed · ${pct(s.rate)}`}
+              cols={{ ran: s.ran, closed: s.closed, rate: pct(s.rate), rateOf: `of ${s.ran} ${s.of}` }}
               value={fmt(t.revenue)}
               onClick={() => { setScope(t.key); setOpenRep(null) }} />
           )
         })
       )}
 
+      {team && repRows.length > 0 && <TeamHead onRep />}
       {team && (
         repRows.length === 0 ? <EmptyBlock>No rep activity in this range.</EmptyBlock> :
         repRows.map((r, i) => {
@@ -207,6 +239,7 @@ export default function Team() {
           return (
             <Row key={r.id} rank={i + 1} name={r.name} flags={flags} open={open}
               sub={`${s.ran} ran · ${s.closed} closed · ${pct(s.rate)}`}
+              cols={{ ran: s.ran, closed: s.closed, rate: pct(s.rate), rateOf: `of ${s.ran} ${s.of}` }}
               value={fmt(r.revenue)}
               onClick={() => setOpenRep(open ? null : r.id)}>
               <div className="px-3.5 pb-3.5 pt-1" style={{ background: 'var(--bg)' }}>

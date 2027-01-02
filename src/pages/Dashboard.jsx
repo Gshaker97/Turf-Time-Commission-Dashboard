@@ -1018,6 +1018,12 @@ export default function Dashboard() {
           chips, the goal is the bar, and avg job price rides under Avg deal
           so it is not quietly lost. */}
       <Card>
+        {/* DECISION 8: at laptop width the goal sits BESIDE the headline rather
+            than under it — on a phone it is one column, which is why the goal
+            block carries both sets of spacing. The divider flips from a top
+            border to a left one at the same breakpoint. */}
+        <div className="xl:flex xl:items-stretch xl:gap-5">
+        <div className="xl:flex-1 xl:min-w-0">
         <div className="flex items-baseline justify-between gap-x-3 gap-y-1 flex-wrap">
           <h3 className="text-[13px] font-bold uppercase tracking-wider text-bank-fa min-w-0">
             Revenue{scopeName && <span className="normal-case tracking-normal text-bank-mu"> — {scopeName}</span>}
@@ -1034,9 +1040,11 @@ export default function Dashboard() {
         <p className="mt-1 text-[13px] text-bank-mu tabular-nums">
           {fmt(totals.totalPrice)} total job price
         </p>
+        </div>
 
         {/* ── The goal: one line, the bar, one line ── */}
-        <div className="mt-4 pt-3 border-t border-bank-line">
+        <div className="mt-4 pt-3 border-t border-bank-line
+                        xl:mt-0 xl:pt-0 xl:border-t-0 xl:border-l xl:pl-5 xl:flex-1 xl:min-w-0">
           <div className="flex items-baseline justify-between gap-x-3 gap-y-1 flex-wrap">
             <h4 className="text-[14px] font-semibold text-bank-tx min-w-0">
               {monthlyGoal.month} Goal
@@ -1097,19 +1105,31 @@ export default function Dashboard() {
             </div>
           )}
         </div>
+        </div>
 
         {/* ── Six chips, two rows of three (per Keaton) ──
             Ran / Closed / Close% read through `closeRatio`, the SAME helper
             the table below uses, so the card and the rows can never disagree
             about which denominator applies — and a REP scope reads its own
             side via `closeRatioSide`. */}
-        <div className="mt-4 pt-3 border-t border-bank-line grid grid-cols-3 gap-x-3 gap-y-3">
-          <SumChip label="Ran" value={sumSides.ran} />
-          <SumChip label="Closed" value={sumSides.closed} />
-          <SumChip label="Close %" value={pctOrDash(sumSides.cr.pct)} sub={sumSides.cr.sub} />
-          <SumChip label="Avg deal" value={fmt(totals.avgDeal)} sub={`${fmt(totals.avgJob)} avg job`} />
-          <SumChip label="Markup" value={markupPct == null ? '—' : `${markupPct.toFixed(1)}%`} />
-          <SumChip label="Commission" value={fmt(totals.commission)} sub="Setter + closer, net" />
+        {/* DECISION 8: one row of six at laptop width, with dividers, instead
+            of the phone's cramped 2×3 grid. `divide-x` draws the rules, so
+            nothing is added to `SumChip` and the phone keeps its grid — the
+            divider is a property of the ROW, not of a chip. */}
+        <div className="mt-4 pt-3 border-t border-bank-line grid grid-cols-3 gap-x-3 gap-y-3
+                        xl:flex xl:gap-0 xl:divide-x xl:divide-bank-line">
+          {[
+            { label: 'Ran', value: sumSides.ran },
+            { label: 'Closed', value: sumSides.closed },
+            { label: 'Close %', value: pctOrDash(sumSides.cr.pct), sub: sumSides.cr.sub },
+            { label: 'Avg deal', value: fmt(totals.avgDeal), sub: `${fmt(totals.avgJob)} avg job` },
+            { label: 'Markup', value: markupPct == null ? '—' : `${markupPct.toFixed(1)}%` },
+            { label: 'Commission', value: fmt(totals.commission), sub: 'Setter + closer, net' },
+          ].map((c, i) => (
+            <div key={c.label} className={`xl:flex-1 xl:min-w-0 ${i === 0 ? 'xl:pr-4' : 'xl:px-4'}`}>
+              <SumChip label={c.label} value={c.value} sub={c.sub} />
+            </div>
+          ))}
         </div>
       </Card>
 
@@ -1169,6 +1189,15 @@ export default function Dashboard() {
           company's own revenue; per Decision 2 the order is summary → records
           → standings → teams. The full board lives under Comps, and this is
           the way through to it — one engine behind both. */}
+      {/* DECISION 8: THE TEAM TABLE AND THE STANDINGS BECOME PEERS at laptop
+          width — reporting and recognition visible at once. On a phone the
+          standings is a whole screen above the teams, so the order there
+          stays summary → records → standings → teams.
+
+          The table gets the larger share (1.5fr) because it carries six
+          columns of figures and the board carries a name and two; an even
+          split clipped the Commission column, measured. */}
+      <div className="grid grid-cols-1 xl:grid-cols-[1.5fr_1fr] gap-4 md:gap-5 xl:items-start">
       <StandingsBoard
         rows={boardStandings.rows}
         prevRows={boardStandings.prevRows}
@@ -1183,6 +1212,7 @@ export default function Dashboard() {
         onRangeChange={handleBoardRange}
         counted={boardCounted}
         onCountedChange={setBoardCounted}
+        className="xl:order-2"
       />
 
 
@@ -1531,6 +1561,7 @@ export default function Dashboard() {
           )}
         </Card>
       )}
+      </div>
 
       {/* ── Weekly + Annual — behind the Trend glyph in the filter row ── */}
       {showTrend && (

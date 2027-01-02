@@ -24,6 +24,7 @@ import { competitionStandings, competitionStatus, fmtScore, myEntryMatcher,
          wonRaces, winsFor, raceLabel } from "../utils/competition";
 import { SURFACE, GOLD_WASH, Card, LoadingBlock, EmptyBlock, IconButton } from "../components/ui";
 import { SALES_ROLE_LABEL } from "../utils/salesRole";
+import { rateOrNull } from "../utils/rate";
 
 const money = (n) => "$" + Math.round(Number(n) || 0).toLocaleString("en-US");
 // A plain `date` column as a day. NOON, not midnight: `new Date("2027-01-31")`
@@ -103,6 +104,99 @@ function StatRow({ left, right }) {
       <div className="flex gap-3 md:gap-4 min-w-0" style={{ flex: `${right.length} 1 0%` }}>{right}</div>
     </div>
   );
+}
+
+// ── DECISION 8: THE TWO STAT GROUPS BECOME ONE TABLE at laptop width ──
+// This REVISES the earlier "My Card stays a single column" trade, per Keaton
+// ("yes let's visit a different view for laptop"). The win is one change: with
+// self-gens and leads as ROWS, 36% closing on self-gens sits directly above
+// 33% on leads instead of being two stacked blocks compared by scrolling.
+// Below `xl` the two GroupCards are what render; this is not a replacement,
+// it is the wide shape of the same figures.
+function StatTable({ act, hasLeads, onDrill, pct, rateColor, money }) {
+  const TH = 'text-[12px] font-bold uppercase tracking-wider text-bank-fa'
+  const num = 'text-[20px] font-bold leading-none tabular-nums'
+  // A TOTALS ROW TOTALS EVERY COLUMN, AND A RATE IS COMPUTED, NEVER AVERAGED
+  // (Keaton asked for the row; the arithmetic is the pushback). A mean of two
+  // rates is not the rate of the combined population — 100 self-gens at 40%
+  // and 2 leads at 0% averages to 20% against a true 39%. So this is
+  // closed ÷ ran, the same way every other rate on the site is computed, which
+  // also means it can never disagree with the rows above it.
+  const tRan = act.ran + act.leadsRan
+  const tClosed = act.closed + act.leadsClosed
+  const tRate = rateOrNull(tClosed, tRan)
+  const Cell = ({ value, sub, subColor, onClick, blank }) => {
+    if (blank) return <td className="py-2.5 px-3" />
+    const body = (
+      <>
+        <span className={num} style={{ color: 'var(--tx)' }}>{value}</span>
+        {sub && <span className="block text-[13px] mt-0.5 tabular-nums" style={{ color: subColor || 'var(--mu)' }}>{sub}</span>}
+      </>
+    )
+    return (
+      <td className="py-2.5 px-3 align-top">
+        {onClick
+          ? <button type="button" onClick={onClick} className="text-left hover:opacity-80">{body}</button>
+          : body}
+      </td>
+    )
+  }
+  return (
+    <Card className="mb-3 hidden xl:block">
+      <table className="w-full">
+        <thead>
+          <tr className="border-b border-bank-line">
+            <th className={`${TH} text-left py-2 px-3`} />
+            {/* THE SEAM between two systems still reads, as a rule on the
+                column rather than a hairline between halves: left of it the
+                figures are APPOINTMENTS from RepCard, right of it SIGNED
+                DEALS from the site. */}
+            <th className={`${TH} text-left py-2 px-3`}>Appts set</th>
+            <th className={`${TH} text-left py-2 px-3`}>Appts ran</th>
+            <th className={`${TH} text-left py-2 px-3 border-l border-bank-line`}>Deals closed</th>
+            <th className={`${TH} text-left py-2 px-3`}>Revenue</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="border-b border-bank-line">
+            <th className="text-left py-2.5 px-3 text-[14px] font-semibold text-bank-tx whitespace-nowrap">Self gens</th>
+            <Cell value={act.set} />
+            <Cell value={act.ran} sub={pct(act.ranRate)} subColor={rateColor(act.ranRate)} />
+            <Cell value={act.closed} sub={pct(act.closeRate)} subColor={rateColor(act.closeRate)} onClick={() => onDrill('self')} />
+            <Cell value={money(act.revenue)} onClick={() => onDrill('self')} />
+          </tr>
+          {hasLeads && (
+            <tr className="border-b border-bank-line">
+              <th className="text-left py-2.5 px-3 text-[14px] font-semibold text-bank-tx whitespace-nowrap">Leads</th>
+              {/* BLANK, NOT A DASH, where a label already explains the absence
+                  (per Keaton). The row says Leads, so the reader already knows
+                  the rep did not set them — a dash and a caption would both be
+                  explaining what two labels already say. */}
+              <Cell blank />
+              <Cell value={act.leadsRan} />
+              <Cell value={act.leadsClosed} sub={pct(act.leadsCloseRate)} subColor={rateColor(act.leadsCloseRate)} onClick={() => onDrill('leads')} />
+              <Cell value={money(act.leadRevenue)} onClick={() => onDrill('leads')} />
+            </tr>
+          )}
+          {hasLeads && (
+            <tr>
+              <th className="text-left py-2.5 px-3 text-[14px] font-bold text-bank-gold-tx whitespace-nowrap">Totals</th>
+              {/* 19 SET AGAINST 20 RAN IS HONEST AND STAYS — a rep can have sat
+                  more appointments than he booked, because some were another
+                  rep's leads. It invites a double-take; the alternative was
+                  hiding a true figure to avoid one. There is deliberately no
+                  rate under Appts ran here: its denominator would be `set`,
+                  which does not cover the leads. */}
+              <Cell value={act.set} />
+              <Cell value={tRan} />
+              <Cell value={tClosed} sub={pct(tRate)} subColor={rateColor(tRate)} />
+              <Cell value={money(act.revenue + act.leadRevenue)} />
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </Card>
+  )
 }
 
 function GroupCard({ title, tone, children }) {
@@ -692,7 +786,12 @@ export default function Home() {
         </Card>
       )}
 
+      {/* ONE TABLE at laptop width; the two cards below are the phone shape. */}
+      <StatTable act={act} hasLeads={hasLeads} onDrill={toggleDrill}
+        pct={pct} rateColor={rateColor} money={money} />
+
       {/* Self gens — the appointments they booked and what became of them */}
+      <div className="xl:hidden">
       <GroupCard title="Self Gens">
         <StatRow
           left={[
@@ -723,6 +822,7 @@ export default function Home() {
             ]} />
         </GroupCard>
       )}
+      </div>
 
       {/* Stat drill-down — inline, subtle */}
       {drill && drillData && (
@@ -832,6 +932,16 @@ export default function Home() {
         )}
       </Card>
 
+      {/* DECISION 8: the two recognition cards sit SIDE BY SIDE at laptop
+          width. The approved drawing paired Contests with "Open deals"; that
+          card was never built as its own block (the stat drill-down serves
+          it), so the pairing is with the adjacent recognition card instead —
+          same purpose, same height, and it spends the width on the same
+          thing. A FLEX, not a 2-column grid: "Your best ever" is conditional,
+          and with one child a grid leaves half the row empty while flex-1
+          fills it. */}
+      <div className="xl:flex xl:items-start xl:gap-4">
+      <div className="xl:flex-1 xl:min-w-0">
       {/* Active competitions */}
       <Card className="mb-3">
         <div className="flex items-center justify-between mb-3">
@@ -876,6 +986,8 @@ export default function Home() {
         )}
       </Card>
 
+      </div>
+      <div className="xl:flex-1 xl:min-w-0">
       {/* Best ever — all-time, owner-credited, completed periods only.
           Contests won rides here too (7h): it is a lifetime tally, which is
           what this card is, and the card renders for a win even when there are
@@ -940,6 +1052,8 @@ export default function Home() {
           </>)}
         </Card>
       )}
+      </div>
+      </div>
 
       <button onClick={shareCard}
         className={`w-full flex items-center justify-center gap-2 px-3 py-3 min-h-[44px] rounded-xl text-[13px] font-semibold transition-colors ${shared ? "text-bank-gold-tx" : "text-bank-mu hover:text-bank-tx"}`}
