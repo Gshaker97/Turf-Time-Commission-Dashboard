@@ -372,3 +372,65 @@ export function clubProgress(value, ladder) {
     complete: rungs.length > 0 && !next,
   }
 }
+
+// ── Clubs absorb a prize (Decision 7j) ────────────────────────────────────
+// Per Keaton, asked whether clubs and the prize locker should merge: "I say the
+// clubs are in there as a standing thing and I'd probably want to include
+// prizes on them with only some of the higher tiers."
+//
+// Simpler than merging, and better: NOTHING merges. The club ladder gains the
+// one thing it was missing, and clubs keep their own semantics — **the highest
+// rung cleared** (an identity: "you're in the $35k Club"), not a count (an
+// inventory: "4 of 15 prizes"). You would never say "you're in 4 clubs".
+//
+// **ONLY THE HIGHER RUNGS CARRY A PRIZE, AND THAT IS THE POINT** — if every
+// rung carried something the signal would vanish and the ladder would just be a
+// locker with different wording. A rung with no prize is the normal case.
+//
+// NO MIGRATION: `standings_clubs` is an `app_settings` value and `clubLadder`
+// spreads the stored row, so a `prize` key rides through for free.
+
+export const clubPrizeOf = (rung) => String(rung?.prize ?? '').trim() || null
+export const hasClubPrize = (rung) => clubPrizeOf(rung) !== null
+export const clubPrizeRungs = (ladder = []) => ladder.filter(hasClubPrize)
+
+// THE NEXT PRIZE IS NOT THE NEXT CLUB. Most rungs carry nothing, so the prize
+// a rep is actually chasing can be three rungs above the club they are chasing
+// — and on a ladder where only the top two pay, it is the difference between
+// "$2,400 to the $15k Club" and "$27,400 to the steak dinner". Found by asking
+// PER RUNG, never by indexing: the same rule 067 had to learn for the locker's
+// `next`, where a count said nothing about where the gap was.
+export function nextClubPrize(value, ladder = []) {
+  const v = Number(value) || 0
+  for (const rung of ladder) {
+    if (v < rung.at && hasClubPrize(rung)) return rung
+  }
+  return null
+}
+
+// Every prize rung already cleared, lowest first. A club is the highest rung
+// cleared, but a PRIZE that has been earned stays earned — the same rule the
+// locker follows ("they earn every prize they hit, not just the one they end
+// on"), and the reason the two ideas can share a ladder without fighting.
+export function earnedClubPrizes(value, ladder = []) {
+  const v = Number(value) || 0
+  return ladder.filter(r => v >= r.at && hasClubPrize(r))
+}
+
+// What the clubs tile renders: the ladder BIGGEST-FIRST (per Keaton's earlier
+// call on the locker — "smaller prizes on bottom and they scroll up to see the
+// bigger items"), each rung saying whether it is cleared, whether it pays, and
+// whether it is the one being chased.
+export function clubLadderView(value, ladder = []) {
+  const v = Number(value) || 0
+  const next = nextClub(v, ladder)
+  const nextPrize = nextClubPrize(v, ladder)
+  return [...ladder].reverse().map(r => ({
+    ...r,
+    prize: clubPrizeOf(r),
+    cleared: v >= r.at,
+    isNext: !!next && next.at === r.at,
+    isNextPrize: !!nextPrize && nextPrize.at === r.at,
+    toGo: v >= r.at ? 0 : r.at - v,
+  }))
+}

@@ -214,7 +214,12 @@ export const DEMO_SETTINGS = {
   standings_clubs: {
     month:   [{ at: 4000, name: '$4k Club' }, { at: 8000, name: '$8k Club' }, { at: 15000, name: '$15k Club' }],
     quarter: [{ at: 10000, name: '$10k Club' }, { at: 20000, name: '$20k Club' }, { at: 35000, name: '$35k Club' }],
-    year:    [{ at: 10000, name: '$10k Club' }, { at: 25000, name: '$25k Club' }, { at: 50000, name: '$50k Club' }],
+    // ONLY THE HIGHER RUNGS CARRY A PRIZE (7j, per Keaton) — the shape the
+    // feature exists for, and without a prize seeded here every assertion
+    // about the clubs tile would pass while proving nothing.
+    year:    [{ at: 10000, name: '$10k Club' },
+              { at: 25000, name: '$25k Club', prize: 'Steak dinner for two' },
+              { at: 50000, name: '$50k Club', prize: 'Scottsdale golf weekend' }],
   },
 }
 

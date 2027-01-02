@@ -3776,10 +3776,98 @@ that when anyone asks.
   the admin) — without them every assertion about the two panels would have
   passed while proving nothing.
 
-**Still to build from Decision 7**: brackets (7b) and clubs absorbing a prize
-(7j). Shipped: call-outs (7a), the builder rework (7c), Exclusions (7d), the
-appointment metrics (7e), prizes by place (7f), the tiles (7g), the winning
-moment (7h) and the milestone moment (7i).
+## Revenue clubs absorb a prize (Decision 7j, Jan 2027)
+
+Per Keaton, asked whether the revenue clubs and the prize locker should be
+merged: **"I say the clubs are in there as a standing thing and I'd probably
+want to include prizes on them with only some of the higher tiers."** Simpler
+than the recommendation and better — **nothing merges**, and the club ladder
+gains the one thing it was missing.
+
+They were always the same structure with one load-bearing difference: **a club
+is an IDENTITY** ("you're in the $35k Club" — singular, the highest rung
+cleared), **a locker is an INVENTORY** ("4 of 15 prizes" — everything earned).
+You would never say "you're in 4 clubs". Both are right for their purpose, so
+neither adopts the other.
+
+- **NO MIGRATION.** `standings_clubs` is an `app_settings` value and
+  `clubLadder` spreads the stored row, so a `prize` key rides through for free.
+  The whole change is the editor, the renderer and five engine helpers.
+- **ONLY THE HIGHER RUNGS CARRY A PRIZE, AND THAT IS THE POINT** — if every
+  rung paid, the prize rungs would stop reading as the ones worth chasing and
+  the ladder would be a locker with different wording. A rung with no prize is
+  the normal case and renders as **a name and a dash**, never a blank where a
+  prize would be, which reads as a missing one.
+- **THE NEXT PRIZE IS NOT THE NEXT CLUB.** Most rungs pay nothing, so the prize
+  a rep is chasing can be several rungs above the club they are chasing — the
+  difference between "$2,400 to the $15k Club" and "$27,400 to the steak
+  dinner". `nextClubPrize` finds it by asking PER RUNG, never by indexing: the
+  same rule 067 had to learn for the locker's `next`, where a count said
+  nothing about where the gap was.
+- **A PRIZE EARNED STAYS EARNED even though a CLUB is only the highest.**
+  `earnedClubPrizes` returns every prize rung cleared — the locker's own rule
+  ("they earn every prize they hit, not just the one they end on"). That is
+  precisely what lets the two ideas share one ladder without fighting.
+- **NO FIRST COME** (the locker's rule again): the tile shows **"N in"** per
+  rung, which is a COUNT of who has reached it, never a claim on it. Four reps
+  at $50k is four prizes. **The thing to price before setting thresholds**: a
+  prize rung pays once a year per rep and the headcount is the control, so set
+  the threshold accordingly rather than adding a race to claim.
+- **CLUBS KEEP THEIR OWN SEMANTICS and no number moves.** `clubProgress` —
+  shared with the Dashboard board and My Card's milestone strip — is untouched,
+  asserted: the same figure against a ladder with prizes and one without gives
+  the same club, the same next rung, the same bar and the same gap. A rep must
+  never be in the $25k Club on one screen and another on the next. Clubs also
+  take **no Exclusions**, deliberately.
+
+**Surfaces.** A **standing tile on the Competitions page, pinned above the
+running contests** and rendered in BOTH live branches — a standing tier does
+not stop existing on a week when no contest happens to be running, which is the
+whole difference from a competition. It is **the one contest that never ends**,
+so where every other card carries a date range this one says **"all year"**; a
+countdown would be meaningless. The ladder is **biggest-first** (Keaton's
+earlier call on the locker: "smaller prizes on bottom and they scroll up to see
+the bigger items"). An **outlined pip marks a rung that pays, a filled one is
+cleared** — fill and shape, never hue alone, the rule the gold seal had to
+learn. The editor gains one optional **Prize** field per rung.
+
+- **THE EDITOR'S SAVE MAP IS THE WRITE, and it rebuilds each row explicitly**
+  (`{ at, name }`), so a key it does not list is thrown away SILENTLY on the
+  first save — the fault that nearly shipped 067's per-prize metric and 7d's
+  exclusions as features that destroyed themselves. Pinned by a rule guard, and
+  **that guard had to be SHARPENED after it passed its mutation**: a bare
+  `/prize/` was satisfied by the COMMENT explaining the line. It now strips
+  comments and asserts the assignment (`row.prize =`). A blank prize is omitted
+  rather than stored as `''`, so a rung that pays nothing stays a plain rung.
+- **Considered and rejected: making clubs a permanent locker contest.** One
+  engine, and clubs would inherit prize photos and the Hall of Fame for free —
+  but a contest can be deleted, has a countdown, appears in Live and carries
+  exclusions, all wrong for a standing recognition tier. It would need four
+  flags saying "this contest isn't really a contest".
+- 11 engine assertions (`test/club-prizes.test.mjs`), each paired with a
+  control, mutation-checked five ways: the next prize reading as the next club,
+  only the highest prize counting as earned, the ladder rendering
+  smallest-first, a blank prize counting as one, and the editor dropping it on
+  save — each fail named tests.
+- 25 browser assertions at 390/768/1280/1440: the tile, "all year" with no
+  countdown, biggest-first **measured by `getBoundingClientRect`**, both prizes
+  named, the dash on the unpaid rung, the "N in" counts, the outlined pip, the
+  editor round-trip showing `["", "Steak dinner for two", "Scottsdale golf
+  weekend"]`, and nothing clipped.
+- **PROBE TRAP, and three of the four failures were mine**: the tile's own
+  header reads "$10k Club · $14,600.00 to $25k Club", so an `indexOf` search for
+  a rung name finds the HEADER and reports the ladder as out of order. Measure
+  the DOM. A fourth checked the FIRST prize input, which is the $10k rung and
+  correctly empty — it was asserting the opposite of the feature. And the order
+  check first passed on its own **null branch** (`first tile y-1`); it is now
+  anchored on the Your-spot strip, which is asserted present.
+- Demo seeds prizes on the top two year rungs — without them every assertion
+  about the tile would have passed while proving nothing.
+
+**Still to build from Decision 7**: brackets (7b). Shipped: call-outs (7a), the
+builder rework (7c), Exclusions (7d), the appointment metrics (7e), prizes by
+place (7f), the tiles (7g), the winning moment (7h), the milestone moment (7i)
+and clubs absorbing a prize (7j).
 
 ## Admin is a TAB for admins (Jan 2027) — reversing part of Decision 1
 

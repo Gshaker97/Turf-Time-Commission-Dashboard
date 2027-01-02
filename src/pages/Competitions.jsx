@@ -23,6 +23,9 @@ import {
   isCallout, calloutState, calloutIsRunning, calloutsAwaitingMe,
   calloutsAwaitingApproval, calloutLine,
 } from '../utils/callout'
+import { clubLadder, clubProgress, clubLadderView, activeEntrants } from '../utils/standings'
+import { buildPerformance } from '../utils/perfSummary'
+import { leaderboard, COMPANY } from '../utils/scorecard'
 import { headIdSet, teamKeyFor, buildChangesByProfile } from '../utils/team'
 import { fmt } from '../utils/commission'
 import { buildRecordBook, personalBestWatch, pbPeriodKey, pbPeriodLabel, PB_PERIODS } from '../utils/records'
@@ -1252,6 +1255,89 @@ function HallOfFame({ comps, deals, users, leads, isAdmin, ghostIds, teamCtx }) 
   )
 }
 
+// ── The revenue clubs (Decision 7j) ───────────────────────────────────────
+// Per Keaton, asked whether clubs and the prize locker should merge: "I say the
+// clubs are in there as a standing thing and I'd probably want to include
+// prizes on them with only some of the higher tiers."
+//
+// NOTHING MERGED. The clubs keep their own semantics — the HIGHEST rung
+// cleared, company-wide revenue, no exclusions, never a count — and gain the
+// one thing they were missing. Making them a permanent locker contest was
+// considered and rejected: a contest can be deleted, has a countdown, appears
+// in Live and carries exclusions, all wrong for a standing recognition tier,
+// and it would need four flags saying "this contest isn't really a contest".
+//
+// It is THE ONE CONTEST THAT NEVER ENDS, so where every other card carries a
+// date range this one says "all year" — a countdown would be meaningless.
+function ClubsTile({ ladder, rows, me, open, onOpen }) {
+  if (!ladder.length) return null
+  const val = (r) => Number(r?.totalRevenue ?? 0)
+  const mine = rows.find(r => String(r.id) === String(me))
+  const prog = clubProgress(val(mine), ladder)
+  const view = clubLadderView(val(mine), ladder)
+  // A COUNT OF WHO HAS REACHED EACH RUNG, never a claim on it — the locker's
+  // own rule ("No, no first come"): four reps at $100k is four prizes.
+  const reached = (at) => rows.filter(r => val(r) >= at).length
+
+  return (
+    <Card padded={false} className="mb-3 overflow-hidden">
+      <button onClick={onOpen} aria-expanded={open}
+        className="w-full text-left px-4 py-3.5 hover:opacity-90" style={GOLD_WASH}>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <Trophy size={16} className="text-bank-gold-tx flex-shrink-0" />
+          <h2 className="text-[17px] sm:text-[19px] font-bold text-bank-tx">Revenue Clubs</h2>
+          <span className="text-[12px] font-bold uppercase tracking-wider px-2 py-[2px] rounded-full"
+            style={{ ...SURFACE.raise, borderRadius: 999 }}>all year</span>
+          <span className="ml-auto text-[13px] text-bank-mu">
+            {prog.club
+              ? <><b className="text-bank-gold-tx">{prog.club.name}</b>{prog.next ? ` · ${fmt(prog.toGo)} to ${prog.next.name}` : ' · top of the ladder'}</>
+              : prog.next ? `${fmt(prog.toGo)} to your first club` : ''}
+          </span>
+          <ChevronDown size={15} className={`text-bank-fa transition-transform ${open ? 'rotate-180' : ''}`} />
+        </div>
+      </button>
+
+      {open && (
+        <div className="px-4 py-3.5 space-y-1.5">
+          {/* BIGGEST-FIRST, per Keaton's call on the locker: "smaller prizes on
+              bottom and they scroll up to see the bigger items." */}
+          {view.map(r => (
+            <div key={r.at} className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 py-1.5 border-t border-bank-line first:border-t-0 first:pt-0">
+              {/* An OUTLINED pip marks a rung that pays; a filled one is
+                  cleared. Fill and shape, never hue alone. */}
+              <span className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                style={r.cleared
+                  ? { background: 'var(--gold)' }
+                  : { border: `2px solid ${r.prize ? 'var(--gold)' : 'var(--line)'}` }} />
+              <span className={`text-[14px] font-semibold ${r.cleared ? 'text-bank-gold-tx' : 'text-bank-tx'}`}>
+                {r.name}
+              </span>
+              <span className="text-[13px] text-bank-fa tabular-nums">{fmt(r.at)}</span>
+              {/* A rung with no prize renders as a name and a dash — never a
+                  blank where a prize would be, which reads as a missing one. */}
+              <span className="text-[13px] flex items-center gap-1 min-w-0">
+                {r.prize
+                  ? <><Gift size={12} className="text-bank-gold-tx flex-shrink-0" /><span className="text-bank-gold-tx">{r.prize}</span></>
+                  : <span className="text-bank-fa">—</span>}
+              </span>
+              <span className="ml-auto flex items-center gap-2.5 text-[13px]">
+                {r.isNextPrize && !r.cleared && (
+                  <span className="text-bank-gold-tx font-semibold">{fmt(r.toGo)} to go</span>
+                )}
+                <span className="text-bank-mu tabular-nums">{reached(r.at)} in</span>
+              </span>
+            </div>
+          ))}
+          <p className="text-[13px] text-bank-fa pt-1.5">
+            Counted on revenue sold this year. You keep a club once you reach it — nobody is pushed out by
+            someone overtaking them, and everyone who reaches a prize rung earns it.
+          </p>
+        </div>
+      )}
+    </Card>
+  )
+}
+
 // ── Call-outs needing an answer (Decision 7a) ─────────────────────────────
 // "Anything needing an answer sits above the contests" — a call-out waiting on
 // you is an ACTION, not a standing, and it is the one notification that writes
@@ -2031,7 +2117,7 @@ function PastCompRow(props) {
 
 export default function Competitions() {
   const { profile, isAdmin } = useAuth()
-  const { dataStartDate } = useSettings()
+  const { dataStartDate, clubLadders } = useSettings()
   // Everyone can VIEW competitions/standings; only admins create/edit/delete.
   const canManage = isAdmin
   const [comps, setComps] = useState([])
@@ -2220,6 +2306,23 @@ export default function Competitions() {
     heads: headIdSet(users),
     changesByProfile: buildChangesByProfile(teamChanges),
   }), [users, teamChanges])
+
+  // ── The revenue clubs (7j) ────────────────────────────────────────────
+  // ONE buildPerformance for the year, against the Dashboard board's eight —
+  // the tile needs today's figure, not the week-ago snapshots behind the
+  // movement arrows.
+  const clubLadderYear = useMemo(() => clubLadder(clubLadders, 'year'), [clubLadders])
+  const clubRows = useMemo(() => {
+    if (!clubLadderYear.length || loading) return []
+    const y = todayISO().slice(0, 4)
+    // DEACTIVATED PEOPLE ARE NOT ENTRANTS, the same rule the Dashboard board
+    // follows. Their deals still count in every total; only the row goes.
+    return activeEntrants(leaderboard(buildPerformance({
+      deals, leads, activity: [], users, teamCtx,
+      range: { from: `${y}-01-01`, to: todayISO() },
+    }), COMPANY, { isAdmin }), teamCtx.usersById)
+  }, [clubLadderYear, loading, deals, leads, users, teamCtx, isAdmin])
+  const [clubsOpen, setClubsOpen] = useState(false)
 
   // ── The winning moment (7h), part one: what was won in the last week.
   // Windowed with `sinceISO` so this costs one standings build per race that
@@ -2447,6 +2550,11 @@ export default function Competitions() {
               the case: the contest that just ended is exactly the one whose
               winner has not been announced yet. */}
           <WinnerBanner races={justWon} />
+          {/* THE CLUBS ARE A STANDING TIER (7j), so they are here even when no
+              contest is running — that is the whole difference from a
+              competition. */}
+          <ClubsTile ladder={clubLadderYear} rows={clubRows} me={profile?.id}
+            open={clubsOpen} onOpen={() => setClubsOpen(v => !v)} />
           <Card padded={false}><EmptyBlock className="py-10">
             {sorted.length === 0
               ? <>No competitions yet.{canManage ? ' Click “New” to start one.' : ' Check back soon!'}</>
@@ -2458,6 +2566,12 @@ export default function Competitions() {
           {/* WHO JUST WON, at the very top (7h). Above Your spot because it is
               news about someone else; your own standing is below it. */}
           <WinnerBanner races={justWon} />
+
+          {/* PINNED ABOVE THE RUNNING CONTESTS (7j) — the one contest that
+              never ends, which is why it reads "all year" where every other
+              card carries a date range. */}
+          <ClubsTile ladder={clubLadderYear} rows={clubRows} me={profile?.id}
+            open={clubsOpen} onOpen={() => setClubsOpen(v => !v)} />
 
           {/* Where am I — above the boards, so nobody has to hunt for their
               own name on every contest. */}

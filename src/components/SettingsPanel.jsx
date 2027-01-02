@@ -525,7 +525,17 @@ function ClubLaddersEditor() {
     const clean = {}
     for (const p of CLUB_PERIODS) {
       const l = clubLadder(draft, p)
-      if (l.length) clean[p] = l.map(r => ({ at: r.at, name: (r.name || '').trim() }))
+      // EVERY KEY THE EDITOR WRITES HAS TO BE LISTED HERE. The row is rebuilt
+      // explicitly, so an unlisted key is thrown away SILENTLY on the first
+      // save — the fault that nearly shipped 067's per-prize metric. `prize`
+      // (7j) is omitted when blank rather than stored as '', so a rung that
+      // pays nothing stays a plain rung.
+      if (l.length) clean[p] = l.map(r => {
+        const row = { at: r.at, name: (r.name || '').trim() }
+        const prize = String(r.prize ?? '').trim()
+        if (prize) row.prize = prize
+        return row
+      })
     }
     const { error: err } = (await save('standings_clubs', clean)) || {}
     setSaving(false)
@@ -542,7 +552,8 @@ function ClubLaddersEditor() {
           Named milestones on the Dashboard standings board. A rep joins a club the moment their figure
           reaches it and <span className="text-bank-tx">keeps it</span> for the rest of the period — nobody is
           ever pushed out by someone overtaking them. A weekly view reads the Month ladder; a custom range
-          reads the Year ladder.
+          reads the Year ladder. Give only the <span className="text-bank-tx">higher</span> rungs a prize —
+          that is what makes them read as the ones worth chasing.
         </p>
       </div>
       <PillGroup>
@@ -569,6 +580,15 @@ function ClubLaddersEditor() {
               <p className={sub}>Club name</p>
               <input type="text" value={r.name ?? ''} aria-label="Club name" placeholder="$300k Club"
                 onChange={e => setRow(i, { name: e.target.value })}
+                style={inputStyle} className={inputCls} />
+            </div>
+            <div className="flex-1 min-w-[10rem]">
+              {/* ONLY THE HIGHER RUNGS SHOULD CARRY A PRIZE (7j, per Keaton) —
+                  if every rung paid, the prize rungs would stop reading as the
+                  ones worth chasing. Blank is the normal case. */}
+              <p className={sub}>Prize <span className="text-bank-fa font-normal">· optional</span></p>
+              <input type="text" value={r.prize ?? ''} aria-label="Club prize" placeholder="Steak dinner"
+                onChange={e => setRow(i, { prize: e.target.value })}
                 style={inputStyle} className={inputCls} />
             </div>
             <IconButton onClick={() => setRows(rows.filter((_, x) => x !== i))} className="hover:!text-bank-neg mb-0.5"
