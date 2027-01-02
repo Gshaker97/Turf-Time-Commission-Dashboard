@@ -31,14 +31,13 @@ export default function Home() {
   const [allDeals, setAllDeals] = useState([]);
   const [comps, setComps] = useState([]);
   const [users, setUsers] = useState([]);
-  const [weekly, setWeekly] = useState([]);
   const [loading, setLoading] = useState(true);
   const [shared, setShared] = useState("");
   const [viewId, setViewId] = useState(null);   // admins can view another rep's card
 
   const mr = months[selected];
   const me = viewId || profile?.id;
-  const { dataStartDate, estimatesFrom, clubLadders } = useSettings();
+  const { dataStartDate, clubLadders } = useSettings();
   const [leads, setLeads] = useState([]);
   const todayISO = dfFormat(new Date(), "yyyy-MM-dd");
 
@@ -52,10 +51,10 @@ export default function Home() {
 
   const [teamChanges, setTeamChanges] = useState([]);
   useEffect(() => {
-    Promise.all([fetchDeals(), fetchCompetitions(), fetchUsers(), fetchWeeklyStats(), fetchLeads(), fetchTeamChanges()])
-      .then(([{ data: d }, { data: c }, { data: u }, { data: w }, { data: ld }, { data: tc }]) => {
+    Promise.all([fetchDeals(), fetchCompetitions(), fetchUsers(), fetchLeads(), fetchTeamChanges()])
+      .then(([{ data: d }, { data: c }, { data: u }, { data: ld }, { data: tc }]) => {
         setAllDeals((d ?? []).filter(countsInTotals));
-        setComps(c || []); setUsers(u || []); setWeekly(w || []);
+        setComps(c || []); setUsers(u || []);
         setLeads(ld || []);
         setTeamChanges(tc || []);
         setLoading(false);
@@ -70,15 +69,6 @@ export default function Home() {
   // untouched, so nothing is lost and bringing doors back is re-adding a fetch.
   // Do NOT reintroduce the name-matched leaderboard call: it was a third path
   // to the same fact and could disagree with both of the others.
-
-  // Personal goals — the REAL commitments from `personal_goals`, the same rows
-  // the Goals page writes, so the targets on this card are the targets the rep
-  // set. This REPLACES Home's old auto-target ("trailing 3-month average
-  // +10%"), which was a second, invisible definition of a goal that the Goals
-  // page knew nothing about.
-  const [goalRows, setGoalRows] = useState([]);
-  const reloadGoals = () => fetchPersonalGoals().then(({ data }) => setGoalRows(data || []));
-  useEffect(() => { reloadGoals(); }, []);
 
   const ghostIds = useMemo(() => new Set(users.filter(u => u.ghost).map(u => u.id)), [users]);
   // Same date-effective team context the Competitions page scores with, so
@@ -211,79 +201,19 @@ export default function Home() {
   }, [allDeals, me, months]);
   const isBest = best && best.key === mr.key && act.revenue > 0;
 
-  // ── Goals ────────────────────────────────────────────────────────────────
-  // The rep's own commitments, resolved for the CURRENT week and month (a
-  // period with no row of its own inherits the latest earlier one — the
-  // "carried" rule the Goals page already uses). Editing a target here writes
-  // the same `personal_goals` row that page writes.
+  // ── The next check ───────────────────────────────────────────────────────
+  // Per Keaton: "Next check · estimated" — American spelling, and the hedge,
+  // because he verifies and approves pay before it goes out. The LABEL carries
+  // that, so there is no sub-line, and NO DEDUCTION appears on it (also his
+  // call); the deduction ledger has its own two surfaces on the Commissions
+  // page, where every row names the date it comes off.
   //
-  // THESE ALWAYS TRACK THE CURRENT PERIOD, not the month picker above —
-  // a goal is a live commitment, and measuring August's production against
-  // this month's target would be two periods in one card. The row labels say
-  // which period they mean, and a note appears when you're looking at an
-  // older month.
-  const periods = useMemo(() => currentPeriods(todayISO), [todayISO]);
-  const myGoals = useMemo(() => ({
-    week:  resolveGoal(goalRows, me, "week",  periods.week.start),
-    month: resolveGoal(goalRows, me, "month", periods.month.start),
-  }), [goalRows, me, periods]);
-  const prod = useMemo(() => ({
-    week:  repProduction(allDeals, weekly, me, periods.week,  { leads, estimatesFrom }),
-    month: repProduction(allDeals, weekly, me, periods.month, { leads, estimatesFrom }),
-  }), [allDeals, weekly, me, periods, leads, estimatesFrom]);
-
-  const goalLines = useMemo(() => {
-    const line = (period, field, label, target, value, format) => ({
-      key: `${period}:${field}`, period, field, label, target, value, format,
-      prog: metricProgress(value, target, periodElapsed(periods[period], todayISO)),
-    });
-    return [
-      line("month", "revenue", "Revenue this month", myGoals.month?.revenue_target, prod.month.revenue, money),
-      line("month", "deals",   "Deals this month",   myGoals.month?.deals_target,   prod.month.deals,   String),
-      line("week",  "est",     "Estimates this week", myGoals.week?.est_target,     prod.week.sgEst,    String),
-    ];
-  }, [myGoals, prod, periods, todayISO]);
-
-  // Admins set anyone's goals; a rep sets their own (the Goals-page rule).
-  const canEditGoals = !viewingOther || isAdmin;
-  const [editGoal, setEditGoal] = useState(null);   // "month:revenue"
-  const [editVal, setEditVal] = useState("");
-  const [savingGoal, setSavingGoal] = useState(null);
-  // Escape unmounts the input, which can fire its own blur — without this the
-  // cancel would save the very value it was cancelling.
-  const goalCancelled = useRef(false);
-
-  // Saving one target keeps the other two on that row — upsert writes the whole
-  // row, so sending only the edited field would blank the rest.
-  async function saveTarget(period, field, value) {
-    const raw = String(value).replace(/[$,\s]/g, "");
-    const n = raw === "" ? null : Number(raw);
-    if (n != null && !Number.isFinite(n)) { toast.error("That target isn't a number."); return; }
-    const base = myGoals[period] || {};
-    setSavingGoal(`${period}:${field}`);
-    const res = await upsertPersonalGoal({
-      rep_id: me,
-      period,
-      period_start: periods[period].start,
-      est_target:     field === "est"     ? n : (base.est_target     ?? null),
-      deals_target:   field === "deals"   ? n : (base.deals_target   ?? null),
-      revenue_target: field === "revenue" ? n : (base.revenue_target ?? null),
-    }, profile?.id);
-    setSavingGoal(null);
-    setEditGoal(null);
-    if (res?.error) { toast.error("Could not save that target: " + (res.error.message || "unknown error")); return; }
-    // MONTHLY REVENUE ALSO MIRRORS INTO `rep_goals`, which is what the
-    // Dashboard's per-rep Goal column and its team goal (the sum of members')
-    // read. This moved here from the Goals page when that page was removed —
-    // without it `rep_goals` would have no writer left, so the Dashboard's
-    // goals would freeze at whatever was already stored and silently ignore
-    // every goal set from this card afterwards.
-    if (period === "month" && field === "revenue" && n != null) {
-      const d = new Date(periods[period].start + "T12:00:00");
-      saveRepGoal(me, "rep", d.getFullYear(), d.getMonth() + 1, n);
-    }
-    reloadGoals();
-  }
+  // `payableAhead` / `nextPaycheck` are the SHARED rule — the Commissions
+  // page's payday list asks the same question about the same money, and this
+  // card must never be the second answer to it.
+  const nextCheck = useMemo(
+    () => nextPaycheck(allDeals.filter(d => holdsRole(d, me)), todayISO, d => getUserCommission(d, me)),
+    [allDeals, me, todayISO]);
 
   // Active competitions the rep is entered in.
   const myComps = useMemo(() => {

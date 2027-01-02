@@ -10,6 +10,7 @@ import { useSettings } from '../contexts/SettingsContext'
 import {
   fetchCompanyDeals, fetchUsers, fetchTeamChanges, fetchLeads,
   fetchGoalsForMonth, fetchRepGoals, saveGoal as saveGoalDb, deleteGoal as deleteGoalDb,
+  saveRepGoal as saveRepGoalDb, deleteRepGoal as deleteRepGoalDb,
 } from '../lib/db'
 import { fmt, dealAmounts, activeDeals } from '../utils/commission'
 import { headIdSet, buildChangesByProfile, rosterStatus } from '../utils/team'
@@ -17,7 +18,7 @@ import { buildRecordBook, periodEnd } from '../utils/records'
 import { buildPerformance, repFlags } from '../utils/perfSummary'
 import { salesRole, closeRatioSide } from '../utils/salesRole'
 import {
-  COMPANY, isCompany, pickScope, scopeFilter, resolveScopeGoal,
+  COMPANY, isCompany, pickScope, scopeFilter, resolveScopeGoal, teamGoalShare,
   scopeToParam, scopeFromParam, repDeals as repDealsFor, leaderboard, sortLeaderboard,
 } from '../utils/scorecard'
 import { onClickUnlessSelecting } from '../utils/selection'
@@ -180,7 +181,9 @@ function MobileStats({ st, prev, goalPct, flagSet, isPerson = false, role = null
       <Item label="Close ratio">{pctOrDash(cr.pct)}<span className="text-bank-fa font-normal"> · {cr.sub}</span></Item>
       <Item label="Markup">{st.markupPct != null ? `${st.markupPct.toFixed(1)}%` : '—'}</Item>
       <Item label="Commission">{fmt(st.commission)}</Item>
-      <Item label="Goal" style={{ color: goalTone(goalPct) }}>{goalPct == null ? '—' : `${Math.round(goalPct)}%`}</Item>
+      {goalPct !== undefined && (
+        <Item label="Goal" style={{ color: goalTone(goalPct) }}>{goalPct == null ? '—' : `${Math.round(goalPct)}%`}</Item>
+      )}
     </div>
   )
 }
@@ -320,7 +323,6 @@ export default function Dashboard() {
   const toggleRep = (id) => setExpandedReps(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const [leads,        setLeads]        = useState([])
   const [officeGoals,  setOfficeGoals]  = useState({})   // { '': company, Phoenix: n, … }
-  const [repGoalMap,   setRepGoalMap]   = useState({})
   const [teamGoalMap,  setTeamGoalMap]  = useState({})
   const [showTrend, setShowTrend] = useState(false)
   const [editingGoal,  setEditingGoal]  = useState(false)
@@ -359,17 +361,18 @@ export default function Dashboard() {
   useEffect(() => { loadData().finally(() => setLoading(false)) }, [])
   useRefreshOnFocus(loadData)   // repull when returning to the tab so stats stay current
 
-  // Company + per-office goals (monthly_goals, migration 053) and the
-  // rep/team goals (rep_goals) — all four levels the scope bar can reach.
+  // Company + per-office goals (monthly_goals, migration 053) and the TEAM
+  // overrides (rep_goals scope 'team'). Scope 'rep' rows are deliberately not
+  // read since Decision 5 — see resolveScopeGoal.
   useEffect(() => {
     let alive = true
-    setOfficeGoals({}); setRepGoalMap({}); setTeamGoalMap({})
+    setOfficeGoals({}); setTeamGoalMap({})
     fetchGoalsForMonth(goalYear, goalMonth).then(({ data }) => { if (alive) setOfficeGoals(data || {}) })
     fetchRepGoals(goalYear, goalMonth).then(({ data }) => {
       if (!alive) return
-      const r = {}, t = {}
-      for (const g of data || []) (g.scope === 'team' ? t : r)[g.subject_id] = g.target
-      setRepGoalMap(r); setTeamGoalMap(t)
+      const t = {}
+      for (const g of data || []) if (g.scope === 'team') t[g.subject_id] = g.target
+      setTeamGoalMap(t)
     })
     return () => { alive = false }
   }, [goalYear, goalMonth])
@@ -575,17 +578,37 @@ export default function Dashboard() {
     if (!isCompany(scope) && perf && !pickScope(perf, scope, grouping)) setScope(COMPANY)
   }, [loading, perf, scope, grouping])
 
+  // THE DIVISOR COUNTS CURRENT TEAMS ONLY. "Unassigned" is the bucket that
+  // makes the rows sum to the company total, and a HISTORICAL team is a
+  // dissolved one whose lead has moved on — neither has anybody who could own
+  // a target, so counting their reps would shrink every real team's share and
+  // park the difference on a row nobody reads. `members` is the COUNTED
+  // headcount (migration 062), so a flex or away rep is already out.
+  const companyHeadcount = useMemo(
+    () => (perf?.teams || [])
+      .filter(t => !t.unassigned && !t.historical)
+      .reduce((sum, t) => sum + (t.members || 0), 0),
+    [perf])
+
   const goalInfo = useMemo(() => resolveScopeGoal(node, {
     companyGoal: officeGoals[''] ?? null, officeGoals,
-    repGoals: repGoalMap, teamGoals: teamGoalMap,
-  }), [node, officeGoals, repGoalMap, teamGoalMap])
+    teamGoals: teamGoalMap, companyHeadcount,
+  }), [node, officeGoals, teamGoalMap, companyHeadcount])
   // What monthlyGoal treats as "a target was set for this scope" — null makes
   // it fall back to the auto 3-month-average.
   const savedGoal = goalInfo.target
 
   // Which office key this scope saves a goal against ('' = company).
   const goalOfficeKey = node?.level === 'office' ? node.title : ''
-  const canEditThisGoal = canEditGoal && (node?.level === 'company' || node?.level === 'office')
+  // Per Keaton, "us and managers can edit that number as well" — so a TEAM
+  // goal is open to an admin, to that team's own lead, and to the lead's
+  // direct manager, which is exactly the set `rep_goals` RLS (024) permits
+  // for a row whose subject is the head. A company or office goal stays
+  // admin-only; those are the company's revenue number.
+  const canEditThisGoal =
+    (canEditGoal && (node?.level === 'company' || node?.level === 'office')) ||
+    (node?.level === 'team' && (
+      isAdmin || profile?.id === node.key || usersById[node.key]?.manager_id === profile?.id))
 
   // Breadcrumb trail — Company › Team › Rep, or Company › Office › Team,
   // each step clickable.
@@ -809,8 +832,17 @@ export default function Dashboard() {
     const autoGoal   = Math.max((trailing.reduce((s,v) => s+v,0)/3)*1.1, 10000)
     const goal       = savedGoal != null ? savedGoal : autoGoal
     const pct        = Math.min((curRevenue/goal)*100, 100)
-    return { curRevenue, goal, pct, isCustom: savedGoal != null, month: format(goalDate, 'MMMM yyyy') }
-  }, [deals, scope, teamCtx, savedGoal, goalYear, goalMonth, goalDate])
+    // A SHARE IS NOT A CUSTOM GOAL. `isCustom` drove both the label and the
+    // Reset button, and a team's share of the company number is neither: it
+    // says what it is ("Share of the company goal") and there is no stored row
+    // to reset. `stored` is the one that means "somebody set this".
+    const stored = savedGoal != null && goalInfo.source !== 'team-share'
+    const label = savedGoal == null ? 'Auto: 3-month avg ×1.1'
+      : goalInfo.source === 'team-share' ? 'Share of the company goal'
+      : goalInfo.source === 'team' ? 'Set for this team'
+      : 'Custom goal'
+    return { curRevenue, goal, pct, isCustom: savedGoal != null, stored, label, month: format(goalDate, 'MMMM yyyy') }
+  }, [deals, scope, teamCtx, savedGoal, goalInfo.source, goalYear, goalMonth, goalDate])
 
   // Weekly goal: always tracks the CURRENT week (Sun–Sat, same week rule as the
   // rest of reporting), regardless of the selected date range. A custom $ lives
@@ -852,20 +884,38 @@ export default function Dashboard() {
   function startEditGoal() { setGoalInput(monthlyGoal.goal.toFixed(0)); setSaveStatus('idle'); setSaveError(null); setEditingGoal(true) }
   function cancelGoalEdit() { skipBlurSaveRef.current = true; setEditingGoal(false) }
   function handleGoalBlur() { if (skipBlurSaveRef.current) { skipBlurSaveRef.current = false; return } saveGoal() }
+  // A TEAM goal is a different row in a different table — `rep_goals` scope
+  // 'team', subject = the head — so both writers branch on the scope rather
+  // than being two separate editors. Resetting a team goal DELETES the
+  // override, which puts the team back on its share of the company goal; that
+  // is the reason Reset exists here at all.
+  const teamGoalKey = node?.level === 'team' ? node.key : null
   async function saveGoal() {
     const v = parseFloat(goalInput)
     if (!(v > 0)) { setEditingGoal(false); return }
     setEditingGoal(false)
-    const { error } = await saveGoalDb(goalYear, goalMonth, v, goalOfficeKey)
-    if (error) { setSaveError(error.message); setSaveStatus('error'); return }
-    setOfficeGoals(g => ({ ...g, [goalOfficeKey]: v }))
+    if (teamGoalKey) {
+      const { error } = await saveRepGoalDb(teamGoalKey, 'team', goalYear, goalMonth, v)
+      if (error) { setSaveError(error.message); setSaveStatus('error'); return }
+      setTeamGoalMap(g => ({ ...g, [teamGoalKey]: v }))
+    } else {
+      const { error } = await saveGoalDb(goalYear, goalMonth, v, goalOfficeKey)
+      if (error) { setSaveError(error.message); setSaveStatus('error'); return }
+      setOfficeGoals(g => ({ ...g, [goalOfficeKey]: v }))
+    }
     setSaveStatus('saved'); setTimeout(() => setSaveStatus('idle'), 2000)
   }
   async function resetGoal() {
     skipBlurSaveRef.current = true; setEditingGoal(false)
-    const { error } = await deleteGoalDb(goalYear, goalMonth, goalOfficeKey)
-    if (error) { setSaveError(error.message); setSaveStatus('error'); return }
-    setOfficeGoals(g => { const n = { ...g }; delete n[goalOfficeKey]; return n })
+    if (teamGoalKey) {
+      const { error } = await deleteRepGoalDb(teamGoalKey, 'team', goalYear, goalMonth)
+      if (error) { setSaveError(error.message); setSaveStatus('error'); return }
+      setTeamGoalMap(g => { const n = { ...g }; delete n[teamGoalKey]; return n })
+    } else {
+      const { error } = await deleteGoalDb(goalYear, goalMonth, goalOfficeKey)
+      if (error) { setSaveError(error.message); setSaveStatus('error'); return }
+      setOfficeGoals(g => { const n = { ...g }; delete n[goalOfficeKey]; return n })
+    }
     setSaveStatus('saved'); setTimeout(() => setSaveStatus('idle'), 2000)
   }
 
@@ -951,8 +1001,16 @@ export default function Dashboard() {
   const groupTone = { company: WARN, team: 'var(--tx)', rep: 'var(--mu)' }
   const BOARD_COLS = [['revenue', 'Revenue'], ['totalRevenue', 'Total Revenue'], ['setForOthers', 'Set Deals'], ['selfGen', 'Self-Gen'], ['leadCloses', 'Leads Closed'], ['commission', 'Commission'], ['name', 'Rep']]
   const isBoard = grouping === 'rep' && (node?.level === 'company' || node?.level === 'office')
+  // A rep carries no goal (Decision 5), so a rep child gets `undefined` — the
+  // slot is not drawn at all rather than drawn empty. Teams fall back to their
+  // SHARE, so a team with no override still shows progress against a number.
   const childGoalPct = (c) => {
-    const g = c.kind === 'rep' ? repGoalMap[c.key] : c.kind === 'office' ? officeGoals[c.label] : (teamGoalMap[c.key] ?? null)
+    if (c.kind === 'rep') return undefined
+    if (c.kind === 'office') {
+      const g = officeGoals[c.label]
+      return g ? (c.stats.revenue / g) * 100 : null
+    }
+    const g = teamGoalMap[c.key] ?? teamGoalShare(officeGoals[''], c.stats.members, companyHeadcount)
     return g ? (c.stats.revenue / g) * 100 : null
   }
   const nodeGoalPct = goalInfo.target ? (node.stats.revenue / goalInfo.target) * 100 : null
@@ -1049,7 +1107,7 @@ export default function Dashboard() {
             <h4 className="text-[14px] font-semibold text-bank-tx min-w-0">
               {monthlyGoal.month} Goal
               <span className="text-[13px] font-normal text-bank-mu ml-2">
-                {monthlyGoal.isCustom ? 'Custom goal' : 'Auto: 3-month avg ×1.1'}
+                {monthlyGoal.label}
               </span>
             </h4>
             <div className="text-[20px] md:text-[24px] font-bold leading-none tabular-nums" style={{ color: monthlyGoal.pct >= 100 ? POS : 'var(--tx)' }}>
@@ -1066,7 +1124,7 @@ export default function Dashboard() {
               <span className="text-[13px] text-bank-fa">of</span>
               <GoalEditor editing={editingGoal} value={goalInput} onChange={setGoalInput} onBlur={handleGoalBlur}
                 onSave={saveGoal} onCancel={cancelGoalEdit} onReset={resetGoal} canEdit={canEditThisGoal} startEdit={startEditGoal}
-                isCustom={monthlyGoal.isCustom} amount={monthlyGoal.goal} status={saveStatus} size="sm" />
+                isCustom={monthlyGoal.stored} amount={monthlyGoal.goal} status={saveStatus} size="sm" />
             </div>
             <p className="text-[13px] font-semibold text-bank-mu tabular-nums">
               {monthlyGoal.pct >= 100 ? 'Goal Hit! 🎉' : `${fmt(Math.max(0, monthlyGoal.goal - monthlyGoal.curRevenue))} to go`}
@@ -1482,13 +1540,11 @@ export default function Dashboard() {
                           <p className="px-4 pt-2 pb-1 text-[13px] text-bank-fa uppercase tracking-wider font-semibold">Reps</p>
                           {teamRepRows(c.key).length === 0 && <p className="px-4 pb-3 text-[13px] text-bank-mu">No rep activity in this range.</p>}
                           {teamRepRows(c.key).map(r => {
-                            const rg = repGoalMap[r.id]
-                            const rgp = rg ? (r.revenue / rg) * 100 : null
                             return (
                               <Expandable key={`m-rep-${c.key}-${r.id}`} className="pl-3"
                                 title={<>{r.ghost && !isAdmin ? 'Hidden' : r.name}<RosterTag repId={r.id} /></>}
                                 right={<RowRight revenue={r.revenue} deals={r.deals} />}>
-                                <MobileStats st={r} prev={r.prev} goalPct={rgp} isPerson role={usersById[r.id]?.sales_role} />
+                                <MobileStats st={r} prev={r.prev} isPerson role={usersById[r.id]?.sales_role} />
                                 <div className="px-4 pb-3" style={{ background: 'var(--bg)' }}>
                                   <RepDealsInline deals={repDealsFor(deals, r.id, { from: dateFrom, to: dateTo })} repId={r.id} />
                                 </div>
@@ -1511,7 +1567,7 @@ export default function Dashboard() {
                   <span className="text-[13px] font-bold text-bank-tx truncate">{node.title}</span>
                   <RowRight revenue={node.stats.revenue} deals={node.stats.deals} />
                 </div>
-                <MobileStats st={node.stats} prev={node.prev} goalPct={nodeGoalPct} isPerson={node.level === 'rep'} role={node.level === 'rep' ? usersById[scope.key]?.sales_role : null} />
+                <MobileStats st={node.stats} prev={node.prev} goalPct={node.level === 'rep' ? undefined : nodeGoalPct} isPerson={node.level === 'rep'} role={node.level === 'rep' ? usersById[scope.key]?.sales_role : null} />
               </div>
             </>
           ) : node.level === 'rep' ? (

@@ -105,7 +105,13 @@ export const SPEC = [
       ['export default function Home() {', '  // Share: render the card to a PNG'],
       ['  const soldDelta = ', '  return (\n'],
     ],
-    writers: ['async function saveTarget', 'upsertPersonalGoal({', 'rep_id: me,', 'const ranks = useMemo', 'repActivity(leads, allDeals, {'],
+    // DECISION 5 removed the rep-goal writer from this card on purpose, so the
+    // three goal entries that used to be listed here (`async function
+    // saveTarget`, `upsertPersonalGoal({`, `rep_id: me,`) are GONE rather than
+    // preserved. The regeneration was gated on a proof that the only
+    // write-bearing lines removed came from inside the old goal region and
+    // that nothing added writes anything — My Card now writes nothing at all.
+    writers: ['const ranks = useMemo', 'repActivity(leads, allDeals, {'],
   },
 ]
 

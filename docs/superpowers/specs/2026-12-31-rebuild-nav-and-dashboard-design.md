@@ -1,7 +1,8 @@
 # 2027 rebuild — the navigation map, the Dashboard, and the leader's team page
 
 **Status.** Settled: the five-tab map, the Dashboard, the leader's team page, and My Card.
-**Open:** the push layer, and two measured layout bugs (Decision 10).
+**Open:** the push layer. Everything else in this document is BUILT — see the
+"What shipped" table at the foot.
 
 **Who decided what.** Everything marked *(Keaton)* is his call, in his words where
 quoted. Everything else is my proposal with the reason given, and is his to reverse.
@@ -1129,3 +1130,54 @@ all. The surviving rename from that list — `Leads → Appointments` — shippe
 Phase 1.
 
 **The nav (Decision 1) therefore reads: Card · Stats · Pipeline · Pay · Comps.**
+
+
+---
+
+# What shipped (Jan 2027)
+
+Every decision in this document is built and live on `main` except the push
+layer, which Keaton parked himself.
+
+| | State |
+|---|---|
+| **1** five-tab nav | Shipped. A sixth tab, admin-only, was added after Keaton reported "I don't have an admin page anymore" — the account menu's affordance on a phone is two letters in a circle, which reads as a logo. |
+| **2** the Dashboard | Shipped. |
+| **3** the leader's team page | Shipped. **One thing it asked for was NOT done**: the shared row component. `Team.jsx` has its own `Row`/`Fig` and the Dashboard its own `RowCells`. Nothing is wrong on screen; they are two copies that can drift. |
+| **4** My Card | Shipped, including **"Next check · estimated"**. Two deliberate deviations, both recorded in CLAUDE.md: the revenue club landed as its own strip rather than as the gold hero with the rank demoted (the hero already carried four things), and "Open deals · not yet paid" became the stat drill-down rather than its own block. **Cancellations stay parked**, per Keaton. |
+| **5** goals flow down | Shipped. A team's target is its SHARE of the company goal split by counted headcount, overridable by an admin or that team's lead; rep goals are gone from the site. |
+| **6** conventions | Shipped. |
+| **7a–7j** Competitions | Shipped, all ten. |
+| **8** laptop layouts | Shipped. **NOT done, deliberately**: the builder's left rail and live preview (7c already records that as a layout restructure for a focused pass), and the Comps club hero with the ladder laid out left to right. |
+| **9** Advanced stats | No change was wanted — "we wont change anything now then". |
+| **10a** Pay pages | Needed nothing; measured before answering. |
+| **10b** Admin → Settings | Shipped — 7,548px to 885px. |
+| **10c** two overflow bugs | Both gone. The bottom nav was fixed by construction by Decision 1. **The top-bar menu overflow NO LONGER EXISTS and was not fixed by this work**: measured 0px at 360 / 390 / 430, because `NavBar`'s side blocks are already `w-28 sm:w-48` — 112px each on a phone. The CLAUDE.md note claiming otherwise was stale and has been corrected. |
+| **11** the Revenue caption | Already satisfied before the build started; `valueLabel` on `KpiFigure` has no caller anywhere, so no `Baseline ·` prefix renders. The prop stays as the mechanism. |
+| **12a** Deals | Needed nothing. |
+| **12b** Appointments | Shipped — 419px of chrome to 239. |
+| **12c** the drill-down | Untouched, as required. |
+| **13** the Pipeline tab | Shipped. |
+
+## The one build item that was WRONG
+
+The table of build items asked for `teamLabel`'s fallback to become
+`'Unassigned'`. **Half of it was already true and the other half should not
+be.** `teamLabel(null)` has returned `'Unassigned'` for some time; the
+remaining bare `'Team'` is a head who exists with a blank name, and an
+existing test refused the change with a better argument than this document
+had — *a nameless head is a data problem, not an absent team, and calling it
+Unassigned would move its deals out of a team that exists*. That holds because
+"Unassigned" already names the breakdown bucket that makes team rows sum to
+the company total. The change was reverted and the reasoning recorded in
+CLAUDE.md. The document's other two sightings were stale as well:
+`RepActivityTable` guards both call sites.
+
+## Still open
+
+| | Why |
+|---|---|
+| **The push layer** | Deferred by Keaton, in scope. Still the single biggest lever on the adoption problem: the site writes to `notifications` from exactly one place (`postNote`), so every fact the engine computes daily — Friday's pay, a rank pass, locker distance, a club crossed, a call-out waiting — never leaves the building. |
+| **Dashboard scoping** | Whether the Dashboard itself opens scoped to the viewer. Costs nothing to defer; it is built on the shared engine either way. |
+| **The shared row component** | Decision 3's requirement, above. |
+| **The builder rail and the club hero** | Decision 8's two layout restructures, above. |

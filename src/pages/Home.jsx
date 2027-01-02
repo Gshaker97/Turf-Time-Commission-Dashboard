@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { format as dfFormat } from "date-fns";
-import { Trophy, Award, Target, Flame, Share2, Check, X, Pencil } from "lucide-react";
-import { fetchDeals, fetchCompetitions, fetchUsers, fetchWeeklyStats, fetchLeads, fetchTeamChanges,
-  fetchPersonalGoals, upsertPersonalGoal, saveRepGoal } from "../lib/db";
+import { Trophy, Award, Flame, Share2, Check, X } from "lucide-react";
+import { fetchDeals, fetchCompetitions, fetchUsers, fetchLeads, fetchTeamChanges,
+  } from "../lib/db";
 import { headIdSet, teamKeyFor, buildChangesByProfile, saleOwnerId, teamLabel } from "../utils/team";
 import { onClickUnlessSelecting } from "../utils/selection";
 import { getUserCommission, countsInTotals, fmt } from "../utils/commission";
@@ -15,16 +15,15 @@ import { clubLadder, clubProgress } from "../utils/standings";
 // Closed, Closing %, Revenue — then Leads Ran, Leads Closed, Closing %, Lead
 // Revenue).
 import { repActivity } from "../utils/repActivity";
-import { currentPeriods, resolveGoal, repProduction, periodElapsed, metricProgress } from "../utils/goals";
 import { useSettings } from "../contexts/SettingsContext";
 import { useAuth } from "../contexts/AuthContext";
-import { toast } from "../lib/toast";
 import { PersonPicker } from "../components/DealModal";
 import { competitionStandings, competitionStatus, fmtScore, myEntryMatcher,
          wonRaces, winsFor, raceLabel } from "../utils/competition";
 import { SURFACE, GOLD_WASH, Card, LoadingBlock, EmptyBlock, IconButton } from "../components/ui";
 import { SALES_ROLE_LABEL } from "../utils/salesRole";
 import { rateOrNull } from "../utils/rate";
+import { nextPaycheck, holdsRole } from "../utils/paycheck";
 
 const money = (n) => "$" + Math.round(Number(n) || 0).toLocaleString("en-US");
 // A plain `date` column as a day. NOON, not midnight: `new Date("2027-01-31")`
@@ -215,14 +214,13 @@ export default function Home() {
   const [allDeals, setAllDeals] = useState([]);
   const [comps, setComps] = useState([]);
   const [users, setUsers] = useState([]);
-  const [weekly, setWeekly] = useState([]);
   const [loading, setLoading] = useState(true);
   const [shared, setShared] = useState("");
   const [viewId, setViewId] = useState(null);   // admins can view another rep's card
 
   const mr = months[selected];
   const me = viewId || profile?.id;
-  const { dataStartDate, estimatesFrom, clubLadders } = useSettings();
+  const { dataStartDate, clubLadders } = useSettings();
   const [leads, setLeads] = useState([]);
   const todayISO = dfFormat(new Date(), "yyyy-MM-dd");
 
@@ -236,10 +234,10 @@ export default function Home() {
 
   const [teamChanges, setTeamChanges] = useState([]);
   useEffect(() => {
-    Promise.all([fetchDeals(), fetchCompetitions(), fetchUsers(), fetchWeeklyStats(), fetchLeads(), fetchTeamChanges()])
-      .then(([{ data: d }, { data: c }, { data: u }, { data: w }, { data: ld }, { data: tc }]) => {
+    Promise.all([fetchDeals(), fetchCompetitions(), fetchUsers(), fetchLeads(), fetchTeamChanges()])
+      .then(([{ data: d }, { data: c }, { data: u }, { data: ld }, { data: tc }]) => {
         setAllDeals((d ?? []).filter(countsInTotals));
-        setComps(c || []); setUsers(u || []); setWeekly(w || []);
+        setComps(c || []); setUsers(u || []);
         setLeads(ld || []);
         setTeamChanges(tc || []);
         setLoading(false);
@@ -254,15 +252,6 @@ export default function Home() {
   // untouched, so nothing is lost and bringing doors back is re-adding a fetch.
   // Do NOT reintroduce the name-matched leaderboard call: it was a third path
   // to the same fact and could disagree with both of the others.
-
-  // Personal goals — the REAL commitments from `personal_goals`, the same rows
-  // the Goals page writes, so the targets on this card are the targets the rep
-  // set. This REPLACES Home's old auto-target ("trailing 3-month average
-  // +10%"), which was a second, invisible definition of a goal that the Goals
-  // page knew nothing about.
-  const [goalRows, setGoalRows] = useState([]);
-  const reloadGoals = () => fetchPersonalGoals().then(({ data }) => setGoalRows(data || []));
-  useEffect(() => { reloadGoals(); }, []);
 
   const ghostIds = useMemo(() => new Set(users.filter(u => u.ghost).map(u => u.id)), [users]);
   // Same date-effective team context the Competitions page scores with, so
@@ -395,79 +384,19 @@ export default function Home() {
   }, [allDeals, me, months]);
   const isBest = best && best.key === mr.key && act.revenue > 0;
 
-  // ── Goals ────────────────────────────────────────────────────────────────
-  // The rep's own commitments, resolved for the CURRENT week and month (a
-  // period with no row of its own inherits the latest earlier one — the
-  // "carried" rule the Goals page already uses). Editing a target here writes
-  // the same `personal_goals` row that page writes.
+  // ── The next check ───────────────────────────────────────────────────────
+  // Per Keaton: "Next check · estimated" — American spelling, and the hedge,
+  // because he verifies and approves pay before it goes out. The LABEL carries
+  // that, so there is no sub-line, and NO DEDUCTION appears on it (also his
+  // call); the deduction ledger has its own two surfaces on the Commissions
+  // page, where every row names the date it comes off.
   //
-  // THESE ALWAYS TRACK THE CURRENT PERIOD, not the month picker above —
-  // a goal is a live commitment, and measuring August's production against
-  // this month's target would be two periods in one card. The row labels say
-  // which period they mean, and a note appears when you're looking at an
-  // older month.
-  const periods = useMemo(() => currentPeriods(todayISO), [todayISO]);
-  const myGoals = useMemo(() => ({
-    week:  resolveGoal(goalRows, me, "week",  periods.week.start),
-    month: resolveGoal(goalRows, me, "month", periods.month.start),
-  }), [goalRows, me, periods]);
-  const prod = useMemo(() => ({
-    week:  repProduction(allDeals, weekly, me, periods.week,  { leads, estimatesFrom }),
-    month: repProduction(allDeals, weekly, me, periods.month, { leads, estimatesFrom }),
-  }), [allDeals, weekly, me, periods, leads, estimatesFrom]);
-
-  const goalLines = useMemo(() => {
-    const line = (period, field, label, target, value, format) => ({
-      key: `${period}:${field}`, period, field, label, target, value, format,
-      prog: metricProgress(value, target, periodElapsed(periods[period], todayISO)),
-    });
-    return [
-      line("month", "revenue", "Revenue this month", myGoals.month?.revenue_target, prod.month.revenue, money),
-      line("month", "deals",   "Deals this month",   myGoals.month?.deals_target,   prod.month.deals,   String),
-      line("week",  "est",     "Estimates this week", myGoals.week?.est_target,     prod.week.sgEst,    String),
-    ];
-  }, [myGoals, prod, periods, todayISO]);
-
-  // Admins set anyone's goals; a rep sets their own (the Goals-page rule).
-  const canEditGoals = !viewingOther || isAdmin;
-  const [editGoal, setEditGoal] = useState(null);   // "month:revenue"
-  const [editVal, setEditVal] = useState("");
-  const [savingGoal, setSavingGoal] = useState(null);
-  // Escape unmounts the input, which can fire its own blur — without this the
-  // cancel would save the very value it was cancelling.
-  const goalCancelled = useRef(false);
-
-  // Saving one target keeps the other two on that row — upsert writes the whole
-  // row, so sending only the edited field would blank the rest.
-  async function saveTarget(period, field, value) {
-    const raw = String(value).replace(/[$,\s]/g, "");
-    const n = raw === "" ? null : Number(raw);
-    if (n != null && !Number.isFinite(n)) { toast.error("That target isn't a number."); return; }
-    const base = myGoals[period] || {};
-    setSavingGoal(`${period}:${field}`);
-    const res = await upsertPersonalGoal({
-      rep_id: me,
-      period,
-      period_start: periods[period].start,
-      est_target:     field === "est"     ? n : (base.est_target     ?? null),
-      deals_target:   field === "deals"   ? n : (base.deals_target   ?? null),
-      revenue_target: field === "revenue" ? n : (base.revenue_target ?? null),
-    }, profile?.id);
-    setSavingGoal(null);
-    setEditGoal(null);
-    if (res?.error) { toast.error("Could not save that target: " + (res.error.message || "unknown error")); return; }
-    // MONTHLY REVENUE ALSO MIRRORS INTO `rep_goals`, which is what the
-    // Dashboard's per-rep Goal column and its team goal (the sum of members')
-    // read. This moved here from the Goals page when that page was removed —
-    // without it `rep_goals` would have no writer left, so the Dashboard's
-    // goals would freeze at whatever was already stored and silently ignore
-    // every goal set from this card afterwards.
-    if (period === "month" && field === "revenue" && n != null) {
-      const d = new Date(periods[period].start + "T12:00:00");
-      saveRepGoal(me, "rep", d.getFullYear(), d.getMonth() + 1, n);
-    }
-    reloadGoals();
-  }
+  // `payableAhead` / `nextPaycheck` are the SHARED rule — the Commissions
+  // page's payday list asks the same question about the same money, and this
+  // card must never be the second answer to it.
+  const nextCheck = useMemo(
+    () => nextPaycheck(allDeals.filter(d => holdsRole(d, me)), todayISO, d => getUserCommission(d, me)),
+    [allDeals, me, todayISO]);
 
   // Active competitions the rep is entered in.
   const myComps = useMemo(() => {
@@ -786,6 +715,31 @@ export default function Home() {
         </Card>
       )}
 
+      {/* NEXT CHECK (Decision 4) — per Keaton, "Next check · estimated": the
+          American spelling, and the hedge, because he verifies and approves
+          pay before it goes out. The LABEL carries that, so there is no
+          sub-line, and NO DEDUCTION is shown (also his call) — the deduction
+          ledger has its own two surfaces on the Commissions page, where every
+          row names the cheque it comes off.
+
+          It renders ONLY when there is a run ahead. "$0.00 on —" reads as a
+          broken figure; nothing at all is the honest answer, and a rep with
+          no payable deal already knows it. */}
+      {nextCheck.date && (
+        <Card className="mb-3">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <p className={EYEBROW}>Next check · estimated</p>
+            <span className="text-[19px] md:text-[22px] font-extrabold leading-none tabular-nums flex-shrink-0"
+              style={{ color: "var(--gold-tx)" }}>
+              {money(nextCheck.total)}
+            </span>
+            <span className="text-[13px] text-bank-mu min-w-0">
+              {fmtDay(nextCheck.date)} · {nextCheck.count === 1 ? "1 deal" : `${nextCheck.count} deals`}
+            </span>
+          </div>
+        </Card>
+      )}
+
       {/* ONE TABLE at laptop width; the two cards below are the phone shape. */}
       <StatTable act={act} hasLeads={hasLeads} onDrill={toggleDrill}
         pct={pct} rateColor={rateColor} money={money} />
@@ -850,87 +804,14 @@ export default function Home() {
         </Card>
       )}
 
-      {/* Goals — targets edited in place, no modal, no Change button */}
-      <Card className="mb-3">
-        <div className="flex items-baseline justify-between gap-3 mb-3">
-          <p className={`${EYEBROW} flex items-center gap-1.5`}>
-            <Target size={13} className="text-bank-mu" aria-hidden="true" /> Your goals
-          </p>
-          {/* The "Goals →" link went with the Goals page. Someone who cannot
-              edit the target they are looking at now simply reads it here;
-              there is nowhere else for it to point. */}
-        </div>
-
-        {goalLines.map(g => {
-          const editing = editGoal === g.key;
-          const tone = !g.prog ? "var(--line)"
-            : g.prog.status === "done" ? "var(--pos)"
-            : g.prog.status === "ahead" ? "var(--tx)" : "var(--warn)";
-          return (
-            <div key={g.key} className="mb-3 last:mb-0">
-              <div className="flex items-center justify-between gap-2 text-[13px] mb-1.5">
-                <span className="text-bank-tx min-w-0 truncate">{g.label}</span>
-                <span className="flex-shrink-0 text-bank-mu flex items-center gap-1.5 tabular-nums">
-                  {editing ? (<>
-                    <span>{g.format(g.value)} of</span>
-                    <input autoFocus type="text" inputMode="numeric" value={editVal}
-                      onChange={e => setEditVal(e.target.value)}
-                      onKeyDown={e => {
-                        if (e.key === "Enter") saveTarget(g.period, g.field, editVal);
-                        if (e.key === "Escape") { goalCancelled.current = true; setEditGoal(null); }
-                      }}
-                      onBlur={() => {
-                        if (goalCancelled.current) { goalCancelled.current = false; return; }
-                        saveTarget(g.period, g.field, editVal);
-                      }}
-                      aria-label={`${g.label} target`}
-                      className="w-24 px-2 py-1 min-h-[44px] md:min-h-0 rounded-md text-[13px] font-semibold text-bank-tx focus:outline-none"
-                      style={{ background: "var(--bg)", border: "1px solid var(--gold)" }} />
-                  </>) : g.target == null ? (
-                    /* NO TARGET YET — a real button that says what it does.
-                       "set one" as a dashed-underline word read as a scrap of
-                       sentence, not a control (per Keaton: "feels cheap…
-                       need it more obvious its for setting a goal"). */
-                    canEditGoals ? (<>
-                      {/* keep the production figure visible — a row with only
-                          a button hides what they have actually done */}
-                      <span className="text-bank-fa">{g.format(g.value)}</span>
-                      <button type="button"
-                        onClick={() => { setEditGoal(g.key); setEditVal(""); }}
-                        className="flex items-center gap-1.5 px-2.5 py-1 min-h-[44px] md:min-h-0 rounded-md text-[13px] font-semibold text-bank-gold-tx transition-colors hover:brightness-110"
-                        style={GOLD_WASH}>
-                        <Target size={12} aria-hidden="true" /> Set a goal
-                      </button>
-                    </>) : <span className="text-bank-fa">{g.format(g.value)} · no goal set</span>
-                  ) : (<>
-                    <span>{g.format(g.value)} of</span>
-                    {canEditGoals ? (
-                      <button type="button"
-                        onClick={() => { setEditGoal(g.key); setEditVal(String(g.target)); }}
-                        className="flex items-center gap-1 px-1.5 py-0.5 -mx-0.5 min-h-[44px] md:min-h-0 rounded-md font-semibold text-bank-tx transition-colors hover:bg-bank-raise"
-                        title="Change this target">
-                        {g.format(g.target)}
-                        <Pencil size={11} className="text-bank-fa" aria-hidden="true" />
-                      </button>
-                    ) : <span className="font-semibold text-bank-tx">{g.format(g.target)}</span>}
-                  </>)}
-                  {savingGoal === g.key && <span className="text-bank-fa ml-1">…</span>}
-                </span>
-              </div>
-              <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--raise)" }}>
-                <div className="h-full rounded-full transition-all duration-500"
-                  style={{ width: `${g.prog ? g.prog.frac * 100 : 0}%`, background: tone }} />
-              </div>
-            </div>
-          );
-        })}
-
-        {selected !== 0 && (
-          <p className="text-[13px] text-bank-fa mt-3">
-            Goals always track the current week and month — not {mr.label}.
-          </p>
-        )}
-      </Card>
+      {/* DECISION 5 — rep goals are GONE from this card, and from the site.
+          Per Keaton, "no one uses it and the information doesnt really go
+          anywhere." The cause was never this UI: goals flowed UPWARD, so
+          fifteen people each set a personal number and a team's target was
+          whatever those happened to add up to. The company goal is now the
+          only number anyone sets, and a team's is its share of it, set on the
+          Dashboard at team scope by an admin or that team's lead. Nothing on
+          a rep's card asks them for a figure any more. */}
 
       {/* DECISION 8: the two recognition cards sit SIDE BY SIDE at laptop
           width. The approved drawing paired Contests with "Open deals"; that

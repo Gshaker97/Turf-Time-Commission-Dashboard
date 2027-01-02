@@ -120,6 +120,21 @@ test.before(async () => {
       }
       seen[role][r] = await p.evaluate(snap)
     }
+    // THE GOAL EDITOR'S PERMISSION NOW DEPENDS ON THE SCOPE, so one snapshot
+    // of the default (company) view no longer answers for the page. Decision 5
+    // opened a TEAM's goal to that team's own lead — per Keaton, "us and
+    // managers can edit that number as well" — which is exactly what
+    // `rep_goals` RLS (024) permits for a row whose subject is the head. Two
+    // more snapshots pin both halves: a lead reaches their own team's editor
+    // and NOT another team's. Same lesson as the /team expand and the Records
+    // tab: a harness that only ever sees one state proves nothing about the
+    // others.
+    for (const [key, team] of [['own-team', 'u-jared'], ['other-team', 'u-conner']]) {
+      await p.goto(`${BASE}/dashboard?scope=team:${team}`, { waitUntil: 'networkidle' })
+      await p.waitForTimeout(1600)
+      seen[role][`/dashboard#${key}`] = await p.evaluate(snap)
+    }
+
     // The user menu holds the admin pages now, and it starts closed. The menu
     // button is the last button in the top bar (the bell is the first).
     await p.goto(BASE + '/dashboard', { waitUntil: 'networkidle' }); await p.waitForTimeout(1200)
@@ -236,11 +251,30 @@ test('the Pipeline tab offers both its pages, to everyone', () => {
 })
 
 // ── 4. Editing the company goal is admin-only ───────────────────────────────
-test('only an admin gets the goal editors on the Dashboard', () => {
+test('only an admin gets the COMPANY goal editors on the Dashboard', () => {
   // A rep's one edit-ish control there is "Dismiss all" on the records card —
   // per-browser and display-only — so this pins the goal editors by name
-  // rather than counting buttons.
+  // rather than counting buttons. The company and weekly goals are the
+  // company's revenue number and stay admin-only.
   assert.equal(seen.rep['/dashboard'].goalEditors, 0, 'a rep must get no goal editor')
-  assert.equal(seen.manager['/dashboard'].goalEditors, 0, 'a manager must get no goal editor')
+  assert.equal(seen.manager['/dashboard'].goalEditors, 0, 'a manager must get no company goal editor')
   assert.ok(seen.admin['/dashboard'].goalEditors >= 1, 'control: an admin must get at least one')
+})
+
+test('a lead edits their OWN team goal and no other (Decision 5)', () => {
+  // The one permission this pass widened, and it is narrow: a team's target,
+  // for that team's lead. A rep reaches neither, and a lead reaches exactly
+  // one of the two.
+  assert.ok(seen.manager['/dashboard#own-team'].goalEditors >= 1,
+    "a lead must be able to set their own team's goal")
+  assert.equal(seen.manager['/dashboard#other-team'].goalEditors, 0,
+    "a lead must NOT be able to set another team's goal")
+  assert.equal(seen.rep['/dashboard#own-team'].goalEditors, 0,
+    'a rep gets no team goal editor')
+  assert.equal(seen.rep['/dashboard#other-team'].goalEditors, 0,
+    'a rep gets no team goal editor anywhere')
+  assert.ok(seen.admin['/dashboard#own-team'].goalEditors >= 1,
+    'control: an admin reaches every team goal')
+  assert.ok(seen.admin['/dashboard#other-team'].goalEditors >= 1,
+    'control: an admin reaches every team goal')
 })

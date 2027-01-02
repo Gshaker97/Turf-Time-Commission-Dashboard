@@ -184,6 +184,10 @@ export function pickScope(perf, scope, groupBy = 'team') {
     return {
       level: 'team', key: t.key, title: t.label,
       stats: t.totals, prev: t.prev,
+      // THE COUNTED HEADCOUNT, on the node rather than on `stats` — `stats` is
+      // `t.totals`, which holds the money and the counts and has never carried
+      // a roster figure. Decision 5's goal share divides by this.
+      members: t.members,
       children: t.rows.map(r => ({
         ...repChild(r),
         sub: r.isHead ? 'lead' : (r.member ? null : 'moved teams'),
@@ -207,30 +211,60 @@ export function pickScope(perf, scope, groupBy = 'team') {
 }
 
 // The goal for a scope, and where it came from — so the UI can say whether it
-// is editable here and what it is a sum of.
-//   companyGoal — monthly_goals, office ''
-//   officeGoals — { [office]: target } from monthly_goals (migration 053)
-//   repGoals    — { [profileId]: target } from rep_goals scope 'rep'
-//   teamGoals   — { [headId]: target }    from rep_goals scope 'team'
-// A team with no goal of its own falls back to the SUM of its members' goals,
-// which is almost always what a lead means by "the team's number".
-export function resolveScopeGoal(node, { companyGoal, officeGoals = {}, repGoals = {}, teamGoals = {} } = {}) {
+// is editable here and what the figure is.
+//   companyGoal      — monthly_goals, office ''
+//   officeGoals      — { [office]: target } from monthly_goals (migration 053)
+//   teamGoals        — { [headId]: target }  from rep_goals scope 'team'
+//   companyHeadcount — counted reps across CURRENT teams (see below)
+//
+// GOALS FLOW DOWN (Decision 5). They used to flow up: a team's target was the
+// SUM of its members' own `rep_goals` rows, so fifteen people each set a
+// personal number and the team's figure was whatever those happened to add up
+// to — per Keaton, "no one uses it and the information doesnt really go
+// anywhere". The company goal is now the only number anyone sets from
+// scratch, and a team's default is its SHARE of it, split by counted
+// headcount. An admin or that team's manager can override the share, which is
+// what `teamGoals` holds.
+//
+// Headcount rather than last year's revenue share, which was the alternative:
+// a share is visible, defensible to the team, and it MOVES when the team does
+// — last year's would reward the team that did well and punish a new one, and
+// could not follow three people transferring in.
+//
+// A REP HAS NO GOAL. `rep_goals` scope='rep' rows still exist as history and
+// are deliberately not read: a stale target nobody can edit is worse than the
+// auto 3-month average the card falls back to, which at least says it is
+// automatic.
+export function resolveScopeGoal(node, { companyGoal, officeGoals = {}, teamGoals = {}, companyHeadcount = 0 } = {}) {
   if (!node) return { target: null, source: null }
   if (node.level === 'company') return { target: companyGoal ?? null, source: 'company', editable: true }
   if (node.level === 'office') {
     const t = officeGoals[node.title] ?? officeGoals[node.key] ?? null
     return { target: t, source: 'office', editable: true }
   }
-  if (node.level === 'rep') return { target: repGoals[node.key] ?? null, source: 'rep', editable: false }
+  if (node.level === 'rep') return { target: null, source: null, editable: false }
   // A team's slice of ONE office has no target anywhere, and must not borrow
-  // one: a rep's goal is their whole month across every office, so summing
-  // member goals here would measure Tucson against a company-wide number.
+  // one: a rep's goal is their whole month across every office, so a share of
+  // a company-wide number would measure Tucson against the whole company.
   if (node.level === 'office-team') return { target: null, source: null, editable: false }
 
   const own = teamGoals[node.key]
-  if (own != null) return { target: own, source: 'team', editable: false }
-  const summed = node.children.reduce((s, c) => s + (repGoals[c.key] || 0), 0)
-  return { target: summed > 0 ? summed : null, source: 'team-sum', editable: false }
+  if (own != null) return { target: own, source: 'team', editable: true }
+  return { target: teamGoalShare(companyGoal, node.members, companyHeadcount), source: 'team-share', editable: true }
+}
+
+// THE ONE definition of a team's share, so the goal card and the per-row Goal
+// percentage on the breakdown can never disagree about the same team's number.
+// Each team rounds independently, so five teams can add up a few dollars
+// either side of the company figure — a goal is a target, not a payout, and
+// the whole-cents remainder rule in commission.js is about money somebody is
+// actually paid. Zero at either end yields null, never the Infinity or NaN
+// that a bare division would render as a goal.
+export function teamGoalShare(companyGoal, members, companyHeadcount) {
+  const mine = Number(members) || 0
+  const all = Number(companyHeadcount) || 0
+  if (!companyGoal || mine <= 0 || all <= 0) return null
+  return Math.round(companyGoal * (mine / all))
 }
 
 // ── Trend series ─────────────────────────────────────────────────────────

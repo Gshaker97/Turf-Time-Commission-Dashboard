@@ -2050,14 +2050,12 @@ in range, a rep who left) falls back to company rather than rendering empty.
   and teams with rep rows. `pickScope` only SELECTS the node; nothing here
   recomputes a metric. `applyScopeFilters` in the page is the chokepoint that
   makes the non-table blocks follow the scope.
-- `resolveScopeGoal` resolves the target per level: company + office from
-  `monthly_goals` (migration 053, office `''` = company), team + rep from
-  `rep_goals`. **A team with no goal of its own falls back to the SUM of its
-  members' goals.** Only company and office goals are EDITABLE on this page
-  (`canEditThisGoal`). A REP's goal is set on My Card, which mirrors a monthly
-  revenue goal into `rep_goals` for this column. A TEAM-scope `rep_goals` row
-  has no editor anywhere and never did — the Goals page only ever wrote
-  `scope='rep'` — which is exactly why the sum-of-members fallback exists.
+- `resolveScopeGoal` resolves the target per level — **and since Decision 5
+  GOALS FLOW DOWN, not up** (see "Goals flow down" below): company + office
+  from `monthly_goals` (migration 053, office `''` = company); a TEAM from its
+  own `rep_goals` scope `'team'` row, falling back to its SHARE of the company
+  goal; **a REP from nowhere**. Company, office and team goals are editable
+  here (`canEditThisGoal` gates who).
 - **Offices are a GROUPING, not a separate block** — the old two tall by-office
   cards are gone; `Break down by: Teams | Offices` re-groups the same table
   with the same columns, and the total row proves the offices sum to the
@@ -4424,6 +4422,160 @@ working page, under the harness's 300-char floor. `/team` is asserted on its
 own eight date presets instead, which render in every state — a stronger claim
 than length, not a weaker one.
 
+## Goals flow DOWN (Decision 5, Jan 2027)
+
+Per Keaton on the old goals page: *"no one uses it and the information doesnt
+really go anywhere."*
+
+**THE CAUSE WAS NEVER THE UI, which is why removing the page in December did
+not fix it.** Goals flowed **UPWARD**: fifteen people each set a personal
+number in `personal_goals`, the monthly revenue one mirrored into `rep_goals`
+scope `'rep'`, and a team's target was the **SUM of its members' rows** —
+fifteen people's homework producing a figure nobody asked for, against which
+nothing was ever measured.
+
+Now the company goal is the only number anyone sets from scratch, and
+everything below is derived from it.
+
+- **`resolveScopeGoal` (`src/utils/scorecard.js`) is the one resolver**, and
+  `teamGoalShare(companyGoal, members, companyHeadcount)` is the one definition
+  of a team's share — exported, because the goal card and the per-row Goal
+  percentage in the breakdown both need it and must never disagree about the
+  same team's number.
+- **THE SPLIT IS BY COUNTED HEADCOUNT, not by last year's revenue share.** My
+  call, and the reason is that a share has to be defensible to the team and
+  has to MOVE when the team does: last year's share rewards the team that did
+  well, punishes a new one, and cannot follow three people transferring in.
+  `members` is the COUNTED headcount (migration 062), so a flex or away rep is
+  already out of it.
+- **THE DIVISOR COUNTS CURRENT TEAMS ONLY** — not "Unassigned" (the bucket that
+  exists so the rows sum to the company total) and not a HISTORICAL team (a
+  dissolved one whose lead has moved on). Neither has anybody who could own a
+  target, so counting their reps would shrink every real team's share and park
+  the difference on a row nobody reads. Excluding them is also what makes the
+  shares add back to the company goal.
+- **Each share rounds independently**, so five teams can come to a few dollars
+  either side of the company figure. That is fine and is deliberately NOT the
+  whole-cents remainder rule from `commission.js`: that rule exists because
+  somebody is paid the money. Nobody is paid a goal.
+- **ZERO AT EITHER END YIELDS NULL, never `Infinity` or `NaN`.** A team whose
+  reps are all flex or away counts nobody, and the company divisor is a sum of
+  those — so both ends really can be zero, and a bare division would render as
+  a goal.
+- **NO COMPANY GOAL MEANS NO TEAM GOAL.** A share of nothing is not a target;
+  the card falls back to its labelled "Auto: 3-month avg ×1.1" instead.
+- **A SHARE IS NOT A CUSTOM GOAL.** `isCustom` used to drive both the card's
+  label and its Reset button, and a share is neither: nobody set it and there
+  is no stored row to delete. The label now reads **"Share of the company
+  goal"**, an override reads **"Set for this team"**, and Reset appears only
+  where there is something to reset — which is the one control that puts a
+  team back on its share.
+- **A REP HAS NO GOAL AT ALL, and stale rows are deliberately NOT read.**
+  `rep_goals` scope `'rep'` survives as history. A target nobody can edit is
+  worse than the auto average, which at least says in so many words that it is
+  automatic. The per-rep Goal slot is gone from the breakdown's phone rows
+  too — a permanently empty labelled slot reads as a missing figure, not as a
+  level that carries no target.
+- **My Card no longer writes anything.** Its goals card, its `personal_goals`
+  upsert and the `rep_goals` mirror are all gone; it also stopped fetching
+  `weekly_stats`, which only ever fed `repProduction`.
+
+**PERMISSIONS — the one thing this pass widened, and it is narrow.** Per
+Keaton, *"us and managers can edit that number as well"*, so a TEAM's goal is
+editable by an admin, by that team's own lead, or by the lead's direct
+manager. That is **exactly** the set `rep_goals` RLS (024) already permits for
+a row whose subject is the head, so the pencil can never promise a write the
+database will refuse. Company, office and weekly goals stay admin-only — they
+are the company's revenue number. No read widened, and no override money is
+anywhere near this.
+
+- **THE PERMISSIONS HARNESS NOW SNAPSHOTS TWO TEAM SCOPES**, because the gate
+  depends on the scope and one snapshot of the default (company) view stopped
+  answering for the page. It checks that a lead reaches their OWN team's editor
+  and NOT another team's. Same lesson as the `/team` expand and the Records
+  tab: a harness that only ever sees one state proves nothing about the others.
+  Mutation-proven — opening the gate to every team node fails that test by
+  name.
+
+**A FABRICATED TEST NODE PROVED NOTHING, AND THE BROWSER CAUGHT IT.** The first
+version of `test/goals-flow-down.test.mjs` hand-rolled `{ level: 'team', stats:
+{ members } }` and passed — against a shape `pickScope` does not produce. **A
+team node's `stats` is `t.totals`**, which holds the money and has never
+carried a roster figure, so `stats.members` was always `undefined` and the
+share was always null. Every team read "Auto: 3-month avg" on the live page
+while eight unit tests said the feature worked. The fix was `members: t.members`
+on the node itself, and the test now **builds its node through the real
+`pickScope`** — re-applying the bug fails four named tests. Build a node the
+way the engine does, or assert on nothing.
+
+**Demo had no company goal for 2027 at all** — `DEMO_GOALS` was hard-coded to
+2026 — so on 1 January the whole goal feature fell out of reach of a browser
+pass on the one dataset meant to exercise it. It is now derived from the
+current year. Same trap as the club thresholds seeded at real Turf Time
+numbers that the demo deal set could never reach: **check a demo fixture is
+reachable by the demo data before trusting a green pass over it.**
+
+- 11 engine assertions (`test/goals-flow-down.test.mjs`), each paired with a
+  control, mutation-checked six ways: the old sum-of-members fallback, a
+  divisor including Unassigned and dissolved teams, a team goal not editable by
+  its lead, My Card writing a goal again, the zero-headcount guard removed, and
+  stale rep goals read again — each fail named tests.
+- 29 browser assertions at 390 / 768 / 1280 / 1440 across four identities: the
+  goals card gone, the share labelled and carrying a real figure, an admin and
+  a lead reaching the team editor, a lead blocked on another team, a rep
+  blocked everywhere, nothing clipped and no page errors.
+- **Probe trap, the documented one again**: clicking a team row at company
+  level **EXPANDS it in place and does not scope the page** ("Click a team to
+  drop its reps in below"), so the first probe reported a working feature as
+  broken. Scope with `?scope=team:<id>`, the documented shareable form.
+
+## The next check (Decision 4, Jan 2027)
+
+Per Keaton: **"Next check · estimated"** — the American spelling, and the
+hedge, *because he verifies and approves pay before it goes out*. The LABEL
+carries that, so there is no sub-line, and **no deduction appears on it**
+(also his call).
+
+- **`src/utils/paycheck.js` is the ONE rule**, shared with the Commissions
+  page, which already computed an upcoming payday with its own inline
+  expression. Two answers to "which deals ride on the next run" is the fault
+  this codebase has paid for twice — once when "Set" meant DEALS on one page
+  and APPOINTMENTS on another, and once when one person's Close ratio read two
+  different numbers on two screens.
+  - `payableAhead(deal, todayISO)` — a pay date that has not passed, and not
+    `Sales Issue`. **TODAY COUNTS**: a run dated today is the next check, not a
+    past one. A deal already marked `Paid` ahead of its run is still ON that
+    run, which is why the status test names only Sales Issue.
+  - `holdsRole(deal, userId)` — the population, any of the five roles. Shared
+    for the same reason: if the two pages disagree about which deals are
+    "mine", they disagree about the cheque.
+  - `nextPaycheck(deals, todayISO, amountOf)` — the SOONEST run only, never a
+    total of everything ahead. `amountOf` is a callback, so the only engine
+    that decides what a deal is worth to somebody stays `commission.js`.
+- **DEALS ONLY — no `payroll_adjustments`**, so no deduction and no spiff. The
+  deduction ledger has its own two surfaces on the Commissions page, where
+  every row names the cheque it comes off. The Commissions page's own payday
+  list DOES fold adjustments in, which is correct there: that page is the full
+  accounting.
+- **A zero-dollar share still counts as a deal on the run** (a setter whose
+  pool went to the closer), and **a negative share is not clamped** — a job
+  sold below baseline really does take money off the cheque. The count is
+  "deals on this run", so dropping one makes the figure impossible to check
+  against the run itself.
+- **Nothing ahead renders nothing**, not a `$0.00` check on `—`, which reads as
+  a broken figure.
+- 8 assertions (`test/paycheck.test.mjs`), mutation-checked five ways: today
+  excluded, every future run totalled together, the Commissions page rolling
+  its own predicate again, the hedge dropped from the label, and a zero share
+  dropped from the count — each fail named tests.
+- **One guard passed its mutation and was SHARPENED**: the "says estimated"
+  check matched the block's OWN comment, which quotes `"Next check ·
+  estimated"` verbatim, so removing the hedge from the rendered label left it
+  green. Comments are now stripped before the check, and the comment is
+  asserted separately so the strip cannot make it pass for the opposite
+  reason. Third time this trap has been recorded here — the club prize and the
+  removed Appointments paragraph were the others.
+
 ## Permissions model — who can SEE vs CHANGE
 
 **Editing data anywhere is admin-only** (`isAdmin` from `useAuth()` = the `admin`
@@ -4439,12 +4591,21 @@ data-mutation affordance is gated on `isAdmin`, NOT on sales title:
   edit-modal openers. Non-admins (a future non-admin VP) get a read-only run.
 - Competitions: create/edit/delete (`canManage = isAdmin`); everyone can VIEW.
 - Team: coach notes + weekly stats are admin-only (`canEditNotes = isAdmin`).
-- Dashboard **company** monthly revenue goal (`canEditGoal = isAdmin`).
+- Dashboard **company and office** monthly revenue goals, and the weekly goal
+  (`canEditGoal = isAdmin`). A **TEAM's** goal is the one carve-out — see
+  below.
 When adding a new edit/mutate control, gate it on `isAdmin` — never on `role`.
 
-**GOALS are the one carve-out** (they're personal/team targets, not commission
-data): reps set their OWN goals, managers set their team's reps' goals, admins
-set any.
+**GOALS are the one carve-out** (they're targets, not commission data), and
+since Decision 5 the carve-out is NARROWER than it was: **a team's goal is
+editable by an admin, by that team's own lead, or by the lead's direct
+manager** — per Keaton, "us and managers can edit that number as well". There
+are no rep goals left to edit at all. The UI gate (`canEditThisGoal` in
+`Dashboard.jsx`) matches exactly what `rep_goals` RLS (024) permits for a row
+whose subject is the head, so the pencil can never promise a write the
+database will refuse. Pinned in `test/browser/permissions.browser.mjs`, which
+snapshots BOTH a lead's own team and another team — opening the gate to every
+team node fails a named test.
 
 **THE STANDALONE GOALS PAGE WAS REMOVED** (per Keaton, Dec 15 2026: "can we
 remove the goals page from the site… They are never used. Dont remove goals
@@ -4455,33 +4616,40 @@ still land somewhere real. It had itself replaced the Team page (`Team.jsx` +
 `WeeklyStats.jsx` deleted; MVP/Recent Wins/coach notes retired), so that whole
 lineage now ends at My Card.
 
-**GOALS THEMSELVES ARE UNTOUCHED, and the one thing that had to move is the
-reason this was not a pure deletion:**
-- **The rep's own targets** are edited in place on **My Card** (which has been
+**GOALS THEMSELVES WERE UNTOUCHED AT THE TIME — and Decision 5 has since
+removed the rep's half entirely. Read "Goals flow down" below for the current
+state; the three bullets that follow are history, kept because they name the
+trap (a table with no writer left) that the removal had to clear.**
+- **The rep's own targets** were edited in place on **My Card** (which had been
   the live editor since that page was rebuilt — the Goals page was the second
-  way to do the same thing).
+  way to do the same thing). **GONE since Decision 5.**
 - **`src/utils/goals.js` is unchanged and still the engine** — `currentPeriods`
   / `resolveGoal` (a period with no row INHERITS the latest earlier row of the
   same type — "carried"; any save materializes the full current-period row) /
   `repProduction` / `periodElapsed` / `metricProgress` / `suggestFromRevenue` /
-  `estimateStreak`. Consumers: My Card's goal block and the Dashboard.
+  `estimateStreak`. **It now has NO CONSUMER** — the same arrangement as
+  `dealAudit` after the Requires-Audit page went: the engine is kept, only the
+  screen went. Do not delete it as dead code without first deciding that
+  nothing will ever want period-resolved rep production again.
 - **THE `rep_goals` MIRROR MOVED INTO MY CARD, and without it the Dashboard
-  would have gone quietly stale.** Saving a MONTHLY revenue goal mirrors into
-  `rep_goals`, which is what the Dashboard's per-rep **Goal** column and its
-  team goal (the SUM of members' goals) read. The Goals page was the ONLY
+  would have gone quietly stale.** Saving a MONTHLY revenue goal mirrored into
+  `rep_goals`, which was what the Dashboard's per-rep **Goal** column and its
+  team goal (the SUM of members' goals) read. The Goals page had been the ONLY
   writer of that table — My Card wrote `personal_goals` alone — so deleting the
   page would have left `rep_goals` with no writer at all: the Dashboard's goals
   would have frozen at whatever was already stored and silently ignored every
   goal set afterwards. Nothing would have errored; the column would just have
-  stopped telling the truth. `saveTarget` in `Home.jsx` now carries that mirror.
+  stopped telling the truth. **Decision 5 then removed both the mirror and the
+  readers that needed it**, which is the only reason dropping it is safe now —
+  a rep's Goal figure is gone from every surface, rather than stale on one.
 - Lost with the page, deliberately and not reimplemented: the roster-wide
   grid (every rep's week+month blocks on one screen), the pace bars, the
   estimate-streak flame, the "No goals set" amber flag and the goal-math
   helper ("Use as targets"). If any of those are wanted back, they belong on My
   Card or the Dashboard — **do not rebuild the standalone page.**
-- `personal_goals` (migration 040) and `rep_goals` (024) both remain; the
-  Dashboard's own goal is still the company/office revenue goal in
-  `monthly_goals` (admin-only).
+- `personal_goals` (migration 040) and `rep_goals` (024) both remain as tables;
+  since Decision 5 `personal_goals` has no reader or writer at all and
+  `rep_goals` is read and written only for `scope='team'`.
 - The redesign guard `test/redesign-goals-logic.test.mjs` + its fixture were
   deleted with the page — a byte-identical guard on a file that no longer
   exists. The step-8 guard on **Home.jsx** did fail honestly, because the

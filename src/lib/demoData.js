@@ -179,12 +179,21 @@ export const DEMO_PAYMENTS = paidDeals.slice(0, 8).map((d, i) => ({
 // Monthly goals keyed "YYYY|M|office" (baseline target). Mirrors 003_seed.sql.
 // An empty office segment is the COMPANY goal; the two offices carry their own
 // (migration 053), which is what the Dashboard's Offices grouping reads.
+// RELATIVE TO TODAY, not pinned to a year. It was hard-coded to 2026, so on
+// 1 January the demo had no company goal at all — which silently took the
+// whole goal feature (and, since Decision 5, every team's SHARE of it) out of
+// reach of a browser pass on the one dataset that is supposed to exercise it.
+// Same trap as the club thresholds that were seeded at the real Turf Time
+// numbers and so could never be met by the demo deal set.
 export const DEMO_GOALS = (() => {
   const g = {}
-  for (let m = 1; m <= 12; m++) {
-    g[`2026|${m}|`] = 600000
-    g[`2026|${m}|Phoenix`] = 400000
-    g[`2026|${m}|Tucson`] = 200000
+  const thisYear = new Date().getFullYear()
+  for (const y of [thisYear - 1, thisYear]) {
+    for (let m = 1; m <= 12; m++) {
+      g[`${y}|${m}|`] = 600000
+      g[`${y}|${m}|Phoenix`] = 400000
+      g[`${y}|${m}|Tucson`] = 200000
+    }
   }
   return g
 })()

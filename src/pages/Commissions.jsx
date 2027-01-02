@@ -11,6 +11,7 @@ import { onClickUnlessSelecting } from '../utils/selection'
 import { buildLedger, openDebts, recoveryLine } from '../utils/deductions'
 import DateRangeFilter from '../components/DateRangeFilter'
 import { standingRows, PAID, ISSUE } from './commissionsStanding'
+import { payableAhead, holdsRole } from '../utils/paycheck'
 import { SURFACE, WARN_BORDER, amountColor, plural, KpiFigure, StatusChip, DealStatusChip, Expandable, PrimaryButton, Pill, LoadingBlock, ErrorBlock, EmptyBlock } from '../components/ui'
 
 // LOCAL dates, never UTC — .toISOString() rolls to tomorrow at 5pm Arizona.
@@ -356,7 +357,7 @@ export default function Commissions() {
   useRefreshOnFocus(() => fetchDeals().then(({ data }) => setAllDeals(activeDeals(data || []))).catch(() => {}))
 
   const allMine = useMemo(
-    () => allDeals.filter(d => [d.setter_id, d.closer_id, d.manager_id, d.director_id, d.vp_id].includes(id)),
+    () => allDeals.filter(d => holdsRole(d, id)),
     [allDeals, id]
   )
 
@@ -426,7 +427,10 @@ export default function Commissions() {
     // flagged, not payable.
     const byDate = {}
     for (const d of allMine) {
-      if (!d.pay_date || d.pay_date < today || d.status === ISSUE) continue
+      // THE SHARED RULE (utils/paycheck.js), not an inline copy — My Card's
+      // "Next check" asks the same question about the same money, and two
+      // expressions for it is how the two pages come to disagree.
+      if (!payableAhead(d, today)) continue
       ;(byDate[d.pay_date] ||= []).push(d)
     }
     const adjByDate = {}
