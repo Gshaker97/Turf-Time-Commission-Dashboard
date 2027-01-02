@@ -589,6 +589,32 @@ db.js); the Joseph Burgos row is a seeded PLACEHOLDER profile pending a real
 email + login. `sales_teams.name` is the POD's name, not an org-chart team's
 — see `teamLabel` for those.
 
+## A build item that was WRONG, and the test that said so (Jan 2027)
+
+The rebuild spec listed one outstanding fix: *"`teamLabel(null)` returns the
+literal `'Team'` … fix the fallback to `'Unassigned'` — the word the rest of the
+site already uses."* **Half of it was already done and the other half should not
+be.**
+
+- `teamLabel(null)` **already returns `'Unassigned'`**, and has since before this
+  pass. The spec's observation was stale.
+- The remaining bare `'Team'` is a DIFFERENT case: a head who exists but whose
+  name is blank. Changing that was attempted and **an existing test refused it,
+  with a better argument than the spec's**: *"A nameless head is a data problem,
+  not an absent team — calling it Unassigned would move its deals out of a team
+  that exists."*
+- That argument is right, and it is right because **"Unassigned" already means
+  something precise here**: the team-breakdown bucket for an owner on no current
+  team, which exists so the rows sum exactly to the company totals. Labelling a
+  REAL team "Unassigned" would make two different facts read identically on the
+  same table.
+- The spec's other two sightings were also stale: `RepActivityTable` guards BOTH
+  call sites (`{myTeam && …}` and `myTeam ? … : null`), so neither can pass null.
+
+**The change was reverted.** Read the test's reasoning before overriding it — a
+guard that states WHY is evidence, not an obstacle, and a build item written
+from a symptom can be wrong about the cause.
+
 ## Appointments: the chrome above the data (Decision 12b, Jan 2027)
 
 The page never got the treatment Deals had. Measured: **419px of chrome before
