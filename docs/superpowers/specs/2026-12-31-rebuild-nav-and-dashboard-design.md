@@ -1179,4 +1179,4 @@ CLAUDE.md. The document's other two sightings were stale as well:
 |---|---|
 | **The push layer** | Deferred by Keaton, in scope. Still the single biggest lever on the adoption problem: the site writes to `notifications` from exactly one place (`postNote`), so every fact the engine computes daily — Friday's pay, a rank pass, locker distance, a club crossed, a call-out waiting — never leaves the building. |
 | **Dashboard scoping** | Whether the Dashboard itself opens scoped to the viewer. Costs nothing to defer; it is built on the shared engine either way. |
-| **The shared row component** | Decision 3's requirement, above. |
+| **The shared row component** | Half shipped, half deliberately not. `Figure` in `components/ui` replaces the duplicated `Fig`/`SumChip` (sizes measured unchanged). `RowCells` and `Row` were NOT merged — one emits two `<td>`s, the other is a clickable card; the figure definitions they could have disagreed about are already shared via `closeRatio`/`closeRatioSide`. |
