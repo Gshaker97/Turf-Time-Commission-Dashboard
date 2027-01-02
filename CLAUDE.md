@@ -589,6 +589,71 @@ db.js); the Joseph Burgos row is a seeded PLACEHOLDER profile pending a real
 email + login. `sales_teams.name` is the POD's name, not an org-chart team's
 — see `teamLabel` for those.
 
+## Appointments: the chrome above the data (Decision 12b, Jan 2027)
+
+The page never got the treatment Deals had. Measured: **419px of chrome before
+the first appointment** on the default view. Now **239px** — and 377 in the
+List view, which keeps its five-card KPI strip on purpose. Five changes:
+
+1. **THE PARAGRAPH GOES, BECAUSE THE TABLE ALREADY SAYS IT.** The two-line
+   explanation under the title — "an appointment that RAN counts as an
+   estimate… deal counts and revenue always come from the Deals page" — is
+   exactly what the by-rep column sub-labels say where you read them:
+   *"they booked it"*, *"of those"*, *"another rep's"*. Prose explaining what
+   the headers state in place.
+2. **Three selects fold into one Filters button**, same as Deals — and **the
+   date presets STAY VISIBLE.** They were put on screen deliberately
+   (quick-click, no hidden sliders toggle) and hiding them is a change this
+   project has already reverted once. **The button carries a COUNT**, because
+   folding a control away is only safe if its STATE is not folded away with it.
+3. **Import CSV moves into the `⋯`.** A rare admin backfill that was sitting at
+   full button weight above the data.
+4. **The feed warning becomes one line** with a link to where it is fixed.
+   **Kept deliberately**: a standing alert was wrong on the Dashboard because
+   that page is a scoreboard (removed there twice) — this is the page where a
+   broken feed gets fixed, so it belongs here. It just did not need a
+   full-width bordered block for one sentence; measured 46px → 20px.
+5. **List | By rep moves up beside the title**, because it is what the page
+   *is*, not a filter on it.
+
+- **Both popovers close on an outside click AND on Escape**, from one effect
+  that cleans up its own listeners. A popover that only closes by re-clicking
+  its own button is the thing people report as "stuck".
+- **THE SAVING IS MOSTLY AT NARROW WIDTHS, and that is worth knowing before
+  reading the numbers.** At 1400 the four selects already sat on one wrap row
+  with the presets, so folding them saves little vertical space there — the
+  42px the List view gains is the paragraph and the feed block. At 768 and
+  below they were wrapping onto extra rows, which is where the fold pays.
+- **12c — the drill-down is UNTOUCHED**, and its three details must never be
+  lost in a restyle: the counterparty is what the eye lands on (the viewed
+  rep's own name is muted on their side), another team renders as an amber
+  chip, and **the outcome is RepCard's own wording**, not our normalised
+  status — nothing links an appointment to a deal, so the rep's own
+  disposition is the honest version and a reconciliation would be fiction.
+- **12a — Deals needed nothing, and none was made.** The vertical-budget work
+  already landed there; the remaining 444px is the price of a filter bar, a
+  five-card KPI row and a tab row, and no block in it is wrong.
+- 8 rule guards (`test/appointments-chrome.test.mjs`), mutation-checked six
+  ways: dropping the Filters count, Import CSV leaving the menu, the feed line
+  losing its link, Escape no longer closing, the paragraph coming back, and
+  **the presets hidden behind Filters** each fail named tests. **Two guards had
+  to be SHARPENED**: the paragraph check matched this file's own COMMENTS
+  quoting the removed text (the club-prize trap again — comments are now
+  stripped, and the guard asserts the words DO survive as a comment so it
+  cannot pass vacuously), and the preset guard's window looked only AFTER
+  `APPT_RANGES.map`, so it passed a mutation that wrapped the whole group in
+  `{filtOpen && …}` before it.
+- 28 browser assertions at 390 / 768 / 1280 / 1400 / 1920, nothing clipped.
+- **FOUR PROBE FAULTS, every one of them reading as a code fault.** The demo
+  appointments sit OUTSIDE the default date range, so the first run measured
+  the EMPTY STATE and reported its height as the chrome — **pick All time and
+  assert the rows are really there**. A bare "two capitalised words" match for
+  a rep name caught the date presets ("This Week", "Next Week"). The by-rep
+  rows are **`<tr>` with the handler on the row**, not buttons, so two versions
+  searching `main button` reported a working drill-down as broken. And the
+  first height assertion was written against the List view while the default is
+  By rep, which hides the KPI strip — measure the view the number was about.
+
 ## Admin → Settings: six groups, a card grid (Decision 10b, Jan 2027)
 
 Keaton: *"admin page needs an overhaul."* Measured first — **Admin → Settings

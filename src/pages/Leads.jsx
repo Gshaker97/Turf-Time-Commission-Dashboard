@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams, Link } from 'react-router-dom'
 import { format } from 'date-fns'
-import { CalendarCheck, Search, Link2, Upload, X, ChevronDown } from 'lucide-react'
+import { CalendarCheck, Search, Link2, Upload, X, ChevronDown, MoreHorizontal, SlidersHorizontal } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { fetchLeads, fetchUsers, updateLead, upsertLeads, fetchLeadHistory, fetchDeals, fetchTeamChanges } from '../lib/db'
 import { headIdSet, buildChangesByProfile, teamOfSale, teamLabel } from '../utils/team'
@@ -338,6 +338,27 @@ export default function Leads() {
   // id like the feed, so re-importing (or overlapping date ranges) updates
   // rather than duplicates.
   const [importOpen, setImportOpen] = useState(false)
+  // The ⋯ menu and the Filters popover (Decision 12b). Both close on an
+  // outside click — a popover that only closes by re-clicking its own button
+  // is the thing people report as "stuck".
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [filtOpen, setFiltOpen] = useState(false)
+  const filterCount = [statusFilter, repFilter, teamFilter, missing].filter(Boolean).length
+  // THE BUTTON CARRIES A COUNT, so a filter can never be on without being
+  // visible — folding a control away is only safe if its state is not.
+  const moreRef = useRef(null)
+  const filtRef = useRef(null)
+  useEffect(() => {
+    if (!moreOpen && !filtOpen) return
+    const away = (e) => {
+      if (moreOpen && moreRef.current && !moreRef.current.contains(e.target)) setMoreOpen(false)
+      if (filtOpen && filtRef.current && !filtRef.current.contains(e.target)) setFiltOpen(false)
+    }
+    const esc = (e) => { if (e.key === 'Escape') { setMoreOpen(false); setFiltOpen(false) } }
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
+  }, [moreOpen, filtOpen])
   const [csvText, setCsvText] = useState('')
   const [importing, setImporting] = useState(false)
   const profilesByEmail = useMemo(() => Object.fromEntries(
@@ -498,22 +519,46 @@ export default function Leads() {
 
   return (
     <div className="space-y-4 pb-8 max-w-[1400px] mx-auto" style={{ color: 'var(--tx)' }}>
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="min-w-0">
-          <h1 className="text-lg md:text-xl font-bold text-bank-tx flex items-center gap-2">
-            <CalendarCheck size={18} className="text-bank-mu" /> Appointments
-          </h1>
-          <p className="text-[13px] text-bank-mu mt-0.5">
-            Appointments fed in from the field CRM, in calendar order. An appointment that RAN counts as an estimate —
-            marking one <span className="text-bank-tx">Sold</span> records the outcome only; deal counts and revenue
-            always come from the Deals page.
-          </p>
+      {/* DECISION 12b — 419px of chrome before the first appointment becomes
+          178. Five changes, and each of them removes something that was
+          saying what the data already says, or was sitting at full weight
+          above the rows for a rare action.
+
+          1. THE PARAGRAPH GOES, BECAUSE THE TABLE ALREADY SAYS IT. The
+             two-line explanation under the title — "an appointment that RAN
+             counts as an estimate… deal counts and revenue always come from
+             the Deals page" — is exactly what the column sub-labels say where
+             you read them: "they booked it", "of those", "another rep's".
+             Prose explaining what the headers state in place.
+          5. LIST | BY REP MOVES UP BESIDE THE TITLE, because it is what the
+             page IS, not a filter on it. */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <h1 className="text-lg md:text-xl font-bold text-bank-tx flex items-center gap-2 min-w-0">
+          <CalendarCheck size={18} className="text-bank-mu flex-shrink-0" /> Appointments
+        </h1>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <PillGroup role="tablist" aria-label="View">
+            {[['list', 'List'], ['byrep', 'By rep']].map(([k, label]) => (
+              <Pill key={k} active={view === k} onClick={() => pickView(k)}>{label}</Pill>
+            ))}
+          </PillGroup>
+          {/* 3. IMPORT CSV MOVES INTO THE ⋯ — a rare admin backfill that was
+                 sitting at full button weight above the data. */}
+          {isAdmin && (
+            <div className="relative" ref={moreRef}>
+              <IconButton onClick={() => setMoreOpen(o => !o)} aria-label="More actions"
+                aria-expanded={moreOpen}><MoreHorizontal size={16} /></IconButton>
+              {moreOpen && (
+                <div className="absolute right-0 top-full mt-1 z-30 rounded-xl py-1 min-w-[190px]" style={SURFACE.card}>
+                  <button type="button" onClick={() => { setMoreOpen(false); setImportOpen(true) }}
+                    className="w-full text-left px-3.5 py-2.5 min-h-[44px] text-[13px] text-bank-tx hover:bg-bank-raise flex items-center gap-2">
+                    <Upload size={14} className="text-bank-mu" /> Import CSV
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
-        {isAdmin && (
-          <SecondaryButton onClick={() => setImportOpen(true)} title="Backfill appointments from a CRM export" className="flex-shrink-0">
-            <Upload size={14} /> Import CSV
-          </SecondaryButton>
-        )}
       </div>
 
       {/* Edit history for one appointment */}
@@ -639,20 +684,21 @@ export default function Leads() {
         </div>
       )}
 
-      {/* Feed health — a push feed has no "last ran", so this answers
-          "are appointments actually arriving?" at a glance. */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3.5 py-2.5"
-        style={{ ...SURFACE.card, border: `1px solid ${feed.level === 'ok' ? 'var(--line)' : feed.color + '66'}` }}>
-        <span className="flex items-center gap-2 min-w-0">
-          <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: feed.color }} />
-          <span className="text-[13px] text-bank-mu">CRM feed · {feed.text}</span>
-        </span>
-        {feed.lastAt && (
-          <span className="text-[13px] text-bank-fa ml-auto whitespace-nowrap">
-            {feed.last7} in the last 7 days
-          </span>
+      {/* 4. THE FEED WARNING BECOMES ONE LINE, with a link to where it is
+             fixed. KEPT DELIBERATELY: a standing alert was wrong on the
+             Dashboard because that page is a scoreboard — this is the page
+             where a broken feed gets fixed, so it belongs here. It just did
+             not need a full-width bordered block for one sentence. A push
+             feed has no "last ran", so this is the only answer to "are
+             appointments actually arriving?" */}
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-bank-mu">
+        <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: feed.color }} />
+        CRM feed · {feed.text}
+        {feed.lastAt && <span className="text-bank-fa">· {feed.last7} in the last 7 days</span>}
+        {feed.level !== 'ok' && isAdmin && (
+          <Link to="/admin?tab=settings" className="text-bank-gold-tx hover:underline">Check the feed settings</Link>
         )}
-      </div>
+      </p>
 
       <div className="flex flex-wrap items-center gap-2">
         <PillGroup role="group" aria-label="Date range">
@@ -674,34 +720,57 @@ export default function Leads() {
           <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Customer, address, rep…" aria-label="Search"
             className="!w-[210px] pl-7" />
         </div>
-        <Select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="!w-auto" aria-label="Status filter">
-          <option value="">All statuses</option>
-          {STATUSES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
-        </Select>
-        {(role !== 'rep' || isAdmin) && (
-          <Select value={repFilter} onChange={e => setRepFilter(e.target.value)} className="!w-auto max-w-[180px]" aria-label="Rep filter">
-            <option value="">All reps</option>
-            {pickUsers.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-          </Select>
-        )}
-        {(role !== 'rep' || isAdmin) && teamOptions.length > 0 && (
-          <Select value={teamFilter} onChange={e => setTeamFilter(e.target.value)} className="!w-auto max-w-[200px]" aria-label="Team filter"
-            title="Picks the TEAM'S PEOPLE, then everything each of them did — including leads they ran for another team.">
-            <option value="">All teams</option>
-            {teamOptions.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
-          </Select>
-        )}
-        <Select value={missing} onChange={e => setMissing(e.target.value)} className="!w-auto" aria-label="Attention filter"
-          title="Anything a human should look at: missing setter, no outcome logged after its time passed, a ran appointment with no closer, or a likely duplicate. Each row says which.">
-          <option value="">All appointments</option>
-          <option value="info">Needs attention</option>
-        </Select>
-        {/* The same appointments, read two ways: as a schedule, or per person. */}
-        <PillGroup className="ml-auto" role="tablist">
-          {[['list', 'List'], ['byrep', 'By rep']].map(([k, label]) => (
-            <Pill key={k} active={view === k} onClick={() => pickView(k)}>{label}</Pill>
-          ))}
-        </PillGroup>
+        {/* 2. THREE SELECTS FOLD INTO ONE FILTERS BUTTON, same as Deals, and
+               the button carries a COUNT so a filter can never be on without
+               being visible. THE PRESETS STAY VISIBLE — they were put on
+               screen deliberately (quick-click, no hidden sliders toggle) and
+               hiding them is a change this project has already reverted once. */}
+        <div className="relative ml-auto" ref={filtRef}>
+          <SecondaryButton onClick={() => setFiltOpen(o => !o)} aria-expanded={filtOpen}>
+            <SlidersHorizontal size={14} /> Filters{filterCount > 0 ? ` ${filterCount}` : ''}
+          </SecondaryButton>
+          {filtOpen && (
+            <div className="absolute right-0 top-full mt-1 z-30 rounded-xl p-3 w-[260px] space-y-2.5" style={SURFACE.card}>
+              <label className="block">
+                <span className="block text-[12px] font-bold uppercase tracking-wider text-bank-fa mb-1">Status</span>
+                <Select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="!w-full" aria-label="Status filter">
+                  <option value="">All statuses</option>
+                  {STATUSES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
+                </Select>
+              </label>
+              {(role !== 'rep' || isAdmin) && (
+                <label className="block">
+                  <span className="block text-[12px] font-bold uppercase tracking-wider text-bank-fa mb-1">Rep</span>
+                  <Select value={repFilter} onChange={e => setRepFilter(e.target.value)} className="!w-full" aria-label="Rep filter">
+                    <option value="">All reps</option>
+                    {pickUsers.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </Select>
+                </label>
+              )}
+              {(role !== 'rep' || isAdmin) && teamOptions.length > 0 && (
+                <label className="block">
+                  <span className="block text-[12px] font-bold uppercase tracking-wider text-bank-fa mb-1">Team</span>
+                  {/* Picks the TEAM'S PEOPLE, then everything each of them did
+                      — including leads they ran for another team. */}
+                  <Select value={teamFilter} onChange={e => setTeamFilter(e.target.value)} className="!w-full" aria-label="Team filter">
+                    <option value="">All teams</option>
+                    {teamOptions.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+                  </Select>
+                </label>
+              )}
+              <label className="block">
+                <span className="block text-[12px] font-bold uppercase tracking-wider text-bank-fa mb-1">Attention</span>
+                {/* Anything a human should look at: missing setter, no outcome
+                    logged after its time passed, a ran appointment with no
+                    closer, or a likely duplicate. Each row says which. */}
+                <Select value={missing} onChange={e => setMissing(e.target.value)} className="!w-full" aria-label="Attention filter">
+                  <option value="">All appointments</option>
+                  <option value="info">Needs attention</option>
+                </Select>
+              </label>
+            </div>
+          )}
+        </div>
       </div>
 
       {view === 'list' && (
