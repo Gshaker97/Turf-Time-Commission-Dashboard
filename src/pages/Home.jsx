@@ -19,11 +19,15 @@ import { useSettings } from "../contexts/SettingsContext";
 import { useAuth } from "../contexts/AuthContext";
 import { toast } from "../lib/toast";
 import { PersonPicker } from "../components/DealModal";
-import { competitionStandings, competitionStatus, fmtScore } from "../utils/competition";
+import { competitionStandings, competitionStatus, fmtScore, myEntryMatcher,
+         wonRaces, winsFor, raceLabel } from "../utils/competition";
 import { SURFACE, GOLD_WASH, Card, LoadingBlock, EmptyBlock, IconButton } from "../components/ui";
 import { SALES_ROLE_LABEL } from "../utils/salesRole";
 
 const money = (n) => "$" + Math.round(Number(n) || 0).toLocaleString("en-US");
+// A plain `date` column as a day. NOON, not midnight: `new Date("2027-01-31")`
+// is UTC midnight and prints as the 30th in Arizona.
+const fmtDay = (d) => d ? dfFormat(new Date(d + "T12:00:00"), "MMM d") : "";
 const SELLER = (u) => ["rep", "manager", "director", "vp"].includes(u.role);
 // A rate over 100% measures the gap between two systems (appointments come
 // from RepCard, deals from the site), not performance — so it reads blank.
@@ -349,16 +353,37 @@ export default function Home() {
     return comps
       .filter(c => competitionStatus(c, todayISO) === "active")
       .map(c => {
-        const standings = competitionStandings(c, allDeals, users, { hiddenIds, teamCtx });
-        const mine = standings.find(e => e.id === me
-          || (c.type === "team" && e.id === viewUser?.manager_id)
-          || (c.type === "team_avg" && e.id === myTeamKey && !(c.excluded_ids || []).includes(me)));
+        // `leads` is what an APPOINTMENT contest (7e) scores from. Without it
+        // every entrant read 0 here while the Competitions page read correctly
+        // — the same one-missed-call-site bug 7e hit on that page.
+        const standings = competitionStandings(c, allDeals, users, { hiddenIds, teamCtx, leads });
+        // THE ONE RULE for "is this row mine" (myEntryMatcher). This page had
+        // its own copy, which matched neither a SQUAD side — so a rep in a
+        // grouped-teams contest was told they were not in it — nor an ORG
+        // goal, which every rep is in by definition, so the company goal never
+        // appeared on anyone's card at all.
+        const mine = standings.find(myEntryMatcher(c, me, myTeamKey, viewUser?.manager_id ?? null));
         if (!mine) return null;
         const ahead = mine.rank > 1 ? standings[mine.rank - 2] : null;
         return { comp: c, mine, count: standings.length, leader: standings[0], ahead, gap: ahead ? ahead.score - mine.score : 0 };
       })
       .filter(Boolean);
-  }, [comps, allDeals, users, me, viewUser, isAdmin, ghostIds, teamCtx, todayISO]);
+  }, [comps, allDeals, users, leads, me, viewUser, isAdmin, ghostIds, teamCtx, todayISO]);
+
+  // ── KEPT (Decision 7h): the lifetime tally on the winner's own card.
+  // "The tally is what makes winning cumulative; a contest that ends and
+  // vanishes is worth less than one that adds to something you keep."
+  //
+  // A win by a TEAM or a 3v3 SIDE counts for the person — `entrantMembers`
+  // credits the people, which is why "3 v 3 Call-out" belongs on this row at
+  // all. It is a LIFETIME figure, deliberately unwindowed: a tally labelled
+  // "contests won" that quietly meant "this year" is the silent cap this
+  // project has a rule against. Cost is one standings build per finished race;
+  // if that ever bites, cache the races — do not shrink the label's meaning.
+  const myWins = useMemo(() => {
+    if (!me) return { wins: 0, callouts: 0, last: null };
+    return winsFor(wonRaces(comps, allDeals, users, { teamCtx, leads }, todayISO), me);
+  }, [comps, allDeals, users, leads, teamCtx, me, todayISO]);
 
   // Tap-to-view breakdown for a stat.
   const [drill, setDrill] = useState(null);
@@ -776,10 +801,37 @@ export default function Home() {
         )}
       </Card>
 
-      {/* Best ever — all-time, owner-credited, completed periods only */}
-      {bests && (bests.bestMonth.best || bests.biggestDeal) && (
+      {/* Best ever — all-time, owner-credited, completed periods only.
+          Contests won rides here too (7h): it is a lifetime tally, which is
+          what this card is, and the card renders for a win even when there are
+          no deal bests yet — an appointment contest can be won with none. */}
+      {((bests && (bests.bestMonth.best || bests.biggestDeal)) || myWins.wins > 0) && (
         <Card className="mb-3">
           <p className={`${EYEBROW} mb-3`}>Your best ever</p>
+          {myWins.wins > 0 && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl px-3.5 py-2.5 mb-3"
+              style={GOLD_WASH}>
+              <Trophy size={14} className="text-bank-gold-tx flex-shrink-0" aria-hidden="true" />
+              <span className="text-[14px] font-bold text-bank-tx tabular-nums">
+                {myWins.wins} {myWins.wins === 1 ? "contest" : "contests"} won
+              </span>
+              {myWins.last && (
+                <span className="text-[13px] text-bank-mu min-w-0">
+                  last: {raceLabel(myWins.last)}
+                  {myWins.last.end ? `, ${fmtDay(myWins.last.end)}` : ""}
+                </span>
+              )}
+              {/* Stated, not policed — the approval gate handles the extreme
+                  case; this just says a win you set up yourself is not the
+                  same as one you were put in. */}
+              {myWins.callouts > 0 && (
+                <span className="text-[12px] text-bank-fa tabular-nums">
+                  {myWins.callouts} own call-out{myWins.callouts === 1 ? "" : "s"}
+                </span>
+              )}
+            </div>
+          )}
+          {bests && (bests.bestMonth.best || bests.biggestDeal) && (<>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {[
               { label: "Best month", v: bests.bestMonth.best ? fmt(bests.bestMonth.best.value) : "—", sub: bests.bestMonth.best?.label },
@@ -810,6 +862,7 @@ export default function Home() {
             );
             return null;
           })()}
+          </>)}
         </Card>
       )}
 

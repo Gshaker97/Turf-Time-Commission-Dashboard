@@ -95,6 +95,29 @@ test.before(async () => {
           if (await row.count()) { await row.click(); await p.waitForTimeout(900) }
         }
       }
+      // SAME REASON ON /competitions: the Hall of Fame (7h) only MOUNTS on the
+      // Records tab, and a fresh browser always opens on Live — so a snapshot
+      // of the default tab cannot see it. Snapshot the live tab, then open
+      // Records and fold that in, so both tabs are covered by one entry.
+      if (r === '/competitions') {
+        const live = await p.evaluate(snap)
+        const recTab = p.locator('button[role=tab]').filter({ hasText: /Records/i }).first()
+        if (await recTab.count()) { await recTab.click(); await p.waitForTimeout(1500) }
+        const recs = await p.evaluate(snap)
+        // Merge so the entry answers for BOTH tabs: counts add, booleans OR,
+        // link/nav lists union. Anything a leak would raise is raised here.
+        seen[role][r] = {
+          ...live,
+          chars: live.chars + recs.chars,
+          override: live.override + recs.override,
+          goalEditors: live.goalEditors + recs.goalEditors,
+          money: live.money || recs.money,
+          datePills: Math.max(live.datePills, recs.datePills),
+          hrefs: [...new Set([...live.hrefs, ...recs.hrefs])],
+          nav: [...new Set([...live.nav, ...recs.nav])],
+        }
+        continue
+      }
       seen[role][r] = await p.evaluate(snap)
     }
     // The user menu holds the admin pages now, and it starts closed. The menu

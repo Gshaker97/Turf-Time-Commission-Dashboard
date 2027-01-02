@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Trophy, Plus, Pencil, Trash2, ChevronDown, Download, Copy, Check, Ban, Gift,
   Image as ImageIcon, Maximize2, X, Pin, PinOff, ArrowUp, ArrowDown, Clock,
-  BookOpen, History,
+  BookOpen, History, Crown, Medal,
 } from 'lucide-react'
 import { format } from 'date-fns'
 import { toPng, toBlob } from 'html-to-image'
@@ -16,6 +16,7 @@ import {
   isLocker, compTiers, compCountdown, standingsMovement, compPace, myEntryMatcher,
   isOrgGoal, orgContributors, compDateRange, isRateMetric, rateSub,
   exclusionFacts, myExcludedDeals,
+  wonRaces, recentWins, winsBoard, raceLabel, winnerNames, shiftDay,
 } from '../utils/competition'
 import { headIdSet, teamKeyFor, buildChangesByProfile } from '../utils/team'
 import { fmt } from '../utils/commission'
@@ -1038,6 +1039,158 @@ function CompetitionCard({ comp, deals, users, leads = [], profileId, canManage,
 // dropping into Canva, slides, etc. Rendered off-screen only while exporting.
 const exHeadCol  = '#8c8a84'
 // One line, expandable, plus the viewer's own excluded deal in amber.
+// ── The winning moment (Decision 7h) ──────────────────────────────────────
+// Keaton's second complaint: "When someone wins nothing happens other than we
+// can see it." This is part one — the winner rides at the top of the page for
+// a week, with their score and what they won.
+//
+// It renders on the Live tab even when NOTHING is live, which is the case it
+// exists for: the contest that just ended is exactly the one whose winner has
+// not been announced, and that tab would otherwise read "no live competitions"
+// on the very day someone won.
+//
+// NOT DISMISSIBLE, unlike the Dashboard's record banners. Those were an alert
+// about a problem and Keaton killed them twice; this is recognition, and
+// recognition only works if other people see it. It expires by itself after a
+// week, so it can never become a permanent fixture.
+function WinnerBanner({ races }) {
+  if (!races.length) return null
+  return (
+    <div className="space-y-2 mb-3">
+      {races.map(r => {
+        const perRep = perRepComp(r.comp)
+        const prize = String(r.prize || '').trim()
+        return (
+          <div key={r.key} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3.5 py-3 rounded-xl"
+            style={GOLD_WASH}>
+            <Crown size={16} className="text-bank-gold-tx flex-shrink-0" />
+            <span className="text-[14px] font-bold text-bank-tx">
+              {winnerNames(r.winner)} {r.winner.tied ? 'tied' : 'won'} {raceLabel(r)}
+            </span>
+            <span className="text-[13px] font-semibold text-bank-mu tabular-nums">
+              {fmtScore(r.winner.score, r.comp.metric, perRep)}
+            </span>
+            {prize && (
+              <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-bank-gold-tx">
+                <Gift size={13} /> {prize}
+              </span>
+            )}
+            <span className="text-[12px] text-bank-fa ml-auto tabular-nums">{fmtDay(r.end)}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+// Part three — RECORDED. Every contest ever won, with its prize, plus a
+// most-wins board. The tally is what makes winning cumulative: a contest that
+// ends and vanishes is worth less than one that adds to something you keep.
+//
+// It computes inside this component ON PURPOSE. `wonRaces` with no `sinceISO`
+// is one standings build per finished race, and a year of weekly rounds is 52
+// of them — mounting only on the Records tab is what keeps that off the Live
+// tab, where the banner asks for a week instead.
+function HallOfFame({ comps, deals, users, leads, isAdmin, ghostIds, teamCtx }) {
+  const [all, setAll] = useState(false)
+  const today = todayISO()
+  const races = useMemo(
+    () => wonRaces(comps, deals, users, { teamCtx, leads }, today),
+    [comps, deals, users, leads, teamCtx, today])
+  // A GHOST'S WIN IS HIDDEN WHOLE, never reassigned. Standings are computed
+  // with no `hiddenIds` (dropping their row would renumber the board and
+  // announce the runner-up as the winner), so suppression happens here: a
+  // non-admin simply does not see that race. A gap is what ghosting means.
+  const visible = useMemo(
+    () => isAdmin ? races : races.filter(r => !r.winner.entries.some(e => ghostIds.has(e.id))),
+    [races, isAdmin, ghostIds])
+  const board = useMemo(
+    () => winsBoard(visible, users, { hiddenIds: isAdmin ? null : ghostIds }),
+    [visible, users, isAdmin, ghostIds])
+  const shown = all ? visible : visible.slice(0, 10)
+
+  if (!visible.length) return (
+    <Card padded={false} className="mt-3">
+      <div className="px-4 pt-3.5 pb-1 flex items-center gap-2">
+        <Crown size={15} className="text-bank-gold-tx" />
+        <h3 className="text-[14px] font-bold text-bank-tx">Hall of Fame</h3>
+      </div>
+      <EmptyBlock className="py-8">No contest has been won yet.</EmptyBlock>
+    </Card>
+  )
+
+  return (
+    <Card padded={false} className="mt-3">
+      <div className="px-4 pt-3.5 pb-2 flex items-center gap-2">
+        <Crown size={15} className="text-bank-gold-tx" />
+        <h3 className="text-[14px] font-bold text-bank-tx">Hall of Fame</h3>
+        <span className="text-[12px] text-bank-fa tabular-nums">
+          {visible.length} {visible.length === 1 ? 'win' : 'wins'}
+        </span>
+      </div>
+
+      {/* MOST WINS. A board of PEOPLE: a team or a 3v3 side win is credited to
+          its members, because a side id is generated per contest and a tally
+          keyed on it could never add up across two contests. */}
+      <div className="px-4 pb-3">
+        <div className="text-[12px] font-bold text-bank-mu uppercase tracking-wide mb-1.5">Most wins</div>
+        <div className="space-y-1">
+          {board.slice(0, 8).map((row, i) => (
+            <div key={row.id} className="flex items-center gap-2.5 py-1">
+              <span className="w-5 text-[13px] font-bold tabular-nums flex-shrink-0"
+                style={{ color: i < 3 ? RANK_COLOR[i + 1] : 'var(--fa)' }}>{i + 1}</span>
+              {i === 0 ? <Medal size={13} className="text-bank-gold-tx flex-shrink-0" />
+                       : <span className="w-[13px] flex-shrink-0" />}
+              <span className="text-[13px] font-semibold text-bank-tx truncate min-w-0">{row.name}</span>
+              <span className="text-[13px] font-bold text-bank-tx tabular-nums ml-auto flex-shrink-0">
+                {row.wins}
+              </span>
+              {/* A win you set up yourself is not the same as one you were put
+                  in — stated, not policed. */}
+              {row.callouts > 0 && (
+                <span className="text-[12px] text-bank-fa tabular-nums flex-shrink-0 w-[92px] text-right">
+                  {row.callouts} own call-out{row.callouts === 1 ? '' : 's'}
+                </span>
+              )}
+              {row.callouts === 0 && <span className="w-[92px] flex-shrink-0" />}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="px-4 pb-3.5 border-t border-bank-line pt-3">
+        <div className="text-[12px] font-bold text-bank-mu uppercase tracking-wide mb-1.5">Every win</div>
+        <div className="space-y-1">
+          {shown.map(r => {
+            const prize = String(r.prize || '').trim()
+            return (
+              <div key={r.key} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-1">
+                <span className="text-[13px] font-semibold text-bank-tx">{winnerNames(r.winner)}</span>
+                <span className="text-[13px] text-bank-mu min-w-0">{raceLabel(r)}</span>
+                {r.comp?.kind === 'callout' && (
+                  <span className="text-[11px] font-semibold text-bank-fa">call-out</span>
+                )}
+                {prize && (
+                  <span className="inline-flex items-center gap-1 text-[12px] text-bank-gold-tx">
+                    <Gift size={11} /> {prize}
+                  </span>
+                )}
+                <span className="text-[12px] text-bank-fa tabular-nums ml-auto">{fmtDay(r.end)}</span>
+              </div>
+            )
+          })}
+        </div>
+        {visible.length > 10 && (
+          <button onClick={() => setAll(v => !v)}
+            className="mt-2 text-[12px] font-semibold text-bank-gold-tx hover:underline">
+            {all ? 'Show the last 10 only' : `Show all ${visible.length}`}
+          </button>
+        )}
+      </div>
+    </Card>
+  )
+}
+
 function ExclusionNote({ comp, deals, profileId }) {
   const [open, setOpen] = useState(false)
   const facts = useMemo(() => exclusionFacts(comp), [comp])
@@ -1755,6 +1908,7 @@ export default function Competitions() {
 
   const ghostIds = useMemo(() => new Set(users.filter(u => u.ghost).map(u => u.id)), [users])
 
+
   // Render the hidden export card for `comp`, let it paint, then run `fn` on the
   // node (snapshot to PNG / blob). Always tears the node back down afterward.
   async function withExportNode(comp, fn) {
@@ -1838,6 +1992,22 @@ export default function Competitions() {
     heads: headIdSet(users),
     changesByProfile: buildChangesByProfile(teamChanges),
   }), [users, teamChanges])
+
+  // ── The winning moment (7h), part one: what was won in the last week.
+  // Windowed with `sinceISO` so this costs one standings build per race that
+  // ACTUALLY ended recently — the Hall of Fame's unbounded pass stays on the
+  // Records tab, where it only mounts when you open it.
+  //
+  // ABOVE every early return on purpose: a useMemo after `if (loading)` is
+  // React error #310, which the ErrorBoundary swallows into "Something broke
+  // on this page" with no pageerror for a probe to catch.
+  const justWon = useMemo(() => {
+    const today = todayISO()
+    const races = wonRaces(comps, deals, users, { teamCtx, leads }, today, shiftDay(today, -7))
+    // A ghost's win is hidden WHOLE rather than handed to the runner-up.
+    const vis = isAdmin ? races : races.filter(r => !r.winner.entries.some(e => ghostIds.has(e.id)))
+    return recentWins(vis, today, 7)
+  }, [comps, deals, users, leads, teamCtx, isAdmin, ghostIds])
 
   // Live contests get their own tab; finished ones theirs.
   const liveComps = useMemo(() => sorted.filter(c => competitionStatus(c, todayISO()) !== 'ended'), [sorted])
@@ -1998,7 +2168,15 @@ export default function Competitions() {
       {loading ? (
         <LoadingBlock text="Loading competitions…" />
       ) : tab === 'records' ? (
-        <RecordBook deals={deals} users={users} isAdmin={isAdmin} dataStartDate={dataStartDate} teamCtx={teamCtx} />
+        <>
+          <RecordBook deals={deals} users={users} isAdmin={isAdmin} dataStartDate={dataStartDate} teamCtx={teamCtx} />
+          {/* RECORDED (7h). A separate card rather than a section of the Record
+              Book: that card's two copy buttons snapshot their own subtree, and
+              folding this in would photograph contest history into a records
+              slide nobody asked for. */}
+          <HallOfFame comps={comps} deals={deals} users={users} leads={leads}
+            isAdmin={isAdmin} ghostIds={ghostIds} teamCtx={teamCtx} />
+        </>
       ) : tab === 'past' ? (
         pastComps.length === 0 ? (
           <Card padded={false}><EmptyBlock className="py-10">No finished competitions yet.</EmptyBlock></Card>
@@ -2015,13 +2193,23 @@ export default function Competitions() {
           </div>
         )
       ) : liveComps.length === 0 ? (
-        <Card padded={false}><EmptyBlock className="py-10">
-          {sorted.length === 0
-            ? <>No competitions yet.{canManage ? ' Click “New” to start one.' : ' Check back soon!'}</>
-            : <>No live competitions right now.{canManage ? ' Click “New” to start one.' : ''}</>}
-        </EmptyBlock></Card>
+        <>
+          {/* The winner still gets announced when nothing is live — that IS
+              the case: the contest that just ended is exactly the one whose
+              winner has not been announced yet. */}
+          <WinnerBanner races={justWon} />
+          <Card padded={false}><EmptyBlock className="py-10">
+            {sorted.length === 0
+              ? <>No competitions yet.{canManage ? ' Click “New” to start one.' : ' Check back soon!'}</>
+              : <>No live competitions right now.{canManage ? ' Click “New” to start one.' : ''}</>}
+          </EmptyBlock></Card>
+        </>
       ) : (
         <>
+          {/* WHO JUST WON, at the very top (7h). Above Your spot because it is
+              news about someone else; your own standing is below it. */}
+          <WinnerBanner races={justWon} />
+
           {/* Where am I — above the boards, so nobody has to hunt for their
               own name on every contest. */}
           <YourSpot comps={liveComps} deals={deals} users={users} profile={profile} leads={leads}

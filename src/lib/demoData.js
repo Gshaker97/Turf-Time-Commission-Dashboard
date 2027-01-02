@@ -1,6 +1,6 @@
 // Demo data — mirrors the Turf Time roster in supabase/migrations/003_seed.sql.
 // Used only when no Supabase env vars are set (local/offline preview).
-import { startOfWeek, subWeeks, format, startOfMonth, endOfMonth } from 'date-fns'
+import { startOfWeek, subWeeks, format, startOfMonth, endOfMonth, subMonths, addDays } from 'date-fns'
 
 const CO = 'Turf Time'
 
@@ -242,7 +242,38 @@ export const DEMO_COMPETITIONS = (() => {
   const now = new Date()
   const start = format(startOfMonth(now), 'yyyy-MM-dd')
   const end   = format(endOfMonth(now),   'yyyy-MM-dd')
+  // Two FINISHED contests, so the winning moment (7h) is exercisable without a
+  // database: one that ended in the last week (the announcement at the top of
+  // the page) and one older call-out (Hall of Fame only — which is also what
+  // proves the 7-day window actually narrows). Dated relative to today like
+  // every other demo date, so they never go stale.
+  const lastMonthEnd   = format(endOfMonth(subMonths(now, 1)), 'yyyy-MM-dd')
+  const lastMonthStart = format(startOfMonth(subMonths(now, 1)), 'yyyy-MM-dd')
+  const calloutEnd     = format(addDays(startOfMonth(subMonths(now, 1)), 17), 'yyyy-MM-dd')
   return [
+    {
+      id: 'comp-last-month',
+      name: 'December Sprint',
+      description: 'Most baseline revenue last month.',
+      rules: 'Counts deals you set or closed. Highest revenue took the prize.',
+      type: 'individual', metric: 'revenue', prize: 'Golf weekend',
+      start_date: lastMonthStart, end_date: lastMonthEnd,
+      participant_ids: ['u-mattj', 'u-johnk', 'u-bryan', 'u-jeremy', 'u-charlieh',
+                        'u-stephen', 'u-caleb', 'u-marc', 'u-codym', 'u-tylerm'],
+      manual_scores: {}, active: true, created_by: 'u-keaton',
+    },
+    {
+      id: 'comp-callout',
+      name: 'Caleb v Marc',
+      description: "Caleb called Marc out over the first half of the month.",
+      rules: 'Head to head on revenue. Loser buys lunch.',
+      type: 'squads', metric: 'revenue', prize: 'Loser buys lunch',
+      kind: 'callout', callout_state: 'active', created_by: 'u-caleb',
+      sides: [{ id: 'side-caleb', name: 'Caleb', rep_ids: ['u-caleb'], team_ids: [] },
+              { id: 'side-marc',  name: 'Marc',  rep_ids: ['u-marc'],  team_ids: [] }],
+      start_date: lastMonthStart, end_date: calloutEnd,
+      participant_ids: [], manual_scores: {}, active: true,
+    },
     {
       id: 'comp-rep-revenue',
       name: 'Top Closer — Revenue',

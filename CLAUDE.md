@@ -3208,10 +3208,11 @@ ONE change (the scorers learn to read `leads`) and four metrics fall out of it:
   reads `opts.leads` and `Competitions.jsx` fetched deals, users and team
   changes but not appointments, so every entrant scored 0 while the unit
   rendered correctly. Found in the browser, not by the unit tests, which pass
-  leads directly. It is threaded beside `teamCtx` to all SIX standings call
-  sites (the card, the export card, Your spot, the tiles, Present mode and
-  `PastCompRow`); **a new standings call site needs it too, or that surface
-  silently reads zero.** With an empty feed every entrant reads 0 rather than
+  leads directly. It is threaded beside `teamCtx` to all six standings call
+  sites IN THAT FILE (the card, the export card, Your spot, the tiles, Present
+  mode and `PastCompRow`); **a new standings call site needs it too, or that
+  surface silently reads zero** — which is exactly what had happened to the
+  SEVENTH, My Card's `myComps` in `Home.jsx`, found and fixed under 7h below. With an empty feed every entrant reads 0 rather than
   the page failing, which is what a deploy before the feed lands looks like.
 - `fmtScore` renders the new units ("4 appointments", "75%"); the target
   field in the builder names the unit it is asking for.
@@ -3394,10 +3395,140 @@ Same lesson as the `\d`-in-a-generated-script bug and the PersonPicker
 `onMouseDown` one: **check that a probe's selector matches before believing
 what it says about the code.**
 
-**Still to build from Decision 7** (none of it started): call-outs (7a),
-brackets (7b), the builder rework (7c), Exclusions (7d), the four
-appointment-side metrics (7e), prizes by place (7f), the winning moment and
-Hall of Fame (7h), milestone moments (7i), and clubs absorbing a prize (7j).
+## The winning moment (Decision 7h, Jan 2027)
+
+Keaton's SECOND complaint about this page, and the reason it is worth more than
+it looks: **"When someone wins nothing happens other than we can see it."** A
+contest that ends and vanishes is worth less than one that adds to something you
+keep, so this is three surfaces reading ONE engine — announced, kept, recorded.
+
+- **A RACE IS THE UNIT THAT GETS WON**, and `compRaces` decides what one is: a
+  finished ROUND when a contest has rounds, else the finished contest itself.
+  038 calls a round "a fresh race with its own prize" and the card defaults to
+  the active round, so on a contest split into weeks the rounds ARE the races;
+  counting the overall board as well would credit a dominant rep twice for the
+  same period. **A LIVE contest can have finished rounds, and those are
+  already wins** — which is what makes this work for the weekly contests
+  Keaton actually runs.
+- **ONE ENTRANT CANNOT WIN, so an `org` contest has no winner anywhere.** Its
+  moment is the bar filling, which its own card already shows. Giving it one
+  would also hand EVERY rep a win, since `myEntryMatcher` matches everyone on
+  an org contest by design.
+- **ON A TARGET OR A LADDER, WINNING MEANS THE GOAL WAS MET.** A contest whose
+  prize was for reaching $500k and whose best was $120k was not won by whoever
+  came closest — it ended unachieved, and recording it would put a prize nobody
+  earned in the Hall of Fame. A race has no such test; its winner is the top.
+- **A TIE IS SHARED, NOT BROKEN.** `competitionStandings` numbers rows 1..n for
+  display and sorts equal scores in entrant order, so `standings[0]` among
+  equals is whoever happens to sit first in `participant_ids`. Deals,
+  appointments and rate contests tie constantly (3 each, 100% each) — ties were
+  rare when every contest was revenue and are not rare since 7e — so a tie
+  names both and both are credited.
+- **A GHOST'S WIN IS HIDDEN WHOLE, NEVER REASSIGNED.** Standings here are built
+  with NO `hiddenIds`: dropping their row renumbers the board and would
+  announce the RUNNER-UP as the winner. Suppression happens after, by hiding
+  that race from a non-admin. A gap is what ghosting means; promoting second
+  place is a lie. (This is deliberately unlike `records.js`, where the
+  next-best non-ghost genuinely does hold the record — a record is a high-water
+  mark, a win is a fact about one race.)
+- **THE WINS BOARD IS A BOARD OF PEOPLE** (`entrantMembers`, exported for this).
+  A team or a 3v3 side win is credited to its MEMBERS, because `sides[].id` is
+  generated per contest — "Red Team" in two contests is two different ids, so a
+  tally keyed on it could never add up. It is also what makes Keaton's own
+  example ("4 contests won · last: 3 v 3 Call-out") mean anything on a person's
+  card. A team win therefore credits every member, which is how team sports
+  work.
+- **Call-out wins are counted SEPARATELY and NOT policed.** If reps create
+  their own challenges, someone can farm wins by calling out the same weak rep
+  repeatedly; the approval gate blocks the extreme case, and the board simply
+  states that a win you set up yourself is not the same as one you were put in.
+  With 069's `kind` column absent, nothing reads as a call-out and the tally is
+  0 — it degrades to silence, not to an error.
+
+**Surfaces.**
+1. **Announced** — `WinnerBanner` at the very top of the Live tab for a week:
+   who, their score, the prize. **It renders even when NOTHING is live**, which
+   is the case it exists for — the contest that just ended is exactly the one
+   whose winner has not been announced, and that tab would otherwise read "no
+   live competitions" on the very day someone won. **NOT dismissible**, unlike
+   the Dashboard's record banners: those were an alert about a problem and
+   Keaton killed them twice, whereas recognition only works if other people see
+   it, and this expires by itself in seven days so it can never become a
+   fixture.
+2. **Kept** — a gold row in My Card's "Your best ever" card. That card now also
+   renders for a win with no deal bests, since an appointment contest can be
+   won with none. The tally is **LIFETIME and deliberately unwindowed**: one
+   labelled "contests won" that quietly meant "this year" is the silent cap
+   this project has a rule against. Cost is one standings build per finished
+   race; if that ever bites, cache the races — do not shrink the label.
+3. **Recorded** — `HallOfFame` in the Records tab: a most-wins board plus every
+   win with its prize. **It computes INSIDE the component on purpose** —
+   `wonRaces` with no `sinceISO` is one standings build per finished race, and
+   a year of weekly rounds is 52 of them, so mounting only on that tab is what
+   keeps the cost off the Live tab (where the banner asks for a week via
+   `sinceISO`). A separate card from the Record Book because that card's two
+   copy buttons snapshot their own subtree, and folding this in would
+   photograph contest history into a records slide nobody asked for.
+
+**Two pre-existing My Card bugs were fixed here, both in the file this touched,
+and the first one is documented in this file as already fixed:**
+- **My Card rolled its OWN "is this row mine" matcher.** `myEntryMatcher`'s own
+  comment says it is "what puts the contest on every rep's Your spot strip AND
+  My Card" — and My Card never called it. Its copy matched neither a **SQUAD**
+  side (so a rep in a grouped-teams contest was told they were not in it) nor
+  an **ORG** goal (which every rep is in by definition, so **the company goal
+  appeared on nobody's card at all** — a regression against the org-goal
+  decision). Pinned as a RULE guard rather than a value test, because demo mode
+  has no live org or squad contest to drive in a browser and the engine's own
+  behaviour is already pinned; what was missing was the CALL.
+- **My Card never passed `leads`**, so an appointment contest (7e) read 0 for
+  everyone there while reading correctly on the Competitions page — the same
+  one-missed-call-site bug 7e hit on that page. **My Card is a SEVENTH
+  standings call site in a different file**; the note under 7e says "all SIX"
+  and meant six in `Competitions.jsx`.
+
+**THE PERMISSIONS HARNESS NOW OPENS THE RECORDS TAB**, for the same reason it
+learned to expand a rep on `/team`: the Hall of Fame only MOUNTS there, and a
+fresh browser always opens on Live, so a snapshot of the default tab could not
+see it. **Mutation-proven, both directions**: an `Override $1,234.00` planted
+inside the Hall of Fame is CAUGHT with the tab click and completely INVISIBLE
+without it. The entry merges both tabs (counts add, booleans OR, link lists
+union) so one key answers for both. Any future page that hides content behind a
+tab or a drawer needs the same treatment.
+
+- 19 engine assertions (`test/comp-wins.test.mjs`), each paired with a control,
+  mutation-checked TEN ways: letting an org contest be won, a target won by
+  whoever came closest, a broken tie, crediting a side id instead of its
+  people, dropping the separate call-out tally, a ghost on a non-admin's board,
+  an unfinished round counting as won, the overall board counting as a second
+  win alongside its rounds, My Card rolling its own matcher again, and My Card
+  dropping the appointment feed — each fail named tests.
+- 24 browser assertions: the banner names winner/score/prize and sits above
+  Your spot, the older call-out is withheld from it while appearing in the Hall
+  of Fame (which is what proves the 7-day window narrows), the board credits
+  the PERSON for a side win, a rep's card reads "2 contests won · last: …", a
+  rep who has won nothing gets NO row while their best-ever card still renders,
+  and nothing clips at 390/768/1280/1440.
+- **Demo mode seeds two FINISHED contests** (a December race that ended inside
+  the announcement window, and an older 1v1 call-out), dated relative to today
+  like every other demo date. Without them both new surfaces render empty and
+  **every browser assertion would have passed vacuously** — the four existing
+  demo contests are all live.
+- Two probe faults, both reading as code faults: `/login` REDIRECTS AWAY when a
+  session exists, so re-logging-in as a second user silently timed out waiting
+  for the email field (clear storage first); and `YourSpot` renders NOTHING for
+  an admin with no deals, so an "is the banner above Your spot" check run as
+  the admin passed on its own null branch. **Check a probe's fixture is the one
+  you meant before believing what it says.**
+- The step-8 guard on `Home.jsx` failed HONESTLY and its fixture was
+  regenerated only after proving the delta mechanically: the 12 write-bearing
+  lines are byte-identical (none added, none removed) and all five named
+  writers survive — +27/-5 lines, all reads and comments.
+
+**Still to build from Decision 7**: call-outs (7a), brackets (7b), prizes by
+place (7f), milestone moments (7i), and clubs absorbing a prize (7j). Shipped:
+the builder rework (7c), Exclusions (7d), the appointment metrics (7e), the
+tiles (7g) and the winning moment (7h).
 
 ## Admin is a TAB for admins (Jan 2027) — reversing part of Decision 1
 

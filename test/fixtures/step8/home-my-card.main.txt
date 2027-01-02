@@ -1,4 +1,7 @@
 const money = (n) => "$" + Math.round(Number(n) || 0).toLocaleString("en-US");
+// A plain `date` column as a day. NOON, not midnight: `new Date("2027-01-31")`
+// is UTC midnight and prints as the 30th in Arizona.
+const fmtDay = (d) => d ? dfFormat(new Date(d + "T12:00:00"), "MMM d") : "";
 const SELLER = (u) => ["rep", "manager", "director", "vp"].includes(u.role);
 // A rate over 100% measures the gap between two systems (appointments come
 // from RepCard, deals from the site), not performance — so it reads blank.
@@ -261,16 +264,37 @@ export default function Home() {
     return comps
       .filter(c => competitionStatus(c, todayISO) === "active")
       .map(c => {
-        const standings = competitionStandings(c, allDeals, users, { hiddenIds, teamCtx });
-        const mine = standings.find(e => e.id === me
-          || (c.type === "team" && e.id === viewUser?.manager_id)
-          || (c.type === "team_avg" && e.id === myTeamKey && !(c.excluded_ids || []).includes(me)));
+        // `leads` is what an APPOINTMENT contest (7e) scores from. Without it
+        // every entrant read 0 here while the Competitions page read correctly
+        // — the same one-missed-call-site bug 7e hit on that page.
+        const standings = competitionStandings(c, allDeals, users, { hiddenIds, teamCtx, leads });
+        // THE ONE RULE for "is this row mine" (myEntryMatcher). This page had
+        // its own copy, which matched neither a SQUAD side — so a rep in a
+        // grouped-teams contest was told they were not in it — nor an ORG
+        // goal, which every rep is in by definition, so the company goal never
+        // appeared on anyone's card at all.
+        const mine = standings.find(myEntryMatcher(c, me, myTeamKey, viewUser?.manager_id ?? null));
         if (!mine) return null;
         const ahead = mine.rank > 1 ? standings[mine.rank - 2] : null;
         return { comp: c, mine, count: standings.length, leader: standings[0], ahead, gap: ahead ? ahead.score - mine.score : 0 };
       })
       .filter(Boolean);
-  }, [comps, allDeals, users, me, viewUser, isAdmin, ghostIds, teamCtx, todayISO]);
+  }, [comps, allDeals, users, leads, me, viewUser, isAdmin, ghostIds, teamCtx, todayISO]);
+
+  // ── KEPT (Decision 7h): the lifetime tally on the winner's own card.
+  // "The tally is what makes winning cumulative; a contest that ends and
+  // vanishes is worth less than one that adds to something you keep."
+  //
+  // A win by a TEAM or a 3v3 SIDE counts for the person — `entrantMembers`
+  // credits the people, which is why "3 v 3 Call-out" belongs on this row at
+  // all. It is a LIFETIME figure, deliberately unwindowed: a tally labelled
+  // "contests won" that quietly meant "this year" is the silent cap this
+  // project has a rule against. Cost is one standings build per finished race;
+  // if that ever bites, cache the races — do not shrink the label's meaning.
+  const myWins = useMemo(() => {
+    if (!me) return { wins: 0, callouts: 0, last: null };
+    return winsFor(wonRaces(comps, allDeals, users, { teamCtx, leads }, todayISO), me);
+  }, [comps, allDeals, users, leads, teamCtx, me, todayISO]);
 
   // Tap-to-view breakdown for a stat.
   const [drill, setDrill] = useState(null);

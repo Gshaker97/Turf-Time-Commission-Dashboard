@@ -958,10 +958,15 @@ function apptContext(comp, deals, users, opts) {
   }
 }
 
-// Which people an entrant is. Each branch mirrors that type's DEAL scorer, so
+// Which people an entrant IS. Each branch mirrors that type's DEAL scorer, so
 // an appointment contest groups people the same way a deal contest does — the
 // legacy `team` type by raw manager_id, a squad by `personInSide`.
-function apptMembers(entrant, comp, users, teamCtx) {
+//
+// Exported because the WIN tally (7h) needs the same answer: a 3v3 call-out is
+// won by three people, and crediting the side's id instead would accumulate
+// nothing — `sides[].id` is generated per contest, so "Red Team" in two
+// contests is two different ids and a board keyed on it could never add up.
+export function entrantMembers(entrant, comp, users, teamCtx) {
   if (comp.type === 'org') return users.map(u => u.id)
   if (comp.type === 'team' || comp.type === 'team_avg')
     return [entrant.id, ...users.filter(u => u.manager_id === entrant.id).map(u => u.id)]
@@ -974,7 +979,7 @@ function apptMembers(entrant, comp, users, teamCtx) {
 
 function apptScore(entrant, comp, ctx, users, deals) {
   const { spec, byRep } = ctx
-  const ids = apptMembers(entrant, comp, users, ctx.teamCtx)
+  const ids = entrantMembers(entrant, comp, users, ctx.teamCtx)
   let count = 0, num = 0, den = 0
   for (const id of ids) {
     const r = byRep.get(id)
@@ -1203,4 +1208,159 @@ export function myEntryMatcher(comp, profileId, myTeamKey = null, managerId = nu
     }
     return false
   }
+}
+
+// ── Who WON (Decision 7h) ─────────────────────────────────────────────────
+// Keaton's second complaint about this page: "When someone wins nothing
+// happens other than we can see it." Three surfaces read this engine — the
+// announcement at the top of the page, the row on the winner's own card, and
+// the Hall of Fame in Records — so all three are one definition of winning.
+//
+// A RACE IS THE UNIT THAT GETS WON, and a race is a finished ROUND when a
+// contest has rounds, else the finished contest itself. 038 calls a round "a
+// fresh race with its own prize" and the card defaults to the active round, so
+// on a contest split into weeks the rounds ARE the races. Counting the overall
+// board as well would credit a dominant rep twice for the same period.
+//
+// A LIVE contest can have finished rounds, and those are wins — which is what
+// makes this work for the weekly contests Keaton actually runs.
+export function compRaces(comp, todayISO, sinceISO = null) {
+  // ONE ENTRANT CANNOT WIN. An org contest is the whole company working toward
+  // one number; its moment is the bar filling, which its own card already
+  // shows. Giving it a "winner" would also hand every rep a win, since
+  // `myEntryMatcher` matches everyone on an org contest by design.
+  if (!comp || isOrgGoal(comp) || !todayISO) return []
+  const recent = (end) => !sinceISO || (end && end >= sinceISO)
+  const rounds = compRounds(comp)
+  if (rounds.length) {
+    return rounds
+      .filter(r => todayISO > r.end && recent(r.end))
+      .map(r => ({
+        key: `${comp.id}:${r.id}`, comp, round: r, end: r.end,
+        name: comp.name, raceName: r.name || 'Round', prize: r.prize || comp.prize || '',
+      }))
+  }
+  if (competitionStatus(comp, todayISO) !== 'ended') return []
+  // A contest switched off early has no end date to sit in the recent window —
+  // it still belongs in the Hall of Fame, it just cannot be dated.
+  if (!recent(comp.end_date)) return []
+  return [{ key: String(comp.id), comp, round: null, end: comp.end_date || '',
+            name: comp.name, raceName: '', prize: comp.prize || '' }]
+}
+
+// The winner(s) of one race, or null when nobody won it.
+//
+// `opts` must NOT carry `hiddenIds`: a winner is a fact about one entrant, and
+// dropping a ghost's row would renumber the board and announce the RUNNER-UP as
+// the winner. Ghost suppression happens after, by hiding the whole race from a
+// non-admin — a gap is what ghosting means; promoting second place is a lie.
+export function raceWinner(race, deals = [], users = [], opts = {}) {
+  if (!race) return null
+  const { comp, round } = race
+  const standings = round
+    ? roundStandings(comp, round, deals, users, opts)
+    : competitionStandings(comp, deals, users, opts)
+  const members = (entries) => [...new Set(
+    entries.flatMap(e => entrantMembers(e, comp, users, opts.teamCtx)))]
+  // An admin naming a round's winner overrides the scores outright (038) —
+  // that is what the select on the card is for.
+  if (round?.winner_id) {
+    const w = standings.find(e => e.id === round.winner_id)
+    const entries = w ? [w] : [{ id: round.winner_id, name: '—', score: 0 }]
+    return { entries, score: w?.score ?? 0, tied: false, overridden: true,
+             memberIds: w ? members([w]) : [round.winner_id] }
+  }
+  const top = standings[0]
+  if (!top || !(top.score > 0)) return null
+  // ON A TARGET OR A LADDER, WINNING MEANS THE GOAL WAS MET. A contest whose
+  // prize was for reaching $500k and whose best was $120k was not won by the
+  // person who came closest — it ended unachieved, and recording a win for it
+  // would put a prize nobody earned in the Hall of Fame.
+  if ((comp.goal_mode === 'target' || isLocker(comp)) && !top.earned) return null
+  // A TIE IS SHARED, NOT BROKEN. `competitionStandings` numbers rows 1..n for
+  // display and sorts equal scores in entrant order, so `standings[0]` among
+  // equals is arbitrary. Deals, appointments and rate contests tie constantly
+  // (3 each, 100% each), so picking one would crown whoever happens to sit
+  // first in `participant_ids`.
+  const entries = standings.filter(e => e.score === top.score)
+  return { entries, score: top.score, tied: entries.length > 1, overridden: false,
+           memberIds: members(entries) }
+}
+
+// Every race that has been WON, newest first. One standings build per race, so
+// pass `sinceISO` when you only need the recent ones — a year-long contest
+// auto-split into weeks is 52 races, and the announcement needs 7 days of them.
+export function wonRaces(comps = [], deals = [], users = [], opts = {}, todayISO = null, sinceISO = null) {
+  if (!todayISO) return []
+  const out = []
+  for (const comp of comps) {
+    for (const race of compRaces(comp, todayISO, sinceISO)) {
+      const winner = raceWinner(race, deals, users, opts)
+      if (winner) out.push({ ...race, winner })
+    }
+  }
+  return out.sort((a, b) => String(b.end).localeCompare(String(a.end)))
+}
+
+// Races won in the last `days` — the announcement at the top of the page.
+export function recentWins(races = [], todayISO = null, days = 7) {
+  if (!todayISO) return []
+  const since = shiftDay(todayISO, -Math.abs(Number(days) || 7))
+  return races.filter(r => r.end && r.end >= since && r.end <= todayISO)
+}
+
+// THE WINS BOARD IS A BOARD OF PEOPLE. A team or a side win is credited to its
+// members (see `entrantMembers`), so a 3v3 call-out gives three reps a win each
+// and the tally actually accumulates across contests.
+//
+// Call-out wins are counted SEPARATELY and not policed: if reps set up their
+// own challenges, someone can farm wins by calling out the same weak rep over
+// and over. The approval gate blocks the extreme case; the board just states
+// that a win you set up yourself is not the same as one you were put in.
+export function winsBoard(races = [], users = [], opts = {}) {
+  const hidden = opts.hiddenIds
+  const byId = new Map()
+  for (const r of races) {
+    const isCallout = r.comp?.kind === 'callout'
+    for (const id of r.winner.memberIds) {
+      if (hidden?.has?.(id)) continue
+      let row = byId.get(id)
+      if (!row) {
+        row = { id, name: users.find(u => u.id === id)?.name ?? '—',
+                wins: 0, callouts: 0, last: null }
+        byId.set(id, row)
+      }
+      row.wins++
+      if (isCallout) row.callouts++
+      // `races` is newest-first, so the first one seen is the latest.
+      if (!row.last) row.last = r
+    }
+  }
+  return [...byId.values()].sort((a, b) => b.wins - a.wins || a.name.localeCompare(b.name))
+}
+
+// One person's wins — the "Kept" row on My Card.
+export function winsFor(races = [], profileId) {
+  if (!profileId) return { wins: 0, callouts: 0, last: null }
+  const mine = races.filter(r => r.winner.memberIds.includes(profileId))
+  return {
+    wins: mine.length,
+    callouts: mine.filter(r => r.comp?.kind === 'callout').length,
+    last: mine[0] || null,
+  }
+}
+
+// What a won race is called, where the name travels away from its own card.
+// A round needs its contest's name beside it ("January Push — Week 2"), a
+// whole contest does not.
+export const raceLabel = (race) =>
+  race?.raceName ? `${race.name} — ${race.raceName}` : (race?.name || '')
+
+// Who the winner is, in words. A tie names both rather than picking one.
+export function winnerNames(winner) {
+  if (!winner?.entries?.length) return ''
+  const names = winner.entries.map(e => e.name)
+  if (names.length === 1) return names[0]
+  if (names.length === 2) return `${names[0]} & ${names[1]}`
+  return `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`
 }
