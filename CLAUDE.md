@@ -1344,6 +1344,57 @@ four-places-to-change note under the sync.
   row below as a threat ("1 sale behind you"); the first version said "they are
   up on prizes" about someone you are TIED with.
 
+### The club hero at laptop width (Decision 8, Jan 2027)
+
+The last Decision 8 item. Per the design: *"The clubs become a hero with the
+ladder laid out left to right — seven rungs, the cleared ones ticked, the
+current one ringed, the prize-bearing ones flagged with their icon. That is the
+one thing a phone cannot draw, and it lets a rep read their whole year in a
+line."*
+
+- **IT READS SMALLEST-FIRST, WHICH IS THE OPPOSITE OF THE LIST BELOW IT, AND
+  BOTH ARE DELIBERATE.** Vertically the big prizes go on top, per Keaton's call
+  on the locker ("smaller prizes on bottom and they scroll up to see the bigger
+  items"); horizontally, left-to-right IS the climb, so the top of the ladder
+  belongs on the right. `clubLadderView` returns biggest-first, so the rail
+  reverses it. **Do not "fix" one to match the other** — pinned, and
+  mutation-checked by making the rail read biggest-first.
+- **THREE STATES, THREE SHAPES — not three shades of one.** Cleared is FILLED
+  and ticked; the rung being chased is a 3px ring over a gold wash; a rung that
+  merely pays is a 1px outline. The first version gave the last two the SAME
+  2px gold border, so "you're chasing this" and "this one pays" rendered
+  identically — the hue-alone failure the gold seal had to learn, one card
+  over. Caught by measuring the pips, not by looking (`0px/gold` ·
+  `3px/gold-wash` · `1px/transparent`).
+- **The connector sits UNDER the pips, not between them**, so each rung keeps a
+  fixed-width column and the names below line up. A bar drawn between pips
+  makes every column a different size.
+- **Contest tiles go THREE across at `lg`, not four.** Four at 1024 leaves each
+  tile ~240px, which is where the prize line and the date badge start competing
+  for one row; three gives ~330px (measured 435px at 1440).
+- **The call-out inbox becomes one bar with its buttons inline at `xl`** — one
+  short question does not need three stacked rows.
+- **NO PHOTO WAS ADDED, and that is a deliberate omission.** The design also
+  said "the photo sits to the left of it rather than banding across the top".
+  Clubs have no photo: 7j added only `prize` (a string) to an `app_settings`
+  ladder row, and 067's photos belong to prize-LOCKER tiers. Inventing one
+  would need an editor, a size cap and a place to put ~8KB per rung, none of
+  which was asked for. Say so rather than quietly shipping a gap.
+- `xl` (1280), not `lg`, and additive: below it the tile is exactly what it
+  was — rail absent, vertical list intact. Seven rungs across a 390px screen is
+  the failure that guards against.
+- 6 of the 20 assertions in `test/comp-builder-rail.test.mjs` cover this, plus
+  30 browser assertions at 390 / 768 / 1024 / 1280 / 1440 / 1920 — the rungs on
+  one row, left-to-right **measured by `getBoundingClientRect`**, smallest-first
+  by their amounts, the tick only on a cleared rung, three distinct pip states,
+  and nothing clipped anywhere. Mutation-checked four ways.
+- **Two probe faults, both of which read as code faults.** `li.querySelector('svg')`
+  also catches the **Gift icon** on a prize-bearing rung, so the first run
+  reported every rung as ticked — the tick lives inside the PIP. And the JSX
+  comment placed as the first thing inside `callouts.map(c => ( … ))` is a
+  parse error for the same reason it is inside `{cond && ( … )}`: two
+  expressions. **Put the comment above the map.**
+
 ### Roster changes reach live competitions (`src/utils/compRoster.js`)
 
 Per Keaton: "if a rep is deactivated, they should be removed from any

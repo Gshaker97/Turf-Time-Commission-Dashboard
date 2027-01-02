@@ -1321,9 +1321,58 @@ function ClubsTile({ ladder, rows, me, open, onOpen }) {
       </button>
 
       {open && (
-        <div className="px-4 py-3.5 space-y-1.5">
-          {/* BIGGEST-FIRST, per Keaton's call on the locker: "smaller prizes on
-              bottom and they scroll up to see the bigger items." */}
+        <div className="px-4 py-3.5">
+          {/* ── THE WHOLE YEAR IN A LINE (Decision 8) ────────────────────────
+              At laptop width the ladder runs LEFT TO RIGHT, which is the one
+              thing a phone cannot draw. Cleared rungs are ticked, the one they
+              are chasing is ringed, and a rung that pays carries the gift icon.
+
+              IT READS SMALLEST-FIRST, WHICH IS THE OPPOSITE OF THE LIST BELOW,
+              AND BOTH ARE DELIBERATE. Vertically the big prizes go on top, per
+              Keaton's call on the locker ("smaller prizes on bottom and they
+              scroll up to see the bigger items"); horizontally left-to-right
+              IS the climb, so the top of the ladder belongs on the right. Do
+              not "fix" one to match the other. */}
+          <ol className="hidden xl:flex items-stretch gap-1.5 mb-3" aria-label="Club ladder">
+            {[...view].reverse().map(r => (
+              <li key={r.at} className="flex-1 min-w-0 text-center">
+                <div className="flex items-center justify-center h-6">
+                  {/* THREE STATES, THREE SHAPES — not three shades. Cleared is
+                      FILLED and ticked; the one being chased is a thick ring
+                      over a gold wash; a rung that merely pays is a thin
+                      outline. A 2px gold border meant BOTH of the last two,
+                      which is the hue-alone failure the gold seal had to
+                      learn, one card over. */}
+                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full flex-shrink-0"
+                    style={r.cleared
+                      ? { background: 'var(--gold)', color: 'var(--bg)' }
+                      : r.isNext
+                      ? { ...GOLD_WASH, border: '3px solid var(--gold)' }
+                      : { border: `1px solid ${r.prize ? 'var(--gold)' : 'var(--line)'}`, opacity: r.prize ? 1 : 0.55 }}>
+                    {r.cleared && <Check size={13} strokeWidth={3} aria-hidden="true" />}
+                  </span>
+                </div>
+                {/* The connector sits UNDER the pips rather than between them,
+                    so a rung's own column keeps a fixed width and the names
+                    below line up — a bar drawn between pips makes every column
+                    a different size. */}
+                <div className="h-[3px] mt-1 rounded-full"
+                  style={{ background: r.cleared ? 'var(--gold)' : 'var(--line)' }} />
+                <p className={`mt-1.5 text-[13px] font-semibold truncate ${r.cleared ? 'text-bank-gold-tx' : r.isNext ? 'text-bank-tx' : 'text-bank-mu'}`}
+                  title={r.name}>{r.name}</p>
+                <p className="text-[13px] text-bank-fa tabular-nums">{fmt(r.at)}</p>
+                {r.prize && (
+                  <p className="text-[13px] text-bank-gold-tx flex items-center justify-center gap-1 min-w-0" title={r.prize}>
+                    <Gift size={11} className="flex-shrink-0" aria-hidden="true" /><span className="truncate">{r.prize}</span>
+                  </p>
+                )}
+                <p className="text-[13px] text-bank-mu tabular-nums">{reached(r.at)} in</p>
+              </li>
+            ))}
+          </ol>
+
+          {/* The phone shape, unchanged — BIGGEST-FIRST, per Keaton. */}
+          <div className="space-y-1.5 xl:hidden">
           {view.map(r => (
             <div key={r.at} className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 py-1.5 border-t border-bank-line first:border-t-0 first:pt-0">
               {/* An OUTLINED pip marks a rung that pays; a filled one is
@@ -1351,6 +1400,7 @@ function ClubsTile({ ladder, rows, me, open, onOpen }) {
               </span>
             </div>
           ))}
+          </div>
           <p className="text-[13px] text-bank-fa pt-1.5">
             Counted on revenue sold this year. You keep a club once you reach it — nobody is pushed out by
             someone overtaking them, and everyone who reaches a prize rung earns it.
@@ -1370,8 +1420,12 @@ function CalloutInbox({ callouts, users, onRespond, busyId }) {
   const nameOf = (id) => users.find(u => u.id === id)?.name || 'Someone'
   return (
     <div className="space-y-2 mb-3">
+      {/* ONE BAR WITH ITS BUTTONS INLINE at laptop width (Decision 8) — a
+          call-out waiting on you is one short question, and three stacked rows
+          for it is the vertical budget this pass exists to give back. */}
       {callouts.map(c => (
-        <div key={c.id} className="px-3.5 py-3 rounded-xl" style={GOLD_WASH}>
+        <div key={c.id} className="px-3.5 py-3 rounded-xl xl:flex xl:items-center xl:gap-3" style={GOLD_WASH}>
+          <div className="xl:flex-1 xl:min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Swords size={15} className="text-bank-gold-tx flex-shrink-0" />
             <span className="text-[14px] font-bold text-bank-tx">
@@ -1387,7 +1441,8 @@ function CalloutInbox({ callouts, users, onRespond, busyId }) {
               <Gift size={12} /> {c.prize}
             </p>
           )}
-          <div className="flex gap-2 mt-2.5">
+          </div>
+          <div className="flex gap-2 mt-2.5 xl:mt-0 xl:flex-shrink-0">
             <PrimaryButton onClick={() => onRespond(c, true)} disabled={busyId === c.id}
               className="px-3 py-2 min-h-[44px] md:min-h-0">
               <Check size={14} /> I'm in
@@ -2626,7 +2681,11 @@ export default function Competitions() {
               contest went full width — which is exactly what opening a tile
               now does, remembered in the same per-browser key, so nothing that
               behaviour offered is lost. */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* THREE ACROSS, NOT FOUR (Decision 8) — four at 1024 leaves each
+              tile ~240px, which is where the prize line and the date badge
+              start competing for the same row. Three gives it ~330px and the
+              photo a real height. */}
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
             {liveComps.map(comp => (
               <CompTile key={comp.id} comp={comp}
                 standings={tileData.get(comp.id)?.standings || []}

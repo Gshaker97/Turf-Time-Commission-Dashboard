@@ -190,3 +190,58 @@ test('the preview states the EXCLUSIONS a rep will be held to', () => {
   assert.match(modal, /exclusionFacts\(comp\)/, 'the preview calls it on the contest being built')
   assert.match(modal, /facts\.map\(/, 'and renders what it returns')
 })
+
+// ── THE CLUB LADDER RUNS LEFT TO RIGHT AT LAPTOP WIDTH (Decision 8) ──────
+
+test('the horizontal ladder reads SMALLEST-first, the list BIGGEST-first', () => {
+  // Both are deliberate and they are OPPOSITE. Vertically the big prizes go on
+  // top, per Keaton's call on the locker ("smaller prizes on bottom and they
+  // scroll up to see the bigger items"); horizontally left-to-right IS the
+  // climb, so the top of the ladder belongs on the right. The engine view is
+  // biggest-first, so the rail has to reverse it — and a future reader has to
+  // see that is on purpose before "fixing" one to match the other.
+  const comps = readFileSync(new URL('../src/pages/Competitions.jsx', import.meta.url), 'utf8')
+  assert.match(comps, /\[\.\.\.view\]\.reverse\(\)/, 'the rail reverses the biggest-first view')
+  assert.match(comps, /hidden xl:flex[\s\S]{0,400}\[\.\.\.view\]\.reverse\(\)/,
+    'and it is the xl-only rail that does it, not the list')
+  assert.match(comps, /space-y-1\.5 xl:hidden/, 'the phone list survives unchanged')
+})
+
+test('a cleared rung is TICKED, the next one RINGED — never hue alone', () => {
+  // The rule the gold seal had to learn: fill and shape, so it survives a
+  // glance down a row of seven.
+  const comps = readFileSync(new URL('../src/pages/Competitions.jsx', import.meta.url), 'utf8')
+  const rail = comps.slice(comps.indexOf('aria-label="Club ladder"'))
+  assert.match(rail.slice(0, 1400), /r\.cleared && <Check/, 'cleared carries a tick')
+  assert.match(rail.slice(0, 1400), /r\.isNext/, 'the one being chased is marked')
+})
+
+test('contest tiles are THREE across at laptop width, not four', () => {
+  const comps = readFileSync(new URL('../src/pages/Competitions.jsx', import.meta.url), 'utf8')
+  assert.match(comps, /grid-cols-2 lg:grid-cols-3 gap-3/, 'three across')
+  assert.ok(!/grid-cols-2 lg:grid-cols-4/.test(comps), 'four is gone')
+})
+
+test('the rail has THREE pip states, not three shades of one', () => {
+  // Cleared is FILLED and ticked, the one being chased is a thick ring over a
+  // gold wash, a rung that merely pays is a thin outline. A 2px gold border
+  // meant BOTH of the last two until it was measured — the hue-alone failure
+  // the gold seal had to learn, one card over.
+  const comps = readFileSync(new URL('../src/pages/Competitions.jsx', import.meta.url), 'utf8')
+  const pip = comps.slice(comps.indexOf('aria-label="Club ladder"'))
+  const block = pip.slice(0, 1600)
+  assert.match(block, /background: 'var\(--gold\)'/, 'cleared is filled')
+  assert.match(block, /r\.isNext[\s\S]{0,120}3px solid var\(--gold\)/, 'the chased rung has its own weight')
+  assert.match(block, /1px solid \$\{r\.prize/, 'a paying rung is a thinner outline')
+})
+
+test('THE CLUB RAIL IS AN xl-ONLY ADDITION — the phone keeps its list', () => {
+  // Additive, like every Decision 8 layout: seven rungs across a 390px screen
+  // is the failure this guards. And `xl` (1280), not `lg` (1024) — every iPad
+  // meets lg in landscape.
+  const comps = readFileSync(new URL('../src/pages/Competitions.jsx', import.meta.url), 'utf8')
+  assert.match(comps, /hidden xl:flex items-stretch[^"]*" aria-label="Club ladder"/,
+    'the rail is hidden below xl')
+  assert.ok(!/hidden lg:flex[^"]*" aria-label="Club ladder"/.test(comps), 'not lg')
+  assert.match(comps, /space-y-1\.5 xl:hidden/, 'the list is hidden from xl up')
+})
