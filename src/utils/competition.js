@@ -506,6 +506,101 @@ export function exclusionFacts(comp) {
   return out
 }
 
+// ── THE BUILDER'S ANSWERS (Decision 8) ────────────────────────────────────
+// What the builder has been told so far, read back in PLAIN ENGLISH — the
+// engine behind BOTH the left rail and the live preview, so the two can never
+// describe the same contest differently. That is not a hypothetical: three
+// copies of "is this standings row mine" had already drifted, and one
+// person's Close ratio read two different numbers on two screens.
+//
+// Plain English is the point, not decoration. 7c exists because nobody should
+// ever have to learn what `lead_bonus` means; a rail that printed the key
+// would undo it. Every line carries:
+//   key    — stable, so the rail can anchor a click to the field it came from
+//   label  — the question
+//   value  — the answer, always a non-empty string
+//   blank  — nothing has been chosen yet, so the rail can dim it
+//
+// The ORDER is the order the form asks the questions. A rail that reads in a
+// different order from the fields beneath it is worse than no rail.
+export function contestAnswers(comp = {}, { users = [], todayISO = '' } = {}) {
+  const c = comp || {}
+  const label = (list, key) => list.find(x => x.key === key)?.label || ''
+  const line = (key, lbl, value, blank = false) => ({ key, label: lbl, value, blank })
+
+  // WHO COMPETES. The type alone does not say whether you picked two people
+  // or twenty-two, which is the one thing a rail is for. `company` and `org`
+  // derive their entrants from the roster by role, so there is nothing to
+  // pick — and "0 reps" on a contest everybody is in reads as a broken form.
+  const type = c.type || 'individual'
+  const typeLabel = label(COMP_TYPES, type) || 'Individual'
+  const picked = Array.isArray(c.participant_ids) ? c.participant_ids.filter(Boolean) : []
+  const sides = Array.isArray(c.sides) ? c.sides.filter(Boolean) : []
+  let who, whoBlank = false
+  if (type === 'company' || type === 'org') {
+    who = `${typeLabel} · Everyone`
+  } else if (type === 'squads') {
+    who = sides.length ? `${typeLabel} · ${sides.length} side${sides.length === 1 ? '' : 's'}` : typeLabel
+    whoBlank = sides.length === 0
+  } else if (type === 'matchup' && picked.length === 2) {
+    // A HEAD-TO-HEAD NAMES THE TWO PEOPLE. "2 reps" is literally true and
+    // useless on the one contest whose entire subject is which two.
+    const nm = (id) => users.find(u => u.id === id)?.name || '—'
+    who = `${nm(picked[0])} v ${nm(picked[1])}`
+  } else {
+    const noun = (type === 'team' || type === 'team_avg') ? 'team' : 'rep'
+    who = picked.length
+      ? `${typeLabel} · ${picked.length} ${noun}${picked.length === 1 ? '' : 's'}`
+      : typeLabel
+    whoBlank = picked.length === 0
+  }
+
+  // HOW YOU WIN. A target and a ladder state their NUMBER — the mode alone
+  // ("Target") says nothing a person can check.
+  const mode = c.goal_mode || 'race'
+  let win = label(COMP_GOAL_MODES, mode).split('—')[0].trim() || 'Race'
+  if (mode === 'target') {
+    const t = Number(c.goal_target) || 0
+    win = t > 0 ? `Reach ${fmtScore(t, c.metric || 'revenue', perRepComp(c))}` : 'Target — no number set'
+  } else if (mode === 'locker') {
+    const n = compTiers(c).length
+    win = n ? `Prize ladder · ${n} prize${n === 1 ? '' : 's'}` : 'Prize ladder — no prizes yet'
+  } else if (isBracket(c)) {
+    win = 'Knockout bracket'
+  }
+
+  // THE PRIZE. The headline stake first (064); failing that, the table of
+  // places (7f), which is the other thing a rep reads off the board.
+  const places = compPrizes(c).places.length + (compPrizes(c).last ? 1 : 0)
+  const prize = String(c.prize || '').trim()
+  const prizeVal = prize || (places ? `${places} place${places === 1 ? '' : 's'} set` : 'No prize named')
+
+  // THE LIMITS. "Canceled and hidden never count" is always true, so the
+  // exclusions panel is never literally empty — but a contest with nothing
+  // ADDED must not read as though somebody configured it.
+  const x = c.exclusions || {}
+  const rules = [
+    Number(x.min_deal) > 0,
+    Array.isArray(x.statuses) && x.statuses.filter(Boolean).length > 0,
+    Array.isArray(x.offices) && x.offices.filter(Boolean).length > 0,
+    Number(x.min_volume) > 0,
+  ].filter(Boolean).length
+
+  const range = compDateRange(c, todayISO)
+
+  return [
+    line('name', 'Name', String(c.name || '').trim() || 'Untitled contest', !String(c.name || '').trim()),
+    line('running', "What you're running", COMP_TEMPLATES.find(t => t.key === templateFor(c))?.label || 'Something else'),
+    line('who', 'Who competes', who, whoBlank),
+    line('scored', "What's scored", label(COMP_METRICS, c.metric || 'revenue').split('(')[0].trim() || 'Revenue'),
+    line('win', 'How you win', win),
+    line('credit', 'Who gets credit', label(COMP_CREDIT_MODES, c.credit_mode || 'both').split('—')[0].trim() || 'Setter & closer'),
+    line('when', 'When it runs', range || 'Dates not set', !range),
+    line('prize', 'Prize', prizeVal, !prize && !places),
+    line('limits', 'Exclusions', rules ? `${rules} rule${rules === 1 ? '' : 's'} in force` : 'No extra rules', rules === 0),
+  ]
+}
+
 // THE REP'S OWN EXCLUDED DEALS. A rep almost never disputes the policy; they
 // dispute where their deal went. Only deals IN THE WINDOW — one outside it was
 // never in this contest, and calling it "excluded" would send them to argue

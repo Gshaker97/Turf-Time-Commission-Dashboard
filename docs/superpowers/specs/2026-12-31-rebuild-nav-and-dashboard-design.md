@@ -1148,7 +1148,7 @@ layer, which Keaton parked himself.
 | **5** goals flow down | Shipped. A team's target is its SHARE of the company goal split by counted headcount, overridable by an admin or that team's lead; rep goals are gone from the site. |
 | **6** conventions | Shipped. |
 | **7a–7j** Competitions | Shipped, all ten. |
-| **8** laptop layouts | Shipped. **NOT done, deliberately**: the builder's left rail and live preview (7c already records that as a layout restructure for a focused pass), and the Comps club hero with the ladder laid out left to right. |
+| **8** laptop layouts | Shipped, **including the builder's left rail and live preview** (measured at 1440: modal 1152px — rail 188 · form 566 · preview 300, nothing clipped at six widths). **NOT done**: the Comps club hero with the ladder laid out left to right. |
 | **9** Advanced stats | No change was wanted — "we wont change anything now then". |
 | **10a** Pay pages | Needed nothing; measured before answering. |
 | **10b** Admin → Settings | Shipped — 7,548px to 885px. |
@@ -1180,4 +1180,4 @@ CLAUDE.md. The document's other two sightings were stale as well:
 | **The push layer** | Deferred by Keaton, in scope. Still the single biggest lever on the adoption problem: the site writes to `notifications` from exactly one place (`postNote`), so every fact the engine computes daily — Friday's pay, a rank pass, locker distance, a club crossed, a call-out waiting — never leaves the building. |
 | **Dashboard scoping** | Whether the Dashboard itself opens scoped to the viewer. Costs nothing to defer; it is built on the shared engine either way. |
 | **The shared row component** | Decision 3's requirement, above. |
-| **The builder rail and the club hero** | Decision 8's two layout restructures, above. |
+| **The Comps club hero** | Decision 8's remaining layout restructure — the club ladder laid out left to right on a laptop. |

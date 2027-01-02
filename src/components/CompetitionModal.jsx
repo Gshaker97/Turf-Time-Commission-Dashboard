@@ -1,7 +1,8 @@
-import { useState, useEffect, useMemo, Fragment } from 'react'
+import { useState, useEffect, useMemo, useRef, Fragment } from 'react'
 import { X, Plus, Trash2, Search, ChevronUp, ChevronDown } from 'lucide-react'
 import { COMP_TYPES, COMP_METRICS, COMP_GOAL_MODES, COMP_CREDIT_MODES, teamAvgRoster, isApptMetric, isRateMetric,
-  COMP_TEMPLATES, applyTemplate, templateFor, creditExample, EXCLUSION_DEFAULTS, placeLabel } from '../utils/competition'
+  COMP_TEMPLATES, applyTemplate, templateFor, creditExample, EXCLUSION_DEFAULTS, placeLabel,
+  contestAnswers, exclusionFacts, compPrizes } from '../utils/competition'
 import { headIdSet, teamLabel, teamKeyFor, isFlex, isAway } from '../utils/team'
 import { useSettings } from '../contexts/SettingsContext'
 import { fmt } from '../utils/commission'
@@ -14,8 +15,10 @@ import { SURFACE, GOLD_WASH, FieldLabel, Input, Select, PrimaryButton, Secondary
 const inputStyle = SURFACE.well
 const Inp = (props) => <Input {...props} style={inputStyle} />
 const Sel = ({ children, ...props }) => <Select {...props} style={inputStyle}>{children}</Select>
-const Field = ({ label, children }) => (
-  <div>
+const Field = ({ label, children, ...rest }) => (
+  // `...rest` carries the rail's `data-field` anchor. Without it the attribute
+  // was dropped silently and three rail links pointed at nothing.
+  <div {...rest}>
     <FieldLabel>{label}</FieldLabel>
     {children}
   </div>
@@ -28,6 +31,12 @@ const SLIDER = 'w-full accent-[#bfa46c] min-h-[44px] md:min-h-0'
 const linkBtn = 'inline-flex items-center gap-1 text-[13px] font-semibold text-bank-gold-tx hover:underline min-h-[44px] md:min-h-0'
 const chip = (on) => `px-2.5 py-1.5 min-h-[44px] md:min-h-0 rounded-full text-[13px] font-semibold transition-colors ${on ? 'text-bank-gold-tx' : 'text-bank-mu hover:text-bank-tx'}`
 const chipStyle = (on) => on ? GOLD_WASH : { border: '1px solid var(--line)' }
+// A plain `date` day. The date BADGE in the preview has to agree with the tile
+// on the page, which means the same local-day basis, never a UTC slice.
+const todayISO = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 const checkRow = 'w-full flex items-center gap-2.5 px-3 py-2 min-h-[44px] text-left hover:bg-bank-raise transition-colors border-b border-bank-line last:border-0'
 const Box = ({ on }) => (
   <span className="w-4 h-4 rounded flex items-center justify-center flex-shrink-0"
@@ -35,6 +44,93 @@ const Box = ({ on }) => (
     {on && <span className="text-[10px] font-bold" style={{ color: 'var(--gold-ink)' }}>✓</span>}
   </span>
 )
+
+// ── THE LEFT RAIL (Decision 8) ────────────────────────────────────────────
+// 7c fixed the builder's CONTENT and explicitly left this for a focused pass:
+// "the design's left rail carrying your answers, and the live preview card
+// beside the form". The rail is your answers, not an anonymous progress bar —
+// so you can see where you are and jump back.
+//
+// AT `xl` ONLY. Every Decision 8 layout is a SECOND rendering, never a
+// replacement: a rail plus a preview plus a form in 390px is the failure this
+// guards against. `xl` is 1280, deliberately not `lg` (1024) — every iPad
+// meets `lg` in landscape, which is the documented mistake this project has
+// already paid for once.
+function BuilderRail({ answers, onJump }) {
+  return (
+    <nav className="hidden xl:block w-[188px] flex-shrink-0 sticky top-0 self-start"
+      aria-label="Your answers">
+      <p className="text-[13px] font-bold uppercase tracking-wider text-bank-fa mb-2">Your answers</p>
+      <ol className="space-y-0.5">
+        {answers.map(a => (
+          <li key={a.key}>
+            <button type="button" onClick={() => onJump(a.key)}
+              className="w-full text-left px-2 py-1.5 rounded-lg transition-colors hover:bg-bank-raise">
+              <span className="block text-[13px] text-bank-fa leading-tight">{a.label}</span>
+              {/* A blank answer is DIMMED, not hidden — the question still has
+                  to be visible, or the rail stops being a map of the form. */}
+              <span className={`block text-[13px] font-semibold leading-tight ${a.blank ? 'text-bank-fa italic' : 'text-bank-tx'}`}>
+                {a.value}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  )
+}
+
+// ── THE LIVE PREVIEW ──────────────────────────────────────────────────────
+// What a rep will read. Keaton's complaint was that the builder "isnt well
+// outlined or explained", and the thing that settles it is seeing the contest
+// you have just configured stated back in the words the board will use.
+//
+// It reuses `exclusionFacts` — the REP-FACING wording, which exists because
+// Keaton asked for the rules to be visible to reps "so there's no disputes".
+// The person writing the rules should read the same sentences.
+//
+// It is NOT a second renderer of standings. The real `CompetitionCard` lives
+// in Competitions.jsx, which imports this modal, so rendering it here would be
+// a circular import — and a half-populated standings board is not what anyone
+// needs while filling in a form. What a rep disputes is the TERMS.
+function ContestPreview({ answers, comp, className = '' }) {
+  const a = Object.fromEntries(answers.map(x => [x.key, x]))
+  const facts = exclusionFacts(comp)
+  const { places, last } = compPrizes(comp)
+  return (
+    <aside className={`w-full xl:w-[300px] flex-shrink-0 ${className}`} aria-label="Preview">
+      <p className="text-[13px] font-bold uppercase tracking-wider text-bank-fa mb-2">What reps will see</p>
+      <div className="rounded-xl p-3" style={SURFACE.well}>
+        <p className="text-[15px] font-bold text-bank-tx leading-tight">{a.name.value}</p>
+        {/* The stake band, the same gold treatment the tile gives it. */}
+        {!a.prize.blank && (
+          <p className="mt-1.5 inline-block px-2 py-0.5 rounded-full text-[13px] font-semibold"
+            style={{ ...GOLD_WASH, color: 'var(--gold-tx)' }}>{a.prize.value}</p>
+        )}
+        <p className="mt-1.5 text-[13px] text-bank-mu">{a.when.value}</p>
+        <p className="mt-2 text-[13px] text-bank-tx">
+          {a.who.value} · {a.scored.value}
+        </p>
+        <p className="text-[13px] text-bank-mu">{a.win.value} · {a.credit.value}</p>
+
+        {(places.length > 0 || last) && (
+          <ul className="mt-2 pt-2 space-y-0.5" style={{ borderTop: '1px solid var(--line)' }}>
+            {places.map(p => (
+              <li key={p.place} className="text-[13px] text-bank-mu">
+                <span className="font-semibold text-bank-tx">{placeLabel(p.place)}</span> — {p.prize}
+              </li>
+            ))}
+            {last && <li className="text-[13px] text-bank-mu"><span className="font-semibold text-bank-tx">Last</span> — {last.prize}</li>}
+          </ul>
+        )}
+
+        <ul className="mt-2 pt-2 space-y-1" style={{ borderTop: '1px solid var(--line)' }}>
+          {facts.map((f, i) => <li key={i} className="text-[13px] text-bank-fa leading-snug">{f}</li>)}
+        </ul>
+      </div>
+    </aside>
+  )
+}
 
 const BLANK = {
   name: '', description: '', rules: '', prize: '',
@@ -472,11 +568,32 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
 
   const nameOf = (id) => users.find(u => u.id === id)?.name ?? '—'
 
+  // THE RAIL AND THE PREVIEW READ ONE ENGINE (Decision 8). Recomputed on every
+  // keystroke, which is why `contestAnswers` is pure and never throws on a
+  // half-filled form.
+  const answers = useMemo(() => contestAnswers(form, { users, todayISO: todayISO() }), [form, users])
+
+  // Jumping back from the rail sets the MODAL's own scrollTop rather than
+  // calling scrollIntoView, which walks every scrollable ancestor and would
+  // yank the page behind the dialog. Same reason MyLocker scrolls its own box.
+  const sheetRef = useRef(null)
+  const jumpTo = (key) => {
+    const box = sheetRef.current
+    const target = box?.querySelector(`[data-field="${key}"]`)
+    if (!box || !target) return
+    const top = target.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+    box.scrollTo({ top: Math.max(0, top - 12), behavior: 'smooth' })
+    target.querySelector('input,select,textarea,button')?.focus({ preventScroll: true })
+  }
+
   return (
     // z-[60] so the sheet covers the mobile bottom nav; full height on phones with a sticky action bar.
     <div className="fixed inset-0 z-[60] flex flex-col justify-end md:justify-center md:items-center md:p-4">
       <div className="absolute inset-0" style={{ background: 'rgba(0,0,0,0.62)', backdropFilter: 'blur(3px)' }} onClick={onClose} />
-      <div className="relative w-full md:max-w-4xl h-[100dvh] md:h-auto md:max-h-[95dvh] rounded-none md:rounded-2xl overflow-y-auto flex flex-col"
+      {/* WIDER AT xl so the rail and the preview have somewhere to live. Below
+          that the modal is exactly what it was — every Decision 8 layout is a
+          SECOND rendering, never a replacement. */}
+      <div ref={sheetRef} className="relative w-full md:max-w-4xl xl:max-w-6xl h-[100dvh] md:h-auto md:max-h-[95dvh] rounded-none md:rounded-2xl overflow-y-auto flex flex-col"
         style={{ ...SURFACE.card, boxShadow: 'var(--card-shadow), 0 24px 60px rgba(0,0,0,0.55)', color: 'var(--tx)' }}
         role="dialog" aria-modal="true" aria-label={competition ? 'Edit Competition' : 'New Competition'}>
         <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 sticky top-0 z-10"
@@ -486,17 +603,21 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 md:p-6 space-y-4 flex-1 flex flex-col">
-          <Field label="Name *">
+        <div className="xl:flex xl:gap-6 xl:items-start">
+        <BuilderRail answers={answers} onJump={jumpTo} />
+        {/* The fields keep their own spacing; the row above only places them. */}
+        <div className="space-y-4 xl:flex-1 xl:min-w-0">
+          <div data-field="name"><Field label="Name *">
             <Inp required value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. Top Closer — March" />
-          </Field>
+          </Field></div>
 
           {/* The stake, in a few words (migration 064). It used to live inside
               the Rules paragraph, where nothing could read it out, so no
               contest showed what it was for above the fold. */}
-          <Field label="Prize">
+          <div data-field="prize"><Field label="Prize">
             <Inp value={form.prize} onChange={e => set('prize', e.target.value)}
               placeholder={form.goal_mode === 'locker' ? 'The headline prize at the top of the ladder' : 'e.g. Steak dinner · Half-day Friday · $250'} />
-          </Field>
+          </Field></div>
 
           {/* "WHAT ARE YOU RUNNING?" REPLACES "TYPE" as the first thing you
               meet (Decision 7c). The interesting contests are PRODUCTS of two
@@ -504,7 +625,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
               nobody could discover them by reading either list. These set the
               dropdowns behind the scenes, and "Something else" keeps every
               combination, so NOTHING IS REMOVED. */}
-          <Field label="What are you running?">
+          <div data-field="running"><Field label="What are you running?">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
               {COMP_TEMPLATES.map(t => {
                 const on = tpl === t.key
@@ -524,21 +645,21 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
                 )
               })}
             </div>
-          </Field>
+          </Field></div>
           {tplHint && <p className="text-[13px] text-bank-mu -mt-2">{tplHint}</p>}
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3" data-field="who">
             <Field label="Type">
               <Sel value={form.type} onChange={e => changeType(e.target.value)}>
                 {COMP_TYPES.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
               </Sel>
             </Field>
-            <Field label="Metric">
+            <Field label="Metric" data-field="scored">
               <Sel value={form.metric} onChange={e => changeMetric(e.target.value)}>
                 {COMP_METRICS.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
               </Sel>
             </Field>
-            <Field label="Start date">
+            <Field label="Start date" data-field="when">
               <DateField value={form.start_date} onChange={e => set('start_date', e.target.value)} style={inputStyle} />
             </Field>
             <Field label="End date">
@@ -561,7 +682,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
           </p>
 
           {/* Goal: race vs. reach a target */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3" data-field="win">
             <Field label="Goal">
               <Sel value={form.goal_mode} onChange={e => set('goal_mode', e.target.value)}>
                 {goalModes.map(g => <option key={g.key} value={g.key}>{g.label}</option>)}
@@ -671,7 +792,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
               blocks by row, which separated these two and left a column of
               dead space. */}
           <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-x-5 lg:items-start">
-          <Field label="Who gets credit">
+          <Field label="Who gets credit" data-field="credit">
             <Sel value={form.credit_mode} onChange={e => set('credit_mode', e.target.value)}>
               {COMP_CREDIT_MODES.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
             </Sel>
@@ -797,7 +918,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
               nothing stopped a rep winning a deal-count contest on five tiny
               jobs. Named "Exclusions" on BOTH sides deliberately: a rep and an
               admin must read the same heading when there is a dispute. */}
-          <Field label="Exclusions — what doesn't count">
+          <Field label="Exclusions — what doesn't count" data-field="limits">
             <div className="px-3 py-3 space-y-3" style={PANEL}>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block">
@@ -1193,6 +1314,15 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
               </div>
             )}
           </div>
+
+        </div>
+        {/* ON A PHONE THE FLEX IS A BLOCK, so the preview simply stacks at the
+            end of the form — which is where 7c put it when the phone version
+            was drawn ("a live preview card sits under the form"). One element,
+            two placements; rendering it twice would put two copies in the DOM
+            and let them disagree. */}
+        <ContestPreview answers={answers} comp={form} className="mt-4 xl:mt-0" />
+        </div>
 
           {/* Actions — on phones this bar sticks to the bottom of the sheet */}
           <div className="sticky bottom-0 -mx-4 md:mx-0 px-4 md:px-0 pt-3 pb-3 md:pb-0 mt-auto flex gap-3 md:static"

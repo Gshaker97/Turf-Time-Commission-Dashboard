@@ -3302,10 +3302,9 @@ an 855px modal, four abstract dropdowns and ONE line of explanatory text.**
   were added, taller than the 1,244px being complained about. Worth
   remembering when adding anything else here.
 
-**NOT BUILT, and deliberately left for a focused pass**: the design's left
-rail carrying your answers, and the live preview card beside the form. Those
-are a layout restructure rather than a content fix, and the content fix is
-what the complaint was about.
+**The left rail and the live preview were deliberately left for a focused
+pass, and that pass has now happened** — see "The rail and the live preview"
+below.
 
 **THE CSS-VARIABLE FAULT CLASS BIT AGAIN, and measuring is what caught it.**
 The selected template chip used `background: color-mix(… var(--accent) …)` and
@@ -3329,6 +3328,96 @@ chosen chip has a real background and border and differs from the unchosen.
   plain names and aligned figure columns, the selected chip is visibly
   selected, and the metric explains what revenue means here — with no page
   errors and no React warnings.
+
+### The rail and the live preview (Decision 8, Jan 2027)
+
+7c fixed the builder's CONTENT and recorded its own deferral in as many words:
+*"the design's left rail carrying your answers, and the live preview card
+beside the form … are a layout restructure rather than a content fix, and the
+content fix is what the complaint was about."* This is that pass.
+
+- **`contestAnswers(comp, { users, todayISO })` is the ONE engine behind BOTH**,
+  so the rail and the preview can never describe the same contest differently.
+  That is not hypothetical: three copies of "is this standings row mine" had
+  drifted, and one person's Close ratio read two different numbers on two
+  screens. It returns nine lines — `name · running · who · scored · win ·
+  credit · when · prize · limits` — each `{ key, label, value, blank }`.
+- **IN PLAIN ENGLISH, NEVER AN ENGINE KEY.** The whole point of 7c was that
+  nobody should have to learn what `lead_bonus` means; a rail printing the key
+  would undo it.
+- **THE ORDER IS THE ORDER THE FORM ASKS.** A rail that reads in a different
+  order from the fields beneath it is worse than no rail.
+- **A head-to-head NAMES THE TWO PEOPLE** ("Ann v Ben"). "Individual · 2 reps"
+  is literally true and useless on the one contest whose entire subject is
+  which two.
+- **`company` and `org` read "Everyone" and are NOT blank.** They derive their
+  entrants from the roster by role, so there is nothing to pick — "0 reps" on a
+  contest everybody is in reads as a broken form, and dimming it would tell the
+  builder to go and pick somebody.
+- **A target and a ladder state their NUMBER**, not just their mode. "Target"
+  alone says nothing a person can check.
+- **The dates line reuses `compDateRange`** — the formatter whose year rule was
+  settled by measuring a 177px tile. A second format here would disagree with
+  the badge a rep sees.
+- **A FRESH CONTEST ALREADY CARRIES ONE RULE and says so.** `EXCLUSION_DEFAULTS`
+  turns Sales Issue off on a new contest ("a job in dispute is not a win yet"),
+  so something really is excluded before anyone opens that panel. The rail
+  counts it rather than pretending nothing is configured, and the count matches
+  what the panel shows ticked.
+- **A blank answer is DIMMED, not hidden.** The question still has to be
+  visible or the rail stops being a map of the form.
+- **Jumping back sets the MODAL's own `scrollTop`**, never `scrollIntoView`,
+  which walks every scrollable ancestor and would yank the page behind the
+  dialog — the same reason `MyLocker` scrolls its own box.
+
+**The preview is the TERMS, not a second standings board.** The real
+`CompetitionCard` lives in `Competitions.jsx`, which imports this modal, so
+rendering it here would be a circular import — and a half-populated board is
+not what anyone needs while filling in a form. What a rep disputes is the
+rules, so the preview reuses **`exclusionFacts`**, the rep-facing wording that
+exists because Keaton asked for the rules to be visible "so there's no
+disputes". The person writing them should read the same sentences.
+
+**MEASURED, at 1440: modal 1152px wide — rail 188 · form 566 · preview 300**,
+nothing clipped and no sideways scroll at 390 / 768 / 1024 / 1280 / 1440 /
+1920. Three columns genuinely fit; had the preview clipped, the fallback was
+to stack the rail and the preview in one side column.
+
+- **`xl` (1280), NOT `lg`.** Every iPad meets `lg` in landscape — the documented
+  mistake this project has already paid for. Below `xl` the modal is exactly
+  what it was, the rail is not rendered, and **the preview simply stacks at the
+  end of the form**, which is where 7c put it when the phone version was drawn.
+  One element, two placements: rendering it twice would put two copies in the
+  DOM and let them disagree.
+- **`Field` took only `(label, children)`, so `data-field` was DROPPED
+  SILENTLY** on three of the rail's anchors and those links pointed at nothing.
+  It now forwards `...rest`. Worth remembering before adding any attribute to a
+  local wrapper component.
+- **THE WRITE-LOGIC GUARD NEEDED NO REGENERATION, and that was a choice.** The
+  components were first placed between `const BLANK` and `const nameOf`, which
+  is exactly the region `redesign-competition-modal-logic` pins byte-for-byte —
+  so the guard failed. The delta proved to be +87 lines and **0 removed**, all
+  of it markup, but rather than regenerate, the components MOVED above `BLANK`.
+  They carry no write logic, so they do not belong in a region that exists to
+  pin the save payload. **Prefer moving code out of a guarded region over
+  regenerating its fixture.**
+- 15 engine assertions (`test/comp-builder-rail.test.mjs`), mutation-checked six
+  ways: the rail printing an engine key, "0 reps" on a company contest, a target
+  hiding its number, the rail rendering on a phone, the preview dropping the
+  exclusion facts, and a blank form throwing — each fail named tests.
+  **Three of those guards passed their mutation first and were sharpened**:
+  matching `/Everyone/i` was satisfied by the type LABEL ("Company-wide —
+  everyone ranked"), greping the file for `exclusionFacts` was satisfied by the
+  IMPORT line (the `salesRole` sharpening, for the third time), and the
+  no-throw test passed only objects, so dropping the `|| {}` guard broke
+  nothing — it now passes `undefined` and `null`, which is what the modal
+  renders with before a form exists.
+- 43 browser assertions. **Probe trap, a new one worth recording: Playwright's
+  `hasText` matches `textContent`, which carries the leading whitespace of a
+  multi-line JSX button** — so a `^`-anchored regex matches NOTHING and reads
+  as "the builder does not open". Match unanchored. A second probe asserted
+  "1 rule in force" after setting a minimum, which is wrong for the reason
+  above; the code was right both times.
 
 ## Competitions can score APPOINTMENTS (Decision 7e, Jan 2027)
 
