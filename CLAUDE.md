@@ -4505,6 +4505,29 @@ club hero with the ladder laid out left to right.
   `ran` is 0 and the rate blanks. That is why the arithmetic is pinned in node
   and the browser only checks the sums.
 
+## One labelled-figure primitive (Decision 3, Jan 2027)
+
+Decision 3 asked for "a shared row component" across the Dashboard and the
+leader's team page. **Half of that request was right and half would have made
+the code worse**, so only half was done — say which, rather than reporting the
+decision as shipped.
+
+- **DONE: `Figure` in `src/components/ui`.** `Fig` on `/team` and `SumChip` on
+  the Dashboard were the same five lines at two type sizes, which is how one
+  card's labels end up a different size from another's. One component, `size`
+  `sm` (the in-expand figure: 9/15/11px) or `md` (the summary chip:
+  10/17–19/11px). **Measured before and after — every size is unchanged** (6
+  chips at 10/19px, 6 team figures at 9/15px).
+- **NOT DONE, deliberately: merging `RowCells` and `Row`.** They look like the
+  same idea and are not. **`RowCells` emits two `<td>` elements** for a table
+  row; **`Row` is a standalone clickable CARD** with a rank, flag icons, a
+  sub-line, an expand and a chevron. A component that renders either would be
+  worse than two clear ones — and the thing Decision 3 was protecting against,
+  two definitions of the same FIGURE, is already prevented by `closeRatio` /
+  `closeRatioSide`, which both call. This is the same judgement
+  `test/breakdown-activity.test.mjs` exists to protect: two expressions that
+  read alike can answer different questions.
+
 ## The leader's team page (`/team`, "My Team" under Card)
 
 Per Keaton, from an approved mockup. Kept SEPARATE from the Dashboard even

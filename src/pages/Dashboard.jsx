@@ -29,7 +29,7 @@ import RangeButton from '../components/RangeButton'
 import StandingsBoard from '../components/StandingsBoard'
 import { clubLadder, periodOf, activeEntrants } from '../utils/standings'
 import { shiftDay } from '../utils/competition'
-import { SURFACE, WARN_BORDER, plural, Card, Pill, PillGroup, SecondaryButton, IconButton, Expandable, LoadingBlock, EmptyBlock } from '../components/ui'
+import { SURFACE, WARN_BORDER, plural, Card, Pill, PillGroup, SecondaryButton, IconButton, Expandable, LoadingBlock, EmptyBlock, Figure } from '../components/ui'
 import { useRefreshOnFocus } from '../hooks/useRefreshOnFocus'
 
 const POS = 'var(--pos)', NEG = 'var(--neg)', WARN = 'var(--warn)'
@@ -266,15 +266,10 @@ function RowCells({ st, prev, isPerson = false, role = null, bold = false, flagS
   )
 }
 
-function SumChip({ label, value, sub }) {
-  return (
-    <div className="min-w-0">
-      <div className="text-[10px] font-bold uppercase tracking-wider text-bank-fa">{label}</div>
-      <div className="text-[17px] md:text-[19px] font-bold text-bank-tx tabular-nums leading-tight mt-0.5">{value}</div>
-      {sub && <div className="text-[11px] text-bank-fa tabular-nums mt-0.5">{sub}</div>}
-    </div>
-  )
-}
+// The shared primitive (Decision 3) — the same five lines the team page's
+// expand figures use, at the chip size. `Figure`'s default size renders
+// exactly what this file rendered before it moved into `ui`.
+const SumChip = ({ label, value, sub }) => <Figure label={label} value={value} sub={sub} />
 
 function Bar({ pct, height = 'h-3', gold = false }) {
   return (

@@ -26,7 +26,7 @@ import { closeRatioSide } from '../utils/salesRole.js'
 import { teamFlags } from '../utils/teamFlags.js'
 import { getPresetRange } from '../utils/dateRanges'
 import DateRangeFilter from '../components/DateRangeFilter'
-import { SURFACE, LoadingBlock, EmptyBlock } from '../components/ui'
+import { SURFACE, LoadingBlock, EmptyBlock, Figure } from '../components/ui'
 
 const fmt = (n) => '$' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
 const pct = (r) => (r == null ? '—' : `${Math.round(r)}%`)
@@ -102,13 +102,9 @@ function Row({ rank, name, sub, cols, value, flags = [], onClick, open, children
   )
 }
 
-const Fig = ({ k, v, sub }) => (
-  <div>
-    <div className="text-[9px] font-bold uppercase tracking-wider text-bank-fa">{k}</div>
-    <div className="text-[15px] font-bold text-bank-tx tabular-nums mt-0.5">{v}</div>
-    {sub && <div className="text-[11px] text-bank-fa mt-0.5">{sub}</div>}
-  </div>
-)
+// The shared primitive (Decision 3). `size='sm'` renders exactly what this
+// file rendered before it moved into `ui`.
+const Fig = ({ k, v, sub }) => <Figure label={k} value={v} sub={sub} size="sm" />
 
 export default function Team() {
   const { profile, isAdmin } = useAuth()

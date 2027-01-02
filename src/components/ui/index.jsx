@@ -105,6 +105,33 @@ export function Expandable({ title, meta, right, children, defaultOpen = false, 
 // ── KPI figure ──────────────────────────────────────────────────────────────
 // One labelled number (optionally a second one beside it), a trend slot and a
 // caption. `color` is for the one key number per screen (var(--gold-tx)).
+// A LABELLED FIGURE — label, value, optional sub-line. Decision 3 asked for a
+// shared row component across the Dashboard and the leader's team page; this
+// is the part of that request which was a real duplicate. `Fig` on /team and
+// `SumChip` on the Dashboard were the same five lines at two type sizes, which
+// is how one card's labels end up a different size from another's.
+//
+// NOT merged, deliberately: the Dashboard's `RowCells` and the team page's
+// `Row`. They look like the same idea and are not — `RowCells` emits two
+// `<td>` elements for a table row, while `Row` is a standalone clickable CARD
+// with a rank, flag icons, an expand and a chevron. An abstraction that
+// renders either would be worse than two clear components, and the thing
+// Decision 3 was protecting against — two definitions of the same FIGURE — is
+// already prevented by `closeRatio`/`closeRatioSide`, which both call.
+//
+// `sm` is the in-expand figure, `md` the summary chip. The classes are exactly
+// what each site rendered before, so nothing moved.
+export function Figure({ label, value, sub, size = 'md' }) {
+  const sm = size === 'sm'
+  return (
+    <div className="min-w-0">
+      <div className={`${sm ? 'text-[9px]' : 'text-[10px]'} font-bold uppercase tracking-wider text-bank-fa`}>{label}</div>
+      <div className={`${sm ? 'text-[15px]' : 'text-[17px] md:text-[19px]'} font-bold text-bank-tx tabular-nums ${sm ? 'mt-0.5' : 'leading-tight mt-0.5'}`}>{value}</div>
+      {sub && <div className="text-[11px] text-bank-fa tabular-nums mt-0.5">{sub}</div>}
+    </div>
+  )
+}
+
 export function KpiFigure({ label, value, color, sub, trend, value2, valueLabel, value2Label, className = '', size = 'md' }) {
   const big = size === 'lg' ? 'text-[26px] md:text-[30px]' : 'text-[22px] md:text-2xl'
   return (
