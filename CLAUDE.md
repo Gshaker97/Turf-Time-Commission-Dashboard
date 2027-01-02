@@ -3669,8 +3669,115 @@ fixture is reachable by the demo data before trusting a green pass over it.**
   the write surface is byte-identical (12 lines, none added or removed, all five
   named writers intact) — +26/-1 lines, all reads and markup.
 
-**Still to build from Decision 7**: call-outs (7a), brackets (7b), and clubs
-absorbing a prize (7j). Shipped: the builder rework (7c), Exclusions (7d), the
+## Call-outs — a rep can start a contest (Decision 7a, migration 069, Jan 2027)
+
+Per Keaton: "I'd also like reps to be able to do 'call outs' of their own so
+rep x can set up their own mini comp and challenge rep y", then "you can do
+more than one person as well if wanted AND you can even set up team call outs,
+like a 3v3 for example a 3 people in a free for all", then — having first said
+no approval was needed — **"Actually i changed my mind. It needs admin approval
+for now"**.
+
+Every contest until now depended on an admin setting one up, so the floor was
+only ever as competitive as Keaton's calendar. This is also the one
+notification that writes itself: somebody challenged you, by name.
+
+**THE SCORING ENGINE ALREADY HAD THIS.** `matchup`, `individual` and `squads`
+all exist and score correctly — a matchup runs through the individual branch
+and `myEntryMatcher` matches it by id (checked, not assumed: a test builds a
+call-out and runs it through the real `competitionStandings`). What was missing
+was that a rep could not create a contest, and there was no challenge-and-accept
+flow. **Nothing in `src/utils/callout.js` scores anything**; it is the flow, the
+shape and the wording.
+
+- **THE REP NEVER PICKS A TYPE — `calloutShape(n, mode)` derives it.** One
+  person is a duel (`matchup`); two or more reveals the free-for-all / teams
+  choice (`individual` / `squads`). A rep choosing between five entrant types
+  and six credit modes is the 21-field admin builder, which is the thing
+  Decision 7c exists to get away from.
+- **THE ACCEPTANCE RULE DIFFERS BY SHAPE, AND HAS TO.** A FREE-FOR-ALL runs
+  with whoever says yes (`any2`) — a decline is one fewer player, and it would
+  be perverse for one no to kill four people's yes. A TEAM call-out needs
+  EVERYONE (`all`), because `squads` scores by SIDE TOTAL and 3v2 is a
+  formality rather than a contest. Those two words are what 069's RPC branches
+  on, so the app decides the shape and the database enforces the consequence.
+- **THE NAME WRITES ITSELF** ("Ann v Ben", "Ann v 3 others", "Ann's side v the
+  rest"). A call-out is the one contest nobody should have to title, and making
+  a rep invent one is a field that stops them starting it.
+- **THE CHALLENGER IS NOT AN INVITEE.** `callout_invites` is only the people
+  being called out — the challenger is in by having started it, and
+  `participant_ids` carries them both so the board scores everyone. That is
+  also why a free-for-all's floor is ONE yes and not two.
+- **HOW LONG, not two dates.** A week / two weeks / a month, with the end
+  derived and printed. A rep setting up a challenge on the spot should not be
+  doing date arithmetic; the start is still a `DateField`.
+- **A half-built call-out is an ERROR, never a broken contest.** `buildCallout`
+  returns `{ error }` for no invitees, no dates, an end before the start,
+  calling only yourself out, or a team call-out with nobody on the other side.
+  **Sides need not be even** — `squads` allows 2v4 and sometimes that is the
+  joke.
+
+**THE STATE MACHINE IS IN THE DATABASE** (069's `respond_to_callout` /
+`approve_callout`, SECURITY DEFINER, proven by the SQL harness). The app never
+writes `callout_state`; RLS refuses it. `nextCalloutState` in `callout.js` is
+the SAME RULE written out **for DEMO MODE, which has no database at all** —
+the same arrangement as `dealManagerId` / `schDealManager_`, and its branches
+are in the same order as the SQL's so the two read side by side. **CHANGE ONE
+AND CHANGE THE OTHER**; eight SQL assertions pin the branches it claims
+(`--- PARITY with utils/callout.js nextCalloutState ---`), so the two copies
+are provably in step rather than hopefully.
+
+- **A CALL-OUT THAT IS NOT RUNNING IS NOT A CONTEST.** `competitionStatus`
+  reads DATES only, so a pending call-out whose window had already started
+  would render as live and score. `calloutIsRunning` filters `sorted`, which
+  every tab, tile and standings build downstream reads. Pinned as a CALL-SITE
+  rule guard, not a value test — the fault class found in My Card under 7h was
+  a helper that was never called.
+- **DECLINING IS QUIET, and that is a DATABASE rule** (069's read policy shows
+  a non-active call-out only to an admin, the challenger, or someone invited).
+  So the UI never has to hide a row the viewer should not have received; it
+  just does not make a performance of the button.
+- **ACCEPT FIRST, APPROVE SECOND.** The other order has an admin reviewing
+  challenges that then get declined. The gate is a SETTING
+  (`callout_requires_approval`, seeded ON) because "for now" means he will want
+  to loosen it; a missing key reads TRUE.
+
+**Surfaces — three panels, ABOVE the tabs** ("anything needing an answer sits
+above the contests"), because an answer is an ACTION and is not scoped to
+whichever tab someone happens to have open: **`CalloutInbox`** (waiting on you —
+who challenged you, what is being scored, the stake, I'm in / No thanks),
+**`CalloutApprovals`** (admin only), and **`MyPendingCallouts`** — one quiet
+line so a challenger's own call-out does not simply vanish after they send it,
+being neither live nor in their own inbox.
+
+**The one permission widening, and how narrow it is:** a **"Call out" button
+for everyone**. Everything else on the page stays behind `canManage = isAdmin`.
+Creating a contest exposes nothing — competitions carry no money, and standings
+are computed in the browser from the deal feed the viewer already reads. State
+that when anyone asks.
+
+- **`PersonPicker`'s prop is `users`, NOT `people`** — passing the wrong name
+  hands it an empty roster, so the search matches nobody and no option ever
+  renders. It reads exactly like a broken picker. The browser probe caught it;
+  **the probe was right and the code was wrong**, which is the other half of the
+  "check the selector first" rule.
+- 25 assertions (`test/callout.test.mjs`), each paired with a control, plus 3
+  call-site rule guards. Mutation-checked EIGHT ways: a team call-out running
+  3v2, a duel that is not a matchup, a pending call-out sitting among the live
+  contests (engine AND page), the challenger invited to accept their own, a junk
+  state passed through, a one-sided team call-out allowed, and the approval
+  queue opened to non-admins — each fail named tests. 32 SQL assertions.
+- 37 browser assertions across two identities, ending on the real claim: a rep
+  creates one, the invitee is asked, the admin approves it, **and it becomes a
+  contest tile**. Also pinned: a rep is offered no approval control, neither
+  pending call-out appears as a tile, the mode choice is withheld until there
+  are two people, and nothing clips at 390/768/1280.
+- Demo seeds two call-outs mid-flow (one waiting on Stephen, one in front of
+  the admin) — without them every assertion about the two panels would have
+  passed while proving nothing.
+
+**Still to build from Decision 7**: brackets (7b) and clubs absorbing a prize
+(7j). Shipped: call-outs (7a), the builder rework (7c), Exclusions (7d), the
 appointment metrics (7e), prizes by place (7f), the tiles (7g), the winning
 moment (7h) and the milestone moment (7i).
 

@@ -137,6 +137,53 @@ SET test.uid = '00000000-0000-0000-0000-0000000000b1';
 SELECT ok((SELECT count(*) FROM competitions WHERE id='00000000-0000-0000-0000-00000000c006')=1,
   'only the challenger (and the invitee and admins) see the decline');
 
+\echo '--- PARITY with utils/callout.js nextCalloutState ---'
+-- The JS mirror in `nextCalloutState` exists only because DEMO MODE has no
+-- database. These pin the branches it claims, so the two copies of the rule
+-- are provably in step — the same arrangement as dealManagerId/schDealManager_.
+-- CHANGE ONE AND CHANGE THE OTHER.
+
+-- A TEAM call-out of two: the first yes is NOT enough.
+SET test.uid = '00000000-0000-0000-0000-0000000000b1';
+INSERT INTO competitions (id,name,metric,type,start_date,end_date,kind,created_by,callout_state,callout_invites,callout_rule)
+VALUES ('00000000-0000-0000-0000-00000000c008','Team of two','deals','squads','2027-01-01','2027-01-31',
+        'callout','00000000-0000-0000-0000-0000000000b1','pending_accept',
+        '["00000000-0000-0000-0000-0000000000b2","00000000-0000-0000-0000-0000000000b3"]'::jsonb,'all');
+SET test.uid = '00000000-0000-0000-0000-0000000000b2';
+SELECT ok(respond_to_callout('00000000-0000-0000-0000-00000000c008',TRUE)='pending_accept',
+  'parity: rule=all, one of two in — still waiting');
+SET test.uid = '00000000-0000-0000-0000-0000000000b3';
+SELECT ok(respond_to_callout('00000000-0000-0000-0000-00000000c008',TRUE)='pending_approval',
+  'parity: rule=all, everyone in — goes to the admin');
+
+-- A FREE-FOR-ALL of three: a decline is one fewer player, not the end.
+SET test.uid = '00000000-0000-0000-0000-0000000000b1';
+INSERT INTO competitions (id,name,metric,type,start_date,end_date,kind,created_by,callout_state,callout_invites,callout_rule)
+VALUES ('00000000-0000-0000-0000-00000000c009','Free for all','revenue','individual','2027-01-01','2027-01-31',
+        'callout','00000000-0000-0000-0000-0000000000b1','pending_accept',
+        '["00000000-0000-0000-0000-0000000000b2","00000000-0000-0000-0000-0000000000b3","00000000-0000-0000-0000-0000000000a1"]'::jsonb,'any2');
+SET test.uid = '00000000-0000-0000-0000-0000000000b2';
+SELECT ok(respond_to_callout('00000000-0000-0000-0000-00000000c009',FALSE)='pending_accept',
+  'parity: rule=any2, a decline just means fewer players');
+SET test.uid = '00000000-0000-0000-0000-0000000000b3';
+SELECT ok(respond_to_callout('00000000-0000-0000-0000-00000000c009',TRUE)='pending_accept',
+  'parity: rule=any2, still waiting on the last answer');
+SET test.uid = '00000000-0000-0000-0000-0000000000a1';
+SELECT ok(respond_to_callout('00000000-0000-0000-0000-00000000c009',FALSE)='pending_approval',
+  'parity: rule=any2, one yes plus the challenger IS a contest');
+
+-- ...but if everyone invited says no there is nothing to run.
+SET test.uid = '00000000-0000-0000-0000-0000000000b1';
+INSERT INTO competitions (id,name,metric,type,start_date,end_date,kind,created_by,callout_state,callout_invites,callout_rule)
+VALUES ('00000000-0000-0000-0000-00000000c00a','Nobody in','revenue','individual','2027-01-01','2027-01-31',
+        'callout','00000000-0000-0000-0000-0000000000b1','pending_accept',
+        '["00000000-0000-0000-0000-0000000000b2","00000000-0000-0000-0000-0000000000b3"]'::jsonb,'any2');
+SET test.uid = '00000000-0000-0000-0000-0000000000b2';
+SELECT respond_to_callout('00000000-0000-0000-0000-00000000c00a',FALSE);
+SET test.uid = '00000000-0000-0000-0000-0000000000b3';
+SELECT ok(respond_to_callout('00000000-0000-0000-0000-00000000c00a',FALSE)='declined',
+  'parity: rule=any2, everyone said no — declined');
+
 \echo '--- the approval gate is a SETTING ---'
 RESET ROLE;
 UPDATE app_settings SET value='false'::jsonb WHERE key='callout_requires_approval';

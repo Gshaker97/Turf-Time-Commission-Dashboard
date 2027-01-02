@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Trophy, Plus, Pencil, Trash2, ChevronDown, Download, Copy, Check, Ban, Gift,
   Image as ImageIcon, Maximize2, X, Pin, PinOff, ArrowUp, ArrowDown, Clock,
-  BookOpen, History, Crown, Medal,
+  BookOpen, History, Crown, Medal, Swords,
 } from 'lucide-react'
 import { format } from 'date-fns'
 import { toPng, toBlob } from 'html-to-image'
 import { useAuth } from '../contexts/AuthContext'
-import { fetchCompetitions, fetchCompanyDeals, fetchUsers, fetchTeamChanges, fetchLeads, insertCompetition, updateCompetition, deleteCompetition, updateDeal } from '../lib/db'
+import { fetchCompetitions, fetchCompanyDeals, fetchUsers, fetchTeamChanges, fetchLeads, insertCompetition, updateCompetition, deleteCompetition, updateDeal, respondToCallout, approveCallout } from '../lib/db'
 import { copyTable } from '../lib/clipboard'
 import {
   competitionStandings, competitionStatus, competitionEntryDeals,
@@ -19,12 +19,17 @@ import {
   wonRaces, recentWins, winsBoard, raceLabel, winnerNames, shiftDay,
   compPrizes, prizeForRank, placeLabel, prizeBoundaryTies,
 } from '../utils/competition'
+import {
+  isCallout, calloutState, calloutIsRunning, calloutsAwaitingMe,
+  calloutsAwaitingApproval, calloutLine,
+} from '../utils/callout'
 import { headIdSet, teamKeyFor, buildChangesByProfile } from '../utils/team'
 import { fmt } from '../utils/commission'
 import { buildRecordBook, personalBestWatch, pbPeriodKey, pbPeriodLabel, PB_PERIODS } from '../utils/records'
 import { onClickUnlessSelecting } from '../utils/selection'
 import { useSettings } from '../contexts/SettingsContext'
 import CompetitionModal from '../components/CompetitionModal'
+import CalloutModal from '../components/CalloutModal'
 import { toast } from '../lib/toast'
 import { confirmDialog, promptDialog } from '../lib/dialog'
 import { MyLocker, LockerGrid } from '../components/PrizeLocker'
@@ -1247,6 +1252,111 @@ function HallOfFame({ comps, deals, users, leads, isAdmin, ghostIds, teamCtx }) 
   )
 }
 
+// ── Call-outs needing an answer (Decision 7a) ─────────────────────────────
+// "Anything needing an answer sits above the contests" — a call-out waiting on
+// you is an ACTION, not a standing, and it is the one notification that writes
+// itself: somebody challenged you, by name.
+function CalloutInbox({ callouts, users, onRespond, busyId }) {
+  if (!callouts.length) return null
+  const nameOf = (id) => users.find(u => u.id === id)?.name || 'Someone'
+  return (
+    <div className="space-y-2 mb-3">
+      {callouts.map(c => (
+        <div key={c.id} className="px-3.5 py-3 rounded-xl" style={GOLD_WASH}>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Swords size={15} className="text-bank-gold-tx flex-shrink-0" />
+            <span className="text-[14px] font-bold text-bank-tx">
+              {nameOf(c.created_by)} called you out
+            </span>
+            <span className="text-[13px] text-bank-mu">{c.name}</span>
+            <span className="text-[13px] text-bank-mu">
+              · most {metricLabel(c.metric).toLowerCase()} · {compDateRange(c, todayISO()) || fmtRange(c.start_date, c.end_date)}
+            </span>
+          </div>
+          {String(c.prize || '').trim() && (
+            <p className="text-[13px] text-bank-gold-tx mt-1 flex items-center gap-1">
+              <Gift size={12} /> {c.prize}
+            </p>
+          )}
+          <div className="flex gap-2 mt-2.5">
+            <PrimaryButton onClick={() => onRespond(c, true)} disabled={busyId === c.id}
+              className="px-3 py-2 min-h-[44px] md:min-h-0">
+              <Check size={14} /> I'm in
+            </PrimaryButton>
+            {/* DECLINING IS QUIET — per Keaton, "a public decline means nobody
+                ever declines, which means people avoid being called out at
+                all." 069's read policy is what enforces it; this just does not
+                make a performance of the button. */}
+            <SecondaryButton onClick={() => onRespond(c, false)} disabled={busyId === c.id}
+              className="px-3 py-2 min-h-[44px] md:min-h-0">
+              No thanks
+            </SecondaryButton>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// The admin gate. Keaton reversed an earlier "no approval needed" to "It needs
+// admin approval for now" — "for now", which is why it is a SETTING
+// (`callout_requires_approval`) rather than a branch.
+//
+// ACCEPT FIRST, APPROVE SECOND: the other order has an admin reviewing
+// challenges that then get declined.
+function CalloutApprovals({ callouts, users, onApprove, busyId }) {
+  if (!callouts.length) return null
+  const nameOf = (id) => users.find(u => u.id === id)?.name || 'Someone'
+  return (
+    <Card padded={false} className="mb-3">
+      <div className="px-4 pt-3.5 pb-2 flex items-center gap-2">
+        <Swords size={15} className="text-bank-gold-tx" />
+        <h3 className="text-[14px] font-bold text-bank-tx">Call-outs to approve</h3>
+        <span className="text-[12px] text-bank-fa tabular-nums">{callouts.length}</span>
+      </div>
+      <div className="px-4 pb-3.5 space-y-2">
+        {callouts.map(c => (
+          <div key={c.id} className="flex flex-wrap items-center gap-x-2 gap-y-1.5 py-1.5 border-t border-bank-line first:border-t-0 pt-2.5 first:pt-0">
+            <span className="text-[13px] font-semibold text-bank-tx">{c.name}</span>
+            <span className="text-[13px] text-bank-mu min-w-0">
+              {nameOf(c.created_by)} · most {metricLabel(c.metric).toLowerCase()} · {fmtRange(c.start_date, c.end_date)}
+            </span>
+            {String(c.prize || '').trim() && (
+              <span className="text-[13px] text-bank-gold-tx inline-flex items-center gap-1">
+                <Gift size={11} /> {c.prize}
+              </span>
+            )}
+            <span className="flex gap-2 ml-auto">
+              <PrimaryButton onClick={() => onApprove(c, true)} disabled={busyId === c.id}
+                className="px-3 py-1.5 min-h-[44px] md:min-h-0">Approve</PrimaryButton>
+              <SecondaryButton onClick={() => onApprove(c, false)} disabled={busyId === c.id}
+                className="px-3 py-1.5 min-h-[44px] md:min-h-0">Refuse</SecondaryButton>
+            </span>
+          </div>
+        ))}
+      </div>
+    </Card>
+  )
+}
+
+// A challenger's own challenge, still waiting. Without this their call-out
+// simply vanishes from the page after they send it — it is not live yet and it
+// is not in anyone's inbox but the people they called out.
+function MyPendingCallouts({ callouts, users, profileId }) {
+  if (!callouts.length) return null
+  const nameOf = (id) => users.find(u => u.id === id)?.name || null
+  return (
+    <div className="space-y-1 mb-3">
+      {callouts.map(c => (
+        <p key={c.id} className="text-[13px] px-3.5 py-2 rounded-xl text-bank-mu" style={SURFACE.well}>
+          <Swords size={12} className="inline mr-1.5 text-bank-fa" />
+          <b className="text-bank-tx">{c.name}</b> — {calloutLine(c, nameOf, profileId)}
+        </p>
+      ))}
+    </div>
+  )
+}
+
 function ExclusionNote({ comp, deals, profileId }) {
   const [open, setOpen] = useState(false)
   const facts = useMemo(() => exclusionFacts(comp), [comp])
@@ -1963,6 +2073,8 @@ export default function Competitions() {
     } catch { /* private window */ }
   }
   const [presentComp, setPresentComp] = useState(null)
+  const [calloutOpen, setCalloutOpen] = useState(false)
+  const [calloutBusy, setCalloutBusy] = useState('')
   const [modal, setModal] = useState(false)
   const [editComp, setEditComp] = useState(null)
   const [exportComp, setExportComp] = useState(null)   // comp currently being captured
@@ -2019,8 +2131,28 @@ export default function Competitions() {
   // temporal-dead-zone throw the build cannot see (it white-screened Leads).
   const sorted = useMemo(() => {
     const rank = { active: 0, upcoming: 1, ended: 2 }
-    return [...comps].sort((a, b) => rank[competitionStatus(a, todayISO())] - rank[competitionStatus(b, todayISO())])
+    // A CALL-OUT THAT IS NOT YET RUNNING IS NOT A CONTEST (7a).
+    // `competitionStatus` reads DATES only, so a pending one whose window has
+    // already started would otherwise render as live and score. The ones
+    // needing an answer are surfaced above, as actions.
+    return [...comps].filter(calloutIsRunning)
+      .sort((a, b) => rank[competitionStatus(a, todayISO())] - rank[competitionStatus(b, todayISO())])
   }, [comps])
+
+  // ── Call-outs needing an answer (7a) ──────────────────────────────────
+  // "Anything needing an answer sits above the contests" — a call-out waiting
+  // on you is an action, not a standing. The DATABASE already decides who can
+  // SEE a pending one (069's read policy: admin, challenger, or invited), so
+  // these never have to hide a row the viewer should not have received.
+  const myCallouts = useMemo(
+    () => calloutsAwaitingMe(comps, profile?.id), [comps, profile?.id])
+  const approvalQueue = useMemo(
+    () => isAdmin ? calloutsAwaitingApproval(comps) : [], [comps, isAdmin])
+  // Mine that are still waiting on other people — so a challenger can see
+  // their own challenge did not vanish.
+  const myPending = useMemo(() => comps.filter(c =>
+    isCallout(c) && String(c.created_by || '') === String(profile?.id || '')
+    && ['pending_accept', 'pending_approval'].includes(calloutState(c))), [comps, profile?.id])
 
   async function copyOne(comp) {
     if (exporting) return
@@ -2047,6 +2179,38 @@ export default function Competitions() {
       fetchCompetitions(), fetchCompanyDeals(), fetchUsers(), fetchTeamChanges(), fetchLeads()])
     setComps(c || []); setDeals(d || []); setUsers(u || []); setTeamChanges(tc || [])
     setLeads(ld || []); setLoading(false)
+  }
+
+  // ── Call-outs (7a) ────────────────────────────────────────────────────
+  // Creating one is an ordinary INSERT — 069's `competitions_callout_own`
+  // policy lets a rep write only their OWN call-out, only in the pending
+  // state, and refuses anything else. The app does not need to know that; it
+  // tries, and a refusal surfaces as a toast.
+  async function saveCallout(row) {
+    const { error } = await insertCompetition(row, profile?.id)
+    if (error) { toast.error(error.message || 'Could not send the call-out'); return false }
+    toast.success('Call-out sent')
+    await load()
+    return true
+  }
+  // Answering and approving go through SECURITY DEFINER functions that
+  // re-check the caller themselves — only someone actually invited may answer,
+  // and only an admin may approve. The app never writes `callout_state`.
+  async function respond(comp, accept) {
+    setCalloutBusy(comp.id)
+    const { error } = await respondToCallout(comp.id, accept, profile?.id)
+    setCalloutBusy('')
+    if (error) { toast.error(error.message || 'Could not answer'); return }
+    toast.success(accept ? "You're in" : 'Turned down')
+    await load()
+  }
+  async function approve(comp, ok) {
+    setCalloutBusy(comp.id)
+    const { error } = await approveCallout(comp.id, ok)
+    setCalloutBusy('')
+    if (error) { toast.error(error.message || 'Could not settle it'); return }
+    toast.success(ok ? 'Call-out approved' : 'Call-out refused')
+    await load()
   }
 
   // Date-effective team membership for squads scoring — same rule as the
@@ -2192,6 +2356,16 @@ export default function Competitions() {
           <h1 className="text-lg md:text-xl font-bold text-bank-tx flex items-center gap-2"><Trophy size={18} className="text-bank-mu" /> Competitions</h1>
           <p className="text-[13px] text-bank-mu mt-0.5">See how you stack up in the contests we're running.</p>
         </div>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          {/* ANYONE CAN CALL SOMEONE OUT (7a) — the one place a non-admin can
+              create a contest. It exposes nothing: competitions carry no
+              money, and standings are computed in the browser from the deal
+              feed the viewer already reads. */}
+          <SecondaryButton onClick={() => setCalloutOpen(true)}
+            title="Challenge someone to a mini contest">
+            <Swords size={15} /> Call out
+          </SecondaryButton>
+        </div>
         {canManage && (
           <div className="flex items-center gap-2 flex-shrink-0">
             {sorted.length > 0 && (
@@ -2206,6 +2380,17 @@ export default function Competitions() {
           </div>
         )}
       </div>
+
+      {/* ANYTHING NEEDING AN ANSWER SITS ABOVE THE CONTESTS (7a) — and above
+          the TABS too, because an answer is not scoped to whichever tab
+          someone happens to have open. */}
+      {!loading && (
+        <>
+          <CalloutInbox callouts={myCallouts} users={users} onRespond={respond} busyId={calloutBusy} />
+          <CalloutApprovals callouts={approvalQueue} users={users} onApprove={approve} busyId={calloutBusy} />
+          <MyPendingCallouts callouts={myPending} users={users} profileId={profile?.id} />
+        </>
+      )}
 
       {/* TABS. Live contests, finished ones, and the Record Book — which was
           half this page, under every card, three screens down. */}
@@ -2310,6 +2495,11 @@ export default function Competitions() {
             </div>
           )}
         </>
+      )}
+
+      {calloutOpen && (
+        <CalloutModal me={profile?.id} users={users}
+          onSave={saveCallout} onClose={() => setCalloutOpen(false)} />
       )}
 
       {presentComp && presentData && (

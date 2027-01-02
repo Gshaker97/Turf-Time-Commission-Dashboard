@@ -5,6 +5,7 @@
  */
 import { supabase as rawSupabase, DEMO_MODE } from './supabase'
 import { singleFlight } from '../utils/singleFlight.js'
+import { nextCalloutState } from '../utils/callout.js'
 
 // ── READ-ONLY MODE (viewing as another user) ─────────────────
 // While an admin is impersonating a rep the browser holds that rep's real
@@ -315,6 +316,44 @@ export async function updateCompetition(id, data) {
     p => supabase.from('competitions').update(p).eq('id', id).select('id'),
     { ...data }
   ))
+}
+
+// ── Call-outs (Decision 7a, migration 069) ───────────────────────────────
+// Both of these go through SECURITY DEFINER functions that re-check the caller
+// themselves — only someone actually invited may answer, and only an admin may
+// approve. The app never writes `callout_state` directly; RLS refuses it.
+// `profileId` is only read in DEMO MODE — the real path resolves the caller
+// from their own JWT inside the SECURITY DEFINER function, which is the whole
+// point: a client cannot answer on someone else's behalf. Same shape as
+// `insertCompetition(data, profileId)`.
+export async function respondToCallout(id, accept, profileId) {
+  if (DEMO_MODE) {
+    const c = _competitions.find(x => x.id === id)
+    if (!c) return { data: null, error: { message: 'No such competition' } }
+    // DEMO HAS NO DATABASE, so the state machine is the JS mirror of the SQL.
+    // The real path below is the authoritative one.
+    const needsApproval = _settings?.callout_requires_approval !== false
+    const r = nextCalloutState(c, profileId, accept, needsApproval)
+    if (r.error) return { data: null, error: { message: r.error } }
+    _competitions = _competitions.map(x => x.id === id
+      ? { ...x, callout_accepts: r.answers, callout_state: r.state } : x)
+    return { data: r.state, error: null }
+  }
+  return supabase.rpc('respond_to_callout', { p_comp: id, p_accept: !!accept })
+}
+
+export async function approveCallout(id, approve) {
+  if (DEMO_MODE) {
+    const c = _competitions.find(x => x.id === id)
+    if (!c) return { data: null, error: { message: 'No such competition' } }
+    if (!['pending_accept', 'pending_approval'].includes(c.callout_state)) {
+      return { data: null, error: { message: 'This call-out has already been settled' } }
+    }
+    const state = approve ? 'active' : 'declined'
+    _competitions = _competitions.map(x => x.id === id ? { ...x, callout_state: state } : x)
+    return { data: state, error: null }
+  }
+  return supabase.rpc('approve_callout', { p_comp: id, p_approve: !!approve })
 }
 
 export async function deleteCompetition(id) {

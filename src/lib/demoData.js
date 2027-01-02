@@ -268,6 +268,40 @@ export const DEMO_COMPETITIONS = (() => {
                         'u-stephen', 'u-caleb', 'u-marc', 'u-codym', 'u-tylerm'],
       manual_scores: {}, active: true, created_by: 'u-keaton',
     },
+    // TWO CALL-OUTS MID-FLOW (7a), so both new panels are exercisable without a
+    // database: one waiting on Stephen's answer, one already accepted and
+    // sitting in front of an admin. Without these every assertion about the
+    // inbox and the approval queue would pass while proving nothing.
+    {
+      id: 'comp-callout-waiting',
+      name: 'Caleb Sartin v Stephen Long',
+      description: null, rules: null, prize: 'Loser buys lunch',
+      type: 'matchup', metric: 'revenue', goal_mode: 'race',
+      credit_mode: 'both', credit_split_pct: 0.5,
+      start_date: format(addDays(now, 1), 'yyyy-MM-dd'),
+      end_date: format(addDays(now, 8), 'yyyy-MM-dd'),
+      participant_ids: ['u-caleb', 'u-stephen'],
+      manual_scores: {}, sides: [], rounds: [], excluded_ids: [], exclusions: {}, prizes: [],
+      kind: 'callout', callout_state: 'pending_accept',
+      callout_invites: ['u-stephen'], callout_accepts: {}, callout_rule: 'all',
+      created_by: 'u-caleb',
+    },
+    {
+      id: 'comp-callout-approval',
+      name: 'Ricky Marrugo v 2 others',
+      description: null, rules: null, prize: 'Bragging rights',
+      type: 'individual', metric: 'deals', goal_mode: 'race',
+      credit_mode: 'both', credit_split_pct: 0.5,
+      start_date: format(addDays(now, 2), 'yyyy-MM-dd'),
+      end_date: format(addDays(now, 16), 'yyyy-MM-dd'),
+      participant_ids: ['u-ricky', 'u-bryan', 'u-jc'],
+      manual_scores: {}, sides: [], rounds: [], excluded_ids: [], exclusions: {}, prizes: [],
+      kind: 'callout', callout_state: 'pending_approval',
+      callout_invites: ['u-bryan', 'u-jc'],
+      callout_accepts: { 'u-bryan': 'accepted', 'u-jc': 'accepted' },
+      callout_rule: 'any2',
+      created_by: 'u-ricky',
+    },
     {
       id: 'comp-callout',
       name: 'Caleb v Marc',
