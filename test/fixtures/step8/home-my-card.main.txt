@@ -38,7 +38,7 @@ export default function Home() {
 
   const mr = months[selected];
   const me = viewId || profile?.id;
-  const { dataStartDate, estimatesFrom } = useSettings();
+  const { dataStartDate, estimatesFrom, clubLadders } = useSettings();
   const [leads, setLeads] = useState([]);
   const todayISO = dfFormat(new Date(), "yyyy-MM-dd");
 
@@ -120,6 +120,36 @@ export default function Home() {
   }, [leads, allDeals, users, months, selected, me]);
 
   const commission = useMemo(() => getUserCommission(monthDeals, me), [monthDeals, me]);
+
+  // ── MILESTONE (Decision 7i) + the club Keaton asked for on this card.
+  // `clubCrossings` has always DETECTED every crossing — it feeds the
+  // Dashboard's "recently happened" strip — and the rep was never told. The
+  // moment names WHAT IS NEXT, which turns a milestone into momentum rather
+  // than a full stop.
+  //
+  // YEAR LADDER, YTD REVENUE, and the strip says "YTD" out loud. The rest of
+  // this card follows the month picker, so an unlabelled lifetime-ish figure
+  // next to it is the two-periods-in-one-card trap the goal block already has
+  // a rule against. Keaton picked YTD for the label.
+  //
+  // The figure is REVENUE SOLD (owner-credited + leads closed) — the same
+  // number as the hero above it and the same default the standings board
+  // counts by, so the card cannot disagree with the board about which club
+  // someone is in.
+  const clubLadderYear = useMemo(() => clubLadder(clubLadders, "year"), [clubLadders]);
+  const ytdSold = useMemo(() => {
+    if (!me || !clubLadderYear.length) return 0;
+    const year = todayISO.slice(0, 4);
+    const { rows } = repActivity(leads, allDeals, {
+      users, from: `${year}-01-01`, to: `${year}-12-31`, onlyIds: [me],
+    });
+    const r = rows.find((x) => x.id === me);
+    return r ? r.revenue + r.leadRevenue : 0;
+  }, [leads, allDeals, users, me, todayISO, clubLadderYear.length]);
+  // ONE rule for "where am I on the ladder" — shared with the standings
+  // board, so the two can never disagree about which club someone is in.
+  const clubAt = clubProgress(ytdSold, clubLadderYear);
+  const myClub = clubAt.club, nextMyClub = clubAt.next;
 
   // Owner-credited revenue for a month — the SAME credit rule as `act.revenue`
   // and the Dashboard leaderboard. It used to be `setter_id === me`, which

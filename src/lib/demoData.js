@@ -205,10 +205,16 @@ export const DEMO_SETTINGS = {
   // Club ladders for the running standings board, so the feature is
   // exercisable without a database — the same reason demo carries
   // DEMO_LEADS and DEMO_FIELD_ACTIVITY. Thresholds only; no money moves.
+  // SCALED TO THE DEMO DEAL SET, not to real Turf Time numbers. The first
+  // version used the real thresholds ($100k+ a year), and demo's whole roster
+  // tops out around $10k — so NOBODY was ever in a club, in any period, and
+  // the club chips, the gap line and the milestone strip were all
+  // unexercisable without a database. That is the opposite of what demo data
+  // is for. The live ladders come from `app_settings` and are untouched.
   standings_clubs: {
-    month:   [{ at: 25000, name: '$25k Club' }, { at: 50000, name: '$50k Club' }, { at: 100000, name: '$100k Club' }],
-    quarter: [{ at: 75000, name: '$75k Club' }, { at: 150000, name: '$150k Club' }, { at: 300000, name: '$300k Club' }],
-    year:    [{ at: 100000, name: '$100k Club' }, { at: 250000, name: '$250k Club' }, { at: 500000, name: '$500k Club' }],
+    month:   [{ at: 4000, name: '$4k Club' }, { at: 8000, name: '$8k Club' }, { at: 15000, name: '$15k Club' }],
+    quarter: [{ at: 10000, name: '$10k Club' }, { at: 20000, name: '$20k Club' }, { at: 35000, name: '$35k Club' }],
+    year:    [{ at: 10000, name: '$10k Club' }, { at: 25000, name: '$25k Club' }, { at: 50000, name: '$50k Club' }],
   },
 }
 

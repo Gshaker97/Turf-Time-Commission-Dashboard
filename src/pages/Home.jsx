@@ -8,6 +8,7 @@ import { headIdSet, teamKeyFor, buildChangesByProfile, saleOwnerId, teamLabel } 
 import { onClickUnlessSelecting } from "../utils/selection";
 import { getUserCommission, countsInTotals, fmt } from "../utils/commission";
 import { personalBests } from "../utils/records";
+import { clubLadder, clubProgress } from "../utils/standings";
 // THE SAME ENGINE THE LEADS BY-REP BOARD USES. My Card is one person's row of
 // exactly those numbers, so set / ran / closed / leads can never disagree
 // between the two pages (per Keaton's spec: Appts Set, Appts Ran, Run %,
@@ -127,7 +128,7 @@ export default function Home() {
 
   const mr = months[selected];
   const me = viewId || profile?.id;
-  const { dataStartDate, estimatesFrom } = useSettings();
+  const { dataStartDate, estimatesFrom, clubLadders } = useSettings();
   const [leads, setLeads] = useState([]);
   const todayISO = dfFormat(new Date(), "yyyy-MM-dd");
 
@@ -209,6 +210,36 @@ export default function Home() {
   }, [leads, allDeals, users, months, selected, me]);
 
   const commission = useMemo(() => getUserCommission(monthDeals, me), [monthDeals, me]);
+
+  // ── MILESTONE (Decision 7i) + the club Keaton asked for on this card.
+  // `clubCrossings` has always DETECTED every crossing — it feeds the
+  // Dashboard's "recently happened" strip — and the rep was never told. The
+  // moment names WHAT IS NEXT, which turns a milestone into momentum rather
+  // than a full stop.
+  //
+  // YEAR LADDER, YTD REVENUE, and the strip says "YTD" out loud. The rest of
+  // this card follows the month picker, so an unlabelled lifetime-ish figure
+  // next to it is the two-periods-in-one-card trap the goal block already has
+  // a rule against. Keaton picked YTD for the label.
+  //
+  // The figure is REVENUE SOLD (owner-credited + leads closed) — the same
+  // number as the hero above it and the same default the standings board
+  // counts by, so the card cannot disagree with the board about which club
+  // someone is in.
+  const clubLadderYear = useMemo(() => clubLadder(clubLadders, "year"), [clubLadders]);
+  const ytdSold = useMemo(() => {
+    if (!me || !clubLadderYear.length) return 0;
+    const year = todayISO.slice(0, 4);
+    const { rows } = repActivity(leads, allDeals, {
+      users, from: `${year}-01-01`, to: `${year}-12-31`, onlyIds: [me],
+    });
+    const r = rows.find((x) => x.id === me);
+    return r ? r.revenue + r.leadRevenue : 0;
+  }, [leads, allDeals, users, me, todayISO, clubLadderYear.length]);
+  // ONE rule for "where am I on the ladder" — shared with the standings
+  // board, so the two can never disagree about which club someone is in.
+  const clubAt = clubProgress(ytdSold, clubLadderYear);
+  const myClub = clubAt.club, nextMyClub = clubAt.next;
 
   // Owner-credited revenue for a month — the SAME credit rule as `act.revenue`
   // and the Dashboard leaderboard. It used to be `setter_id === me`, which
@@ -616,6 +647,50 @@ export default function Home() {
           ))}
         </div>
       </Card>
+
+      {/* MILESTONE (7i) — the club they are in and the one they are chasing.
+          Its own strip rather than a fourth thing in the hero, which already
+          carries revenue, commission and two ranks. Renders only where a year
+          ladder is configured; with none there is no club to be in. */}
+      {clubLadderYear.length > 0 && (
+        <Card className="mb-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            {myClub ? (
+              <span className="inline-flex items-center gap-1.5 text-[14px] font-bold px-2.5 py-1 rounded-full flex-shrink-0"
+                style={GOLD_WASH}>
+                <Award size={14} className="text-bank-gold-tx" aria-hidden="true" /> {myClub.name}
+              </span>
+            ) : (
+              <span className="text-[14px] font-bold text-bank-mu flex-shrink-0">
+                Chasing your first club
+              </span>
+            )}
+            <span className="text-[13px] text-bank-fa tabular-nums flex-shrink-0">
+              {money(ytdSold)} YTD
+            </span>
+            {/* WHAT IS NEXT — the whole point of the moment. */}
+            {nextMyClub ? (
+              <span className="text-[13px] text-bank-mu min-w-0">
+                <span className="font-bold text-bank-tx tabular-nums">{money(clubAt.toGo)}</span>
+                {" "}to the {nextMyClub.name}
+              </span>
+            ) : (
+              <span className="text-[13px] font-semibold" style={{ color: "var(--pos)" }}>
+                🎉 every club cleared
+              </span>
+            )}
+          </div>
+          {/* The climb from the rung below to the next one, never across the
+              whole ladder — against the full ladder the bar barely moves near
+              the top, which is where the clubs worth chasing are. Same rule as
+              the prize locker's `pct`. */}
+          {nextMyClub && (
+            <span className="block mt-2 h-[6px] rounded-full overflow-hidden" style={{ background: "var(--raise)" }} aria-hidden="true">
+              <span className="block h-full rounded-full" style={{ width: `${Math.round(clubAt.pct * 100)}%`, background: "var(--gold)" }} />
+            </span>
+          )}
+        </Card>
+      )}
 
       {/* Self gens — the appointments they booked and what became of them */}
       <GroupCard title="Self Gens">

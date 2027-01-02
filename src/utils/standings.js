@@ -340,3 +340,35 @@ export function rankPasses(snapshots, field, { top = 5 } = {}) {
   }
   return out
 }
+
+// ── The milestone (Decision 7i) ───────────────────────────────────────────
+// `clubCrossings` has always DETECTED every crossing — it feeds the
+// Dashboard's "recently happened" strip — and the person who crossed was never
+// told. The moment names WHAT IS NEXT, which turns a milestone into momentum
+// rather than a full stop.
+//
+// ONE rule for "where am I on the club ladder", so My Card, the standings
+// board and the clubs tile cannot disagree about which club someone is in or
+// how far the bar has moved. They already draw the same pips, the same "N to
+// the next" and the same gold rung two or three times over.
+export function clubProgress(value, ladder) {
+  const v = Number(value) || 0
+  const rungs = Array.isArray(ladder) ? ladder : []
+  const club = clubFor(v, rungs)
+  const next = nextClub(v, rungs)
+  // THE CLIMB IS FROM THE RUNG BELOW TO THE NEXT ONE, never across the whole
+  // ladder: measured against the full ladder the bar barely moves near the
+  // top, which is exactly where the clubs worth chasing are. Same rule the
+  // prize locker's `pct` follows.
+  const floor = club ? club.at : 0
+  const span = next ? next.at - floor : 0
+  return {
+    club, next,
+    value: v,
+    toGo: next ? Math.max(0, next.at - v) : null,
+    pct: span > 0 ? Math.max(0, Math.min(1, (v - floor) / span)) : (next ? 0 : 1),
+    // An EMPTY ladder is never complete — a contest with no rungs set up has
+    // not been cleared, the same rule `lockerProgress` follows.
+    complete: rungs.length > 0 && !next,
+  }
+}

@@ -3602,10 +3602,77 @@ when 2nd is worth something.**
   check fails the **gold-filled Create button**, which has dark text on gold and
   is correct by design. **Measure against each element's OWN background.**
 
-**Still to build from Decision 7**: call-outs (7a), brackets (7b), milestone
-moments (7i), and clubs absorbing a prize (7j). Shipped: the builder rework
-(7c), Exclusions (7d), the appointment metrics (7e), prizes by place (7f), the
-tiles (7g) and the winning moment (7h).
+## The milestone moment (Decision 7i, Jan 2027)
+
+**`clubCrossings` has always DETECTED every club crossing** — it feeds the
+Dashboard's "recently happened" strip, which tells everyone ELSE — and the
+person who crossed was never told anything. Per Keaton, the moment names **what
+is next** ("$14,600 to the $25k Club"), which turns a milestone into momentum
+rather than a full stop.
+
+It lands on **My Card**, which also closes a gap from Decision 4: Keaton said
+"their revenue club should definitely be added though" and it never was.
+
+- **`clubProgress(value, ladder)` in `utils/standings.js` is the ONE rule** for
+  "where am I on the club ladder", shared with the board and with 7j's clubs
+  tile when that lands. They already draw the same pips, the same "N to the
+  next" and the same gold rung two or three times over.
+  - **THE CLIMB IS FROM THE RUNG BELOW TO THE NEXT ONE**, never across the whole
+    ladder — measured against the full ladder the bar barely moves near the top,
+    which is exactly where the clubs worth chasing are. Same rule
+    `lockerProgress` follows. (Asserted: $175k between $100k and $250k reads
+    50%, not 35%.)
+  - **AN EMPTY LADDER IS NEVER COMPLETE** — a ladder nobody has configured has
+    not been cleared, so a card cannot congratulate someone for a contest that
+    does not exist. Same rule again.
+  - A club is the **HIGHEST rung cleared — an identity, never a count.** That is
+    the load-bearing difference from the prize locker, which is an inventory
+    ("4 of 15"). You would never say "you're in 4 clubs".
+- **YEAR LADDER, YTD REVENUE, and the strip says "YTD" out loud.** The rest of
+  My Card follows the month picker, so an unlabelled longer-period figure beside
+  it is the two-periods-in-one-card trap the goal block already has a rule
+  against. Keaton picked YTD for the label.
+- **The figure is REVENUE SOLD** (owner-credited + leads closed) — the same
+  number as the hero directly above it and the same default the standings board
+  counts by, so the card cannot disagree with the board about which club
+  someone is in.
+- **Its own strip, not a fourth thing in the hero**, which already carries
+  revenue, commission and two ranks. It renders only where a year ladder is
+  configured; with none there is no club to be in.
+- A rep below the first rung reads **"Chasing your first club"** with the gap to
+  it, never a blank — the first rung is still a thing to aim at.
+
+**DEMO'S CLUB THRESHOLDS WERE UNREACHABLE AND THE WHOLE FEATURE WAS
+UNEXERCISABLE.** They were seeded at the real Turf Time numbers ($100k/$250k/
+$500k a year) while demo's entire roster tops out around $10k — so **nobody was
+ever in a club, in any period**, and the board's club chips, its gap line and
+this strip could not be driven without a database. That is the opposite of what
+demo data is for. Now scaled to the demo deal set ($10k/$25k/$50k a year), which
+puts one rep in a club and another chasing their first, so both paths render.
+The live ladders come from `app_settings` and are untouched. **Check a demo
+fixture is reachable by the demo data before trusting a green pass over it.**
+
+- 8 engine assertions (`test/club-milestone.test.mjs`), each paired with a
+  control, mutation-checked three ways: measuring the bar across the whole
+  ladder, an empty ladder reading as cleared, and the gap printing the threshold
+  instead of the distance — each fail named tests.
+- 13 browser assertions at 390/430/768/1280: the club named, the YTD label, the
+  gap to the next club, the bar at 3% (from the rung below) rather than 21%
+  (across the ladder), the chasing-first-club path, and the Dashboard board's
+  chips now rendering in demo at all.
+- Probe note: the four clipped lines in "Your best ever" are the deliberate
+  `truncate` on LABEL lines and are **pre-existing — verified by measuring the
+  previous commit, same four, all `text-overflow: ellipsis`.** The probe now
+  skips an intentional ellipsis on a label but still flags any clipped MONEY
+  figure, since a truncated number reads as a real, smaller one.
+- The step-8 guard on `Home.jsx` failed honestly; regenerated only after proving
+  the write surface is byte-identical (12 lines, none added or removed, all five
+  named writers intact) — +26/-1 lines, all reads and markup.
+
+**Still to build from Decision 7**: call-outs (7a), brackets (7b), and clubs
+absorbing a prize (7j). Shipped: the builder rework (7c), Exclusions (7d), the
+appointment metrics (7e), prizes by place (7f), the tiles (7g), the winning
+moment (7h) and the milestone moment (7i).
 
 ## Admin is a TAB for admins (Jan 2027) — reversing part of Decision 1
 
