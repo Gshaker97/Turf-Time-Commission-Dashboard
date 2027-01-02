@@ -3525,9 +3525,86 @@ tab or a drawer needs the same treatment.
   lines are byte-identical (none added, none removed) and all five named
   writers survive — +27/-5 lines, all reads and comments.
 
-**Still to build from Decision 7**: call-outs (7a), brackets (7b), prizes by
-place (7f), milestone moments (7i), and clubs absorbing a prize (7j). Shipped:
-the builder rework (7c), Exclusions (7d), the appointment metrics (7e), the
+## Prizes by place (Decision 7f, migration 069, Jan 2027)
+
+`competitions.prize` (064) is ONE line, so until now **2nd place was worth
+nothing**. Per Keaton: a prize per finishing place, plus a line for LAST place —
+he already runs contests that way ("loser buys lunch"). The reason it earns its
+keep is the gap line on the board: **"$3,100 behind 2nd" only means something
+when 2nd is worth something.**
+
+- **`compPrizes(comp)` is the one reader** — `[{ place, prize }]` → `{ places
+  ascending, last }`. Order is never trusted from the column (hand-editable
+  jsonb), and `place: 'last'` is accepted however it is spelled. **A PLACE WITH
+  NO PRIZE IS NOT A PRIZE**: a blank row is what a half-filled editor looks
+  like and "2nd — " reads as a bug, the same rule `compTiers` applies to a rung
+  with no threshold. A duplicate place keeps the FIRST.
+- **`prizeForRank(rank, total, comp)`** answers what a row is in line for.
+  **LAST PLACE NEEDS SOMEBODY TO BE BEHIND**: in a field of one, first and last
+  are the same person, so the last line is not awarded. Where a place prize
+  reaches the bottom of a small field, **the PLACE wins** — being paid for
+  coming 2nd *and* for coming last in a field of two is a contradiction, and the
+  place is the more specific statement.
+- **`competitions.prize` STAYS as the headline stake**; `prizes` is the full
+  table for the board. Two columns, two jobs. A contest given a table but no
+  headline falls back to its top place on the tile, so it never shows nothing.
+- **A TIE ACROSS A PRIZE BOUNDARY IS NAMED, NEVER RESOLVED BY ROW ORDER**
+  (`prizeBoundaryTies`). `competitionStandings` numbers rows 1..n for DISPLAY
+  and sorts equal scores in entrant order, so handing one of two tied reps the
+  1st prize and the other the 2nd comes down to `participant_ids` order — the
+  same arbitrary-order fault `raceWinner` reports as a tie instead. But a prize
+  table is a PAYOUT and only a person can split it, so the board states it and
+  an admin decides. Ties were rare when every contest was revenue; since the
+  appointment and rate metrics (7e) they are routine.
+  - **A TIE AT ZERO IS NOT A DISPUTE WHILE A CONTEST IS STILL RUNNING.** In week
+    one everybody is on nothing, so the bottom of the board is one big tie
+    straddling the last-place line — found in demo, where four reps on 0 spanned
+    3rd through 6th. Same "week one of every contest" noise the gap line already
+    had fixed ("$0.00 behind X" became "level with X"). Pass `todayISO` and a
+    FINISHED contest still reports it, because then it is a real unresolved
+    payout.
+- **Surfaces.** The stake band lists both ends (short by nature — two to four
+  rows, unlike a fifteen-rung ladder — so it wraps in place rather than hiding
+  behind a collapse); each standings row carries what it is in line for; and the
+  gap line names it ("$5,400.00 behind Stephen Long · **1st takes Steak
+  dinner**"). The row chip sits in the BADGE ZONE with `manual` and `🎉 Earned`,
+  because it is variable-width and only on some rows — anything after it would
+  push the fixed columns a different distance on every row, which is the
+  raggedness those measured columns exist to remove. It is hidden below `sm`:
+  on a phone the name and the figure are what the row is for.
+- **`fieldSize` rides with `rowCols`** so all four `StandRow` call sites get it
+  at once — last place cannot be known from a rank alone.
+- **The builder offers the next UNUSED place**, so clicking Add twice gives 1st
+  then 2nd and never two of the same; the engine keeps only the first of a
+  duplicate, so a silent duplicate would read as the editor losing a row. The
+  last-place button disappears once one exists.
+- 16 engine assertions (`test/comp-prizes.test.mjs`), each paired with a
+  control, mutation-checked six ways: awarding last place in a field of one,
+  last outranking an explicit place prize, a blank prize row rendering, every
+  tie being flagged rather than only boundary ones, a duplicate keeping the last
+  instead of the first, and a zero tie flagged on a live contest — each fail
+  named tests. **One guard passed a mutation and was SHARPENED**: asserting a
+  lone entrant is not last proved nothing against a table with a 1st-place
+  prize, because `own` returns before the last-place line is ever reached. It
+  now uses a table with a last line and nothing for 1st.
+- 22 browser assertions: both ends on the band, exactly the four prize-bearing
+  rows of six carrying a chip, the zero tie NOT flagged while running, the gap
+  line naming the prize above, and the builder's place sequencing — with
+  nothing clipped at 390/768/1280/1440.
+- **The payload key is pinned and the pin survives a fixture regeneration** —
+  mutation-checked BOTH ways: renaming `prizes:` in `handleSubmit` fails, and
+  renaming it *and* regenerating the fixture from the broken code still fails.
+  That second path is the one that would otherwise hide a dropped key.
+- **Demo seeds a four-line prize table** on Top Closer (1st/2nd/3rd/last);
+  without it every assertion about the table would have passed while proving
+  nothing.
+- Probe trap, the documented one again: a flat "is this text dark?" contrast
+  check fails the **gold-filled Create button**, which has dark text on gold and
+  is correct by design. **Measure against each element's OWN background.**
+
+**Still to build from Decision 7**: call-outs (7a), brackets (7b), milestone
+moments (7i), and clubs absorbing a prize (7j). Shipped: the builder rework
+(7c), Exclusions (7d), the appointment metrics (7e), prizes by place (7f), the
 tiles (7g) and the winning moment (7h).
 
 ## Admin is a TAB for admins (Jan 2027) — reversing part of Decision 1

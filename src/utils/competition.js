@@ -1364,3 +1364,112 @@ export function winnerNames(winner) {
   if (names.length === 2) return `${names[0]} & ${names[1]}`
   return `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`
 }
+
+// ── Prizes by place (Decision 7f, migration 069) ──────────────────────────
+// `competitions.prize` (064) is ONE line and is the headline stake; today 2nd
+// place is worth nothing. Per Keaton: a prize per finishing place, plus a line
+// for LAST place — he already runs contests that way ("loser buys lunch").
+//
+// The reason it matters is the gap line: "$3,100 behind 2nd" only means
+// something when 2nd is worth something.
+const LAST_PLACE = (v) => /^(last|lastplace|last_place)$/i.test(String(v ?? '').trim())
+
+// `[{ place, prize }]` → { places: ascending, last } — never trusted from the
+// column, which is hand-editable jsonb and can arrive in any order.
+//
+// A PLACE WITH NO PRIZE IS NOT A PRIZE: an empty row is what a half-filled
+// editor looks like, and rendering "2nd — " reads as a bug. Same rule
+// `compTiers` applies to a rung with no threshold.
+export function compPrizes(comp) {
+  const raw = Array.isArray(comp?.prizes) ? comp.prizes : []
+  const byPlace = new Map()
+  let last = null
+  for (const row of raw) {
+    const prize = String(row?.prize ?? '').trim()
+    if (!prize) continue
+    if (LAST_PLACE(row?.place)) { if (!last) last = { place: 'last', prize }; continue }
+    const n = Number(row?.place)
+    if (!Number.isInteger(n) || n < 1) continue
+    if (!byPlace.has(n)) byPlace.set(n, { place: n, prize })   // first wins
+  }
+  return { places: [...byPlace.values()].sort((a, b) => a.place - b.place), last }
+}
+
+export const hasPlacePrizes = (comp) => {
+  const { places, last } = compPrizes(comp)
+  return places.length > 0 || !!last
+}
+
+// What the row at `rank` is in line for, out of a field of `total`.
+//
+// LAST PLACE NEEDS SOMEBODY TO BE BEHIND: with one entrant, first and last are
+// the same person, so the last-place line is not awarded — and where a field is
+// small enough that the bottom of the prize list reaches the bottom of the
+// board, the PLACE prize wins, because being paid for coming 2nd and for coming
+// last in a field of two is a contradiction.
+export function prizeForRank(rank, total, comp) {
+  const { places, last } = compPrizes(comp)
+  const r = Number(rank)
+  if (!Number.isInteger(r) || r < 1) return null
+  const own = places.find(p => p.place === r)
+  if (own) return own
+  if (last && total >= 2 && r === total) return { ...last, isLast: true }
+  return null
+}
+
+// How a place reads: 1st, 2nd, 3rd, 11th, and 'Last'.
+export function placeLabel(place) {
+  if (LAST_PLACE(place)) return 'Last'
+  const n = Number(place)
+  if (!Number.isInteger(n) || n < 1) return ''
+  const rem100 = n % 100, rem10 = n % 10
+  const suffix = rem100 >= 11 && rem100 <= 13 ? 'th'
+    : rem10 === 1 ? 'st' : rem10 === 2 ? 'nd' : rem10 === 3 ? 'rd' : 'th'
+  return `${n}${suffix}`
+}
+
+// TIES THAT STRADDLE A PRIZE BOUNDARY, named rather than silently resolved.
+// `competitionStandings` numbers rows 1..n for DISPLAY and sorts equal scores
+// in entrant order, so two people on the same score are ordered by whoever
+// happens to sit first in `participant_ids`. Handing one of them the 1st prize
+// and the other the 2nd on that basis is exactly the arbitrary-order fault
+// `raceWinner` reports as a tie instead — but a prize table is a payout, and
+// only a person can split it. So the board states it and an admin decides.
+//
+// Ties were rare when every contest was revenue; since the appointment and
+// rate metrics (7e) they are routine (3 deals each, 100% each).
+// A TIE AT ZERO IS NOT A PRIZE DISPUTE WHILE A CONTEST IS STILL RUNNING.
+// In the first week of every contest everybody is on nothing, so the bottom of
+// the board is one big tie straddling the last-place line — the same "week one
+// of every contest" noise the gap line already had fixed ("$0.00 behind X"
+// became "level with X"). Pass `todayISO` and a finished contest still reports
+// it, because then it is a real unresolved payout.
+export function prizeBoundaryTies(standings = [], comp, todayISO = null) {
+  if (!hasPlacePrizes(comp)) return []
+  const ended = todayISO ? competitionStatus(comp, todayISO) === 'ended' : false
+  const total = standings.length
+  const out = []
+  let i = 0
+  while (i < total) {
+    let j = i
+    while (j + 1 < total && standings[j + 1].score === standings[i].score) j++
+    if (j > i && (standings[i].score !== 0 || ended)) {
+      // A tie spanning rows i..j matters only when those rows are not all in
+      // line for the same thing.
+      const prizes = []
+      for (let k = i; k <= j; k++) {
+        const p = prizeForRank(standings[k].rank, total, comp)
+        prizes.push(p ? `${placeLabel(p.place)}|${p.prize}` : '')
+      }
+      if (new Set(prizes).size > 1) {
+        out.push({
+          score: standings[i].score,
+          names: standings.slice(i, j + 1).map(e => e.name),
+          places: standings.slice(i, j + 1).map(e => e.rank),
+        })
+      }
+    }
+    i = j + 1
+  }
+  return out
+}

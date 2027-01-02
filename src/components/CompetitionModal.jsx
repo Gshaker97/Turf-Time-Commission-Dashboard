@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, Fragment } from 'react'
 import { X, Plus, Trash2, Search, ChevronUp, ChevronDown } from 'lucide-react'
 import { COMP_TYPES, COMP_METRICS, COMP_GOAL_MODES, COMP_CREDIT_MODES, teamAvgRoster, isApptMetric, isRateMetric,
-  COMP_TEMPLATES, applyTemplate, templateFor, creditExample, EXCLUSION_DEFAULTS } from '../utils/competition'
+  COMP_TEMPLATES, applyTemplate, templateFor, creditExample, EXCLUSION_DEFAULTS, placeLabel } from '../utils/competition'
 import { headIdSet, teamLabel, teamKeyFor, isFlex, isAway } from '../utils/team'
 import { useSettings } from '../contexts/SettingsContext'
 import { fmt } from '../utils/commission'
@@ -48,6 +48,10 @@ const BLANK = {
   // EXCLUSIONS (7d) — what does not count. Every rule is OFF when unset,
   // so a contest that never visits that panel scores exactly as before.
   exclusions: {},
+  // PRIZES BY PLACE (7f) — [{ place, prize }], `place: 'last'` for the line
+  // Keaton already runs ("loser buys lunch"). Empty means the contest has only
+  // its headline `prize`, which is how every existing contest reads.
+  prizes: [],
 }
 const newId = (p) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 
@@ -81,6 +85,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
         // seeding it with defaults would silently change a running
         // contest's rules the next time anyone opened it to fix a typo.
         exclusions: competition.exclusions ?? {},
+        prizes: Array.isArray(competition.prizes) ? competition.prizes : [],
       })
     } else setForm({ ...BLANK, exclusions: EXCLUSION_DEFAULTS(statusLabels) })
   }, [competition])
@@ -131,6 +136,26 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
   const pickableStatuses = useMemo(
     () => statusLabels.filter(st => !/^(canceled|cancelled)$/i.test(String(st || '').trim())),
     [statusLabels])
+  // ── Prizes by place (7f) ──────────────────────────────────────────────
+  // Rows are kept in PLACE order with the last-place line pinned to the
+  // bottom, which is how a prize table reads; `compPrizes` sorts on the way
+  // out too, so a hand-edited row can never render out of order.
+  const prizeRows = form.prizes || []
+  const setPrizeRows = (rows) => setForm(f => ({ ...f, prizes: rows }))
+  const setPrizeAt = (i, v) => setPrizeRows(prizeRows.map((r, k) => k === i ? { ...r, prize: v } : r))
+  const removePrizeAt = (i) => setPrizeRows(prizeRows.filter((_, k) => k !== i))
+  // The next place to offer is the first unused one, so clicking Add twice
+  // never produces two 2nd places — the engine keeps only the first of a
+  // duplicate, so a silent duplicate would read as the editor losing a row.
+  const nextPlace = () => {
+    const used = new Set(prizeRows.filter(r => !/^last/i.test(String(r.place))).map(r => Number(r.place)))
+    let n = 1; while (used.has(n)) n++
+    return n
+  }
+  const addPlace = () => setPrizeRows([...prizeRows, { place: nextPlace(), prize: '' }])
+  const hasLast = prizeRows.some(r => /^last/i.test(String(r.place)))
+  const addLast  = () => setPrizeRows([...prizeRows, { place: 'last', prize: '' }])
+
   const setX = (k, v) => setForm(f => ({ ...f, exclusions: { ...(f.exclusions || {}), [k]: v } }))
   const toggleX = (k, value, all) => setForm(f => {
     const cur = f.exclusions?.[k]
@@ -386,6 +411,12 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
         if (Array.isArray(x.offices) && x.offices.length && x.offices.length < offices.length) out.offices = x.offices
         return out
       })(),
+      // PRIZES BY PLACE (7f). A row with no prize typed is not a prize — a
+      // blank is what a half-filled editor looks like, and the engine drops it
+      // anyway, so storing it would only make the row lie about itself.
+      prizes: (form.prizes || [])
+        .filter(r => String(r.prize ?? '').trim())
+        .map(r => ({ place: r.place, prize: String(r.prize).trim() })),
       // Only a locker stores a ladder, and only rungs with a real number: one
       // with no threshold can never be unlocked, so it is not a prize. Sorted
       // on the way in as well as on the way out, so the stored row reads in
@@ -701,6 +732,56 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
             </div>
           )}
 
+
+          {/* ── PRIZES BY PLACE (Decision 7f, migration 069) ─────────────────
+              `competitions.prize` (064) is ONE line, so 2nd place was worth
+              nothing. Per Keaton: a prize per place plus a LAST-place line,
+              which he already runs ("loser buys lunch"). The reason it earns
+              its keep is the gap line on the board — "$3,100 behind 2nd" only
+              means something when 2nd is worth something. */}
+          <Field label="Prizes by place">
+            <div className="space-y-2">
+              {prizeRows.length === 0 && (
+                <p className="text-[13px] text-bank-mu">
+                  Nothing set. The contest still shows its headline prize above; add places here to
+                  say what 2nd, 3rd — or last — is worth.
+                </p>
+              )}
+              {prizeRows.map((r, i) => {
+                const isLast = /^last/i.test(String(r.place))
+                return (
+                  <div key={`${r.place}-${i}`} className="flex items-center gap-2">
+                    <span className="w-12 flex-shrink-0 text-[13px] font-bold tabular-nums"
+                      style={{ color: isLast ? 'var(--fa)' : 'var(--gold-tx)' }}>
+                      {placeLabel(r.place)}
+                    </span>
+                    <input value={r.prize ?? ''} onChange={e => setPrizeAt(i, e.target.value)}
+                      placeholder={isLast ? 'Buys lunch' : 'Steak dinner'}
+                      aria-label={`${placeLabel(r.place)} place prize`}
+                      style={WELL_INPUT} className={`${smallIn} flex-1 min-w-0`} />
+                    <IconButton onClick={() => removePrizeAt(i)} title={`Remove ${placeLabel(r.place)}`}>
+                      <Trash2 size={14} />
+                    </IconButton>
+                  </div>
+                )
+              })}
+              <div className="flex flex-wrap items-center gap-2">
+                <SecondaryButton type="button" compact onClick={addPlace}>
+                  <Plus size={13} /> Add a place
+                </SecondaryButton>
+                {!hasLast && (
+                  <SecondaryButton type="button" compact onClick={addLast}>
+                    <Plus size={13} /> Add last place
+                  </SecondaryButton>
+                )}
+              </div>
+              <p className="text-[13px] text-bank-fa">
+                Reps see these on the board, and each standings row shows what it is in line for.
+                Last place needs at least two entrants — in a field of one, first and last are the
+                same person.
+              </p>
+            </div>
+          </Field>
 
           {/* ── EXCLUSIONS (Decision 7d, migration 069) ──────────────────────
               Per Keaton: "things that dont count: such as deals below x

@@ -10,6 +10,10 @@ const BLANK = {
   // EXCLUSIONS (7d) — what does not count. Every rule is OFF when unset,
   // so a contest that never visits that panel scores exactly as before.
   exclusions: {},
+  // PRIZES BY PLACE (7f) — [{ place, prize }], `place: 'last'` for the line
+  // Keaton already runs ("loser buys lunch"). Empty means the contest has only
+  // its headline `prize`, which is how every existing contest reads.
+  prizes: [],
 }
 const newId = (p) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 
@@ -43,6 +47,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
         // seeding it with defaults would silently change a running
         // contest's rules the next time anyone opened it to fix a typo.
         exclusions: competition.exclusions ?? {},
+        prizes: Array.isArray(competition.prizes) ? competition.prizes : [],
       })
     } else setForm({ ...BLANK, exclusions: EXCLUSION_DEFAULTS(statusLabels) })
   }, [competition])
@@ -93,6 +98,26 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
   const pickableStatuses = useMemo(
     () => statusLabels.filter(st => !/^(canceled|cancelled)$/i.test(String(st || '').trim())),
     [statusLabels])
+  // ── Prizes by place (7f) ──────────────────────────────────────────────
+  // Rows are kept in PLACE order with the last-place line pinned to the
+  // bottom, which is how a prize table reads; `compPrizes` sorts on the way
+  // out too, so a hand-edited row can never render out of order.
+  const prizeRows = form.prizes || []
+  const setPrizeRows = (rows) => setForm(f => ({ ...f, prizes: rows }))
+  const setPrizeAt = (i, v) => setPrizeRows(prizeRows.map((r, k) => k === i ? { ...r, prize: v } : r))
+  const removePrizeAt = (i) => setPrizeRows(prizeRows.filter((_, k) => k !== i))
+  // The next place to offer is the first unused one, so clicking Add twice
+  // never produces two 2nd places — the engine keeps only the first of a
+  // duplicate, so a silent duplicate would read as the editor losing a row.
+  const nextPlace = () => {
+    const used = new Set(prizeRows.filter(r => !/^last/i.test(String(r.place))).map(r => Number(r.place)))
+    let n = 1; while (used.has(n)) n++
+    return n
+  }
+  const addPlace = () => setPrizeRows([...prizeRows, { place: nextPlace(), prize: '' }])
+  const hasLast = prizeRows.some(r => /^last/i.test(String(r.place)))
+  const addLast  = () => setPrizeRows([...prizeRows, { place: 'last', prize: '' }])
+
   const setX = (k, v) => setForm(f => ({ ...f, exclusions: { ...(f.exclusions || {}), [k]: v } }))
   const toggleX = (k, value, all) => setForm(f => {
     const cur = f.exclusions?.[k]
@@ -348,6 +373,12 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
         if (Array.isArray(x.offices) && x.offices.length && x.offices.length < offices.length) out.offices = x.offices
         return out
       })(),
+      // PRIZES BY PLACE (7f). A row with no prize typed is not a prize — a
+      // blank is what a half-filled editor looks like, and the engine drops it
+      // anyway, so storing it would only make the row lie about itself.
+      prizes: (form.prizes || [])
+        .filter(r => String(r.prize ?? '').trim())
+        .map(r => ({ place: r.place, prize: String(r.prize).trim() })),
       // Only a locker stores a ladder, and only rungs with a real number: one
       // with no threshold can never be unlocked, so it is not a prize. Sorted
       // on the way in as well as on the way out, so the stored row reads in

@@ -17,6 +17,7 @@ import {
   isOrgGoal, orgContributors, compDateRange, isRateMetric, rateSub,
   exclusionFacts, myExcludedDeals,
   wonRaces, recentWins, winsBoard, raceLabel, winnerNames, shiftDay,
+  compPrizes, prizeForRank, placeLabel, prizeBoundaryTies,
 } from '../utils/competition'
 import { headIdSet, teamKeyFor, buildChangesByProfile } from '../utils/team'
 import { fmt } from '../utils/commission'
@@ -206,7 +207,8 @@ function StakeBand({ comp }) {
   const tiers = isLocker(comp) ? compTiers(comp) : []
   const perRep = perRepComp(comp)
   const target = comp.goal_mode === 'target' ? Number(comp.goal_target) || 0 : 0
-  if (!prize && !tiers.length) return null
+  const { places, last } = compPrizes(comp)
+  if (!prize && !tiers.length && !places.length && !last) return null
   return (
     <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 rounded-xl"
       style={{ background: 'color-mix(in srgb, var(--gold) 10%, transparent)',
@@ -221,6 +223,24 @@ function StakeBand({ comp }) {
         </span>
       )}
       {target > 0 && <span className="text-[13px] text-bank-mu">at {fmtScore(target, comp.metric, perRep)}</span>}
+      {/* BOTH ENDS SHOW ON THE CARD (7f). Short by nature — a prize table is
+          two to four rows, unlike a fifteen-rung ladder — so it wraps in place
+          rather than hiding behind a collapse. */}
+      {(places.length > 0 || last) && (
+        <span className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t mt-1"
+          style={{ borderColor: 'color-mix(in srgb, var(--gold) 20%, transparent)' }}>
+          {places.map(p => (
+            <span key={p.place} className="text-[13px] text-bank-mu">
+              <b className="text-bank-gold-tx">{placeLabel(p.place)}</b> {p.prize}
+            </span>
+          ))}
+          {last && (
+            <span className="text-[13px] text-bank-fa">
+              <b>Last</b> {last.prize}
+            </span>
+          )}
+        </span>
+      )}
     </div>
   )
 }
@@ -248,6 +268,10 @@ function tilePhoto(comp) {
 function tilePrize(comp) {
   const p = String(comp.prize || '').trim()
   if (p) return p
+  // A contest given a prize TABLE (7f) but no headline stake still has
+  // something to show: the top place is the stake it is selling.
+  const { places } = compPrizes(comp)
+  if (places.length) return places[0].prize
   const tiers = compTiers(comp)
   for (const t of tiers) if (String(t.prize || '').trim()) return String(t.prize).trim()
   return ''
@@ -429,7 +453,7 @@ function PrizeLadder({ comp, standings, myEntry }) {
   )
 }
 
-function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleComp, move = null, pace = null, startOpen = false, bar = 0, cols = null, showBar = false, showMove = false }) {
+function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleComp, move = null, pace = null, startOpen = false, bar = 0, cols = null, showBar = false, showMove = false, fieldSize = 0 }) {
   const metric = comp.metric
   // Team Average: the score is an AVERAGE (total ÷ rep count), so the row
   // shows the math under it instead of the deals-type revenue sub-line.
@@ -465,6 +489,22 @@ function StandRow({ e, comp, deals, users, canManage, mine, teamCtx, onToggleCom
             would be pushed a different distance on every row — which is the
             raggedness the fixed columns below exist to remove. */}
         {e.manual && <span className="text-[12px] uppercase text-bank-fa tracking-wide flex-shrink-0">manual</span>}
+        {/* WHAT THIS ROW IS IN LINE FOR (7f). In the badge zone with the
+            others because it is variable-width and only on some rows —
+            anything after it would push the fixed columns a different
+            distance on every row. Hidden below `sm`: on a phone the name and
+            the figure are what the row is for. */}
+        {(() => {
+          const pz = prizeForRank(e.rank, fieldSize, comp)
+          if (!pz) return null
+          return (
+            <span className="hidden sm:inline-flex items-center gap-1 text-[12px] font-semibold flex-shrink-0 max-w-[40%] truncate"
+              style={{ color: pz.isLast ? 'var(--fa)' : 'var(--gold-tx)' }}
+              title={`${placeLabel(pz.place)}: ${pz.prize}`}>
+              <Gift size={11} className="flex-shrink-0" /> {pz.prize}
+            </span>
+          )
+        })()}
         {e.earned && (
           <span className="text-[12px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full flex-shrink-0"
             style={{ color: POS, border: '1px solid rgba(169,196,178,0.45)' }}>🎉 Earned</span>
@@ -788,7 +828,9 @@ function CompetitionCard({ comp, deals, users, leads = [], profileId, canManage,
   // movement column on a contest with no arrows anywhere is just a gap.
   const showBar = wide && !!leader && leader.score > 0
   const showMove = movement.size > 0
-  const rowCols = { cols, showBar, showMove }
+  // `fieldSize` rides with the column widths so all four StandRow call sites
+  // get it at once — last place (7f) cannot be known from a rank alone.
+  const rowCols = { cols, showBar, showMove, fieldSize: standings.length }
 
   // A podium needs three: two entrants on a podium reads as a bug. Only the
   // full-width card has the room, and only when the whole board is showing.
@@ -992,6 +1034,20 @@ function CompetitionCard({ comp, deals, users, leads = [], profileId, canManage,
                 move={movement.get(e.id)} pace={myPace} bar={shareOf(e)} {...rowCols} />
             ))
           )}
+          {/* A TIE ACROSS A PRIZE BOUNDARY IS NAMED, NOT RESOLVED (7f). The
+              board numbers rows 1..n for display and sorts equal scores in
+              entrant order, so handing one of two tied reps the 1st prize and
+              the other the 2nd comes down to `participant_ids` order. A prize
+              table is a payout and only a person can split it. */}
+          {prizeBoundaryTies(standings, dispComp, todayISO()).map((t, i) => (
+            <p key={i} className="text-[13px] px-3 py-1.5" style={{ color: WARN }}>
+              {t.names.length > 2
+                ? `${t.names.slice(0, -1).join(', ')} and ${t.names[t.names.length - 1]}`
+                : t.names.join(' and ')} are tied for{' '}
+              {t.places.map(placeLabel).join(' / ')} — decide who takes which prize.
+            </p>
+          ))}
+
           {/* If the viewer is outside the visible top and not shown, pin their row */}
           {!open && myEntry && myEntry.rank > 5 && (
             <>
@@ -1480,7 +1536,15 @@ function YourSpot({ comps, deals, users, profile, teamCtx, isAdmin, ghostIds, le
                     // it read as for every rep on a board where nobody has
                     // scored yet, i.e. the first week of every contest.
                     ? gap > 0
-                      ? <span className="text-[13px] text-bank-mu min-w-0 truncate">{fmtScore(gap, comp.metric, perRep)} behind {ahead.name}</span>
+                      ? <span className="text-[13px] text-bank-mu min-w-0 truncate">
+                          {fmtScore(gap, comp.metric, perRep)} behind {ahead.name}
+                          {/* THE WHOLE POINT OF 7f: "$3,100 behind 2nd" only
+                              means something when 2nd is worth something. */}
+                          {(() => {
+                            const pz = prizeForRank(ahead.rank, count, comp)
+                            return pz ? <span className="text-bank-gold-tx"> · {placeLabel(pz.place)} takes {pz.prize}</span> : null
+                          })()}
+                        </span>
                       : <span className="text-[13px] text-bank-mu min-w-0 truncate">level with {ahead.name}</span>
                     : <span className="text-[13px] whitespace-nowrap" style={{ color: POS }}>out in front</span>}
               {pace && (

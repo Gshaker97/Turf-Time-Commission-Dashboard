@@ -280,6 +280,15 @@ export const DEMO_COMPETITIONS = (() => {
       description: 'Most baseline revenue this month.',
       rules: 'Counts deals you set or closed during the month. Highest revenue wins a steak dinner.',
       type: 'individual', metric: 'revenue', prize: 'Steak dinner',
+      // Prizes by place (7f) — both ends, including the line Keaton already
+      // runs. Without a demo contest that has them, every browser assertion
+      // about the prize table would pass while proving nothing.
+      prizes: [
+        { place: 1, prize: 'Steak dinner' },
+        { place: 2, prize: 'Half-day Friday' },
+        { place: 3, prize: 'Car wash' },
+        { place: 'last', prize: 'Buys lunch' },
+      ],
       start_date: start, end_date: end,
       participant_ids: ['u-mattj', 'u-johnk', 'u-bryan', 'u-jeremy', 'u-charlieh', 'u-stephen'],
       manual_scores: {}, active: true, created_by: 'u-keaton',
