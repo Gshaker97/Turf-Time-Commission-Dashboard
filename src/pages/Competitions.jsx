@@ -18,6 +18,7 @@ import {
   exclusionFacts, myExcludedDeals,
   wonRaces, recentWins, winsBoard, raceLabel, winnerNames, shiftDay,
   compPrizes, prizeForRank, placeLabel, prizeBoundaryTies,
+  buildBracket,
 } from '../utils/competition'
 import {
   isCallout, calloutState, calloutIsRunning, calloutsAwaitingMe,
@@ -33,6 +34,7 @@ import { onClickUnlessSelecting } from '../utils/selection'
 import { useSettings } from '../contexts/SettingsContext'
 import CompetitionModal from '../components/CompetitionModal'
 import CalloutModal from '../components/CalloutModal'
+import BracketBoard from '../components/BracketBoard'
 import { toast } from '../lib/toast'
 import { confirmDialog, promptDialog } from '../lib/dialog'
 import { MyLocker, LockerGrid } from '../components/PrizeLocker'
@@ -774,7 +776,7 @@ function Contributors({ comp, deals, users, opts, open, onToggle }) {
   )
 }
 
-function CompetitionCard({ comp, deals, users, leads = [], profileId, canManage, isAdmin, teamCtx, onEdit, onDelete, onExport, onCopy, onRoundWinner, onToggleComp, copied, exporting, wide = false, canFeature = false, featured = false, onFeature, onPresent }) {
+function CompetitionCard({ comp, deals, users, leads = [], profileId, canManage, isAdmin, teamCtx, onEdit, onDelete, onExport, onCopy, onRoundWinner, onMatchWinner, onToggleComp, copied, exporting, wide = false, canFeature = false, featured = false, onFeature, onPresent }) {
   // EVERY entrant is listed by default (per Keaton: "show me everyone's scores
   // for the competition, not just the people that earned it"). It used to show
   // the top 5 behind a "Show all N" link — and on a TARGET contest the top of
@@ -788,6 +790,11 @@ function CompetitionCard({ comp, deals, users, leads = [], profileId, canManage,
 
   // Rounds: default view = the currently active round, else Overall. Every
   // round is a fresh race; Overall spans the whole competition window.
+  // THE BRACKET (7b). Built from the contest, not the displayed round — the
+  // board shows every round itself, with its own path control.
+  const bracket = useMemo(
+    () => buildBracket(comp, deals, users, opts, todayISO()),
+    [comp, deals, users, opts])
   const rounds = compRounds(comp)
   const [roundSel, setRoundSel] = useState(null)
   const activeRound = rounds.find(r => roundStatus(r, todayISO()) === 'active')
@@ -921,7 +928,12 @@ function CompetitionCard({ comp, deals, users, leads = [], profileId, canManage,
         <StakeBand comp={comp} />
 
         {/* Rounds strip — pick which round's race to view (fresh scores each) */}
-        {rounds.length > 0 && (
+        {/* A BRACKET HAS ITS OWN PATH, so the 038 round chips are suppressed —
+            two rows of round pills on one card, each selecting a round, is
+            unreadable, and the chips switch a standings LIST the board
+            replaces. The rounds still date the knockout stages; the path is
+            what selects one. */}
+        {rounds.length > 0 && !bracket && (
           <div className="mt-3">
             <div className="flex flex-wrap gap-1.5">
               <button onClick={() => setRoundSel('overall')} aria-pressed={sel === 'overall'}
@@ -1002,6 +1014,17 @@ function CompetitionCard({ comp, deals, users, leads = [], profileId, canManage,
             <StandRow key={drillEntry.id} e={drillEntry} comp={dispComp} deals={deals} users={users}
               canManage={canManage} mine={isMine(drillEntry)} teamCtx={teamCtx} onToggleComp={onToggleComp}
               move={movement.get(drillEntry.id)} pace={myPace} startOpen bar={shareOf(drillEntry)} {...rowCols} />
+          </div>
+        )}
+
+        {/* A BRACKET REPLACES THE RANKED LIST (7b) — a knockout has no
+            standings, it has pairings, and showing both would invite the
+            question of which one decides it. The board reads entirely off
+            `buildBracket`. */}
+        {bracket && (
+          <div className="mt-2 pt-3 border-t border-bank-line">
+            <BracketBoard bracket={bracket} comp={dispComp}
+              onSetWinner={canManage && onMatchWinner ? ((key, id) => onMatchWinner(comp, key, id)) : null} />
           </div>
         )}
 
@@ -2427,6 +2450,21 @@ export default function Competitions() {
     if (res?.error) load()
   }
 
+  // A MATCH OVERRIDE (7b) — the same shape as a round's `winner_id`: optimistic
+  // locally, and a failed write reloads rather than leaving the board claiming
+  // something the database does not hold. Clicking the current winner CLEARS
+  // the override, so an admin can hand the match back to the scores.
+  async function handleMatchWinner(comp, key, winnerId) {
+    const cur = comp.bracket || {}
+    const winners = { ...(cur.winners || {}) }
+    if (winners[key] === winnerId) delete winners[key]
+    else winners[key] = winnerId
+    const bracket = { ...cur, winners }
+    setComps(cs => cs.map(c => c.id === comp.id ? { ...c, bracket } : c))
+    const res = await updateCompetition(comp.id, { bracket })
+    if (res?.error) load()
+  }
+
   async function handleSave(data) {
     // A failed write (e.g. a column the DB doesn't have yet) must surface, not
     // vanish behind a closed modal — the "saved details don't stick" class.
@@ -2538,7 +2576,7 @@ export default function Competitions() {
               <PastCompRow key={comp.id} comp={comp} deals={deals} users={users} leads={leads}
                 profileId={profile?.id} canManage={canManage} isAdmin={isAdmin} teamCtx={teamCtx}
                 onEdit={(c) => { setEditComp(c); setModal(true) }} onDelete={handleDelete}
-                onExport={exportOne} onCopy={copyOne} onRoundWinner={handleRoundWinner}
+                onExport={exportOne} onCopy={copyOne} onRoundWinner={handleRoundWinner} onMatchWinner={handleMatchWinner}
                 onToggleComp={canManage ? handleToggleComp : null}
                 copied={copiedId === comp.id} exporting={exporting} />
             ))}
@@ -2601,7 +2639,7 @@ export default function Competitions() {
               <CompetitionCard comp={featured} deals={deals} users={users} leads={leads}
                 profileId={profile?.id} canManage={canManage} isAdmin={isAdmin} teamCtx={teamCtx}
                 onEdit={(c) => { setEditComp(c); setModal(true) }} onDelete={handleDelete}
-                onExport={exportOne} onCopy={copyOne} onRoundWinner={handleRoundWinner}
+                onExport={exportOne} onCopy={copyOne} onRoundWinner={handleRoundWinner} onMatchWinner={handleMatchWinner}
                 onToggleComp={canManage ? handleToggleComp : null}
                 copied={copiedId === featured.id} exporting={exporting}
                 wide canFeature={false} featured={false}

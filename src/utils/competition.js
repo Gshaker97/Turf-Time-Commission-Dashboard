@@ -101,6 +101,9 @@ export const COMP_GOAL_MODES = [
 // with every entrant type (individual / team / squads / team_avg) and inherit
 // rounds, exclusions, the drill-down and the Record Book untouched.
 export const isLocker = (comp) => comp?.goal_mode === 'locker'
+// A bracket is a FLAG, not a type — see the bracket section at the foot of
+// this file. Declared here because `templateFor` reads it.
+export const isBracket = (comp) => !!comp?.bracket?.on
 
 // The ladder, IN THE ORDER THE ADMIN SET. A tier with no usable number can
 // never be unlocked, so it is not a rung and is dropped.
@@ -195,6 +198,12 @@ export const COMP_TEMPLATES = [
   { key: 'head_to_head', label: 'Head to head',
     hint: 'Two reps, one number. Pick who is in it below.',
     patch: { type: 'matchup', metric: 'revenue', goal_mode: 'race', credit_mode: 'both' } },
+  // 7b: the template arrives WITH the feature, which is what 7c's guard was
+  // holding the slot for. `bracket.on` is the flag the engine reads.
+  { key: 'bracket', label: 'Bracket',
+    hint: 'Knockout rounds. Seeded, one loss and you are out — needs a round per stage.',
+    patch: { type: 'individual', metric: 'revenue', goal_mode: 'race', credit_mode: 'both',
+             bracket: { on: true } } },
   { key: 'hit_a_number', label: 'Hit a number',
     hint: 'Not a race — everyone who reaches the target earns it.',
     patch: { type: 'individual', metric: 'revenue', goal_mode: 'target', credit_mode: 'both' } },
@@ -221,6 +230,10 @@ export function applyTemplate(form, key) {
 // matches reads as `custom` rather than mislabelling itself.
 export function templateFor(comp) {
   if (!comp) return 'custom'
+  // A BRACKET IS CHECKED FIRST: it is an individual revenue race plus a flag,
+  // so `top_closer` would otherwise claim it and re-opening the contest would
+  // silently offer to strip the bracket.
+  if (isBracket(comp)) return 'bracket'
   const hit = COMP_TEMPLATES.find(t => t.patch && Object.entries(t.patch)
     .every(([k, v]) => (comp[k] ?? (k === 'credit_mode' ? 'both' : null)) === v))
   return hit?.key || 'custom'
@@ -1472,4 +1485,159 @@ export function prizeBoundaryTies(standings = [], comp, todayISO = null) {
     i = j + 1
   }
   return out
+}
+
+// ── Brackets (Decision 7b, migration 069) ─────────────────────────────────
+// Knockout rounds, from the Enzy / RepCard reading and picked by Keaton: seed
+// eight, three rounds, a final. The ONLY genuinely new engine work left in
+// Competitions — `competitions.rounds` (038) already gives a round its dates,
+// so what is new is PAIRING and ELIMINATION.
+//
+// **A BRACKET ROUND IS A PAIRING; A 038 ROUND IS A DATE RANGE — and a bracket
+// composes the two rather than duplicating either.** The Nth knockout round is
+// scored over the Nth date round, through `roundStandings`, which is the same
+// scorer everything else on this page uses. Giving a bracket its own start/end
+// would be a second definition of a round's window, and the two would drift.
+// A bracket with fewer date rounds than it needs does not guess: the later
+// rounds read as `upcoming` and nobody advances.
+
+export const BRACKET_SIZES = [2, 4, 8, 16]
+
+// THE CLASSIC SEEDING ORDER, so #1 and #2 cannot meet before the final — which
+// is the whole point of seeding and the thing a naive 1v2, 3v4 pairing gets
+// wrong. Built by the standard recursion: a bracket of 2n is the bracket of n
+// with each position followed by its mirror (2n + 1 − p).
+export function seedPositions(size) {
+  const n = Math.max(2, Math.pow(2, Math.ceil(Math.log2(Math.max(2, size || 2)))))
+  let out = [1, 2]
+  while (out.length < n) {
+    const span = out.length * 2
+    const next = []
+    for (const p of out) { next.push(p, span + 1 - p) }
+    out = next
+  }
+  return out
+}
+
+export const bracketSize = (count) =>
+  Math.max(2, Math.pow(2, Math.ceil(Math.log2(Math.max(2, count || 2)))))
+
+export const bracketRoundCount = (size) => Math.round(Math.log2(bracketSize(size)))
+
+// A round's name follows how FAR FROM THE FINAL it is, never "Round 3" —
+// "Semis" and "Final" are what people actually say, and a bracket of 4 has no
+// round that deserves to be called anything else.
+export function bracketRoundName(index, total) {
+  const fromEnd = total - index
+  if (fromEnd === 1) return 'Final'
+  if (fromEnd === 2) return 'Semis'
+  if (fromEnd === 3) return 'Quarters'
+  return `Round ${index + 1}`
+}
+
+const matchKey = (r, m) => `r${r}m${m}`
+
+// The one rule for who advances out of one match.
+//
+// **A TIE ADVANCES THE HIGHER SEED, and that is a STATED TIEBREAK rather than
+// row order.** Everywhere else on this page a tie is named and left for a
+// person (`raceWinner`, `prizeBoundaryTies`), because nothing forces a
+// resolution. A bracket is the exception that proves that rule: the next round
+// cannot be drawn until somebody advances. The seed is a deliberate,
+// admin-ordered fact — unlike `participant_ids` order inside a standings list,
+// which is incidental — so it is a real tiebreak, the same shape as a league's
+// regular-season record. It is still FLAGGED (`tie: true`) so the card can say
+// so, and `bracket.winners` lets an admin overrule it.
+function decideMatch(a, b, override) {
+  if (override && (a?.id === override || b?.id === override)) {
+    return { winnerId: override, overridden: true, tie: false }
+  }
+  if (a && !b) return { winnerId: a.id, bye: true, tie: false }
+  if (b && !a) return { winnerId: b.id, bye: true, tie: false }
+  if (!a && !b) return { winnerId: null, tie: false }
+  if (a.score === b.score) {
+    // the better seed is the SMALLER number
+    return { winnerId: a.seed <= b.seed ? a.id : b.id, tie: true }
+  }
+  return { winnerId: a.score > b.score ? a.id : b.id, tie: false }
+}
+
+export function buildBracket(comp, deals = [], users = [], opts = {}, todayISO = '') {
+  if (!isBracket(comp)) return null
+  const br = comp.bracket || {}
+  const picked = Array.isArray(br.seeds) && br.seeds.length
+    ? br.seeds.map(String)
+    : (comp.participant_ids || []).map(String)
+  const seeds = [...new Set(picked)].filter(Boolean)
+  if (seeds.length < 2) return { rounds: [], eliminated: [], champion: null, seeds, size: 0 }
+
+  const size = bracketSize(seeds.length)
+  const total = bracketRoundCount(size)
+  const dateRounds = compRounds(comp)
+  const nameOf = (id) => users.find(u => String(u.id) === String(id))?.name || 'Unknown'
+  const overrides = (br.winners && typeof br.winners === 'object') ? br.winners : {}
+
+  // Seed 1..size by the classic order; anything past the entrant count is a BYE.
+  const bySeed = seedPositions(size).map(p => {
+    const id = seeds[p - 1] || null
+    return id ? { id, seed: p, name: nameOf(id) } : null
+  })
+
+  const rounds = []
+  const eliminated = []
+  let field = bySeed
+  let champion = null
+
+  for (let r = 0; r < total; r++) {
+    const round = dateRounds[r] || null
+    // SCORED OVER THE Nth DATE ROUND, through the shared scorer — never a
+    // second definition of what a deal is worth.
+    const standings = round ? roundStandings(comp, round, deals, users, opts) : []
+    const scoreOf = (id) => standings.find(e => String(e.id) === String(id))?.score ?? 0
+    const status = !round ? 'upcoming' : roundStatus(round, todayISO)
+    const settled = !!round && status === 'ended'
+
+    const matches = []
+    const next = []
+    for (let m = 0; m < field.length; m += 2) {
+      const raw = [field[m] || null, field[m + 1] || null]
+      const side = raw.map(s => s ? { ...s, score: scoreOf(s.id) } : null)
+      const key = matchKey(r, m / 2)
+      const ov = overrides[key]
+      const bye = !!(side[0] && !side[1]) || !!(side[1] && !side[0])
+      // A match decides when its round has ENDED, on a bye, or by override. A
+      // live round shows both scores and advances nobody — a half-run week is
+      // not a result.
+      const d = (settled || bye || ov) ? decideMatch(side[0], side[1], ov)
+                                       : { winnerId: null, tie: false }
+      const winner = [side[0], side[1]].find(s => s && s.id === d.winnerId) || null
+      const loser = d.winnerId ? [side[0], side[1]].find(s => s && s.id !== d.winnerId) || null : null
+      matches.push({
+        key, a: side[0], b: side[1], winnerId: d.winnerId || null,
+        winnerName: winner?.name || null,
+        decided: !!d.winnerId, bye: !!d.bye, tie: !!d.tie, overridden: !!d.overridden,
+      })
+      if (loser) eliminated.push({ id: loser.id, name: loser.name, seed: loser.seed, round: bracketRoundName(r, total) })
+      next.push(winner)
+    }
+
+    rounds.push({
+      index: r, name: bracketRoundName(r, total), round, status,
+      start: round?.start || null, end: round?.end || null, matches,
+      complete: matches.every(x => x.decided),
+    })
+    field = next
+    if (r === total - 1) champion = field[0]?.id ? field[0] : null
+  }
+
+  return { rounds, eliminated, champion, seeds, size }
+}
+
+// Which round a card should OPEN on: the first unfinished one, else the last.
+// A tree does not fit a phone (per the spec), so the card shows one round at a
+// time and this is where it starts.
+export function bracketFocus(bracket) {
+  if (!bracket?.rounds?.length) return 0
+  const i = bracket.rounds.findIndex(r => !r.complete)
+  return i === -1 ? bracket.rounds.length - 1 : i
 }

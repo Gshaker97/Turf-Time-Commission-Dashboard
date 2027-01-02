@@ -84,10 +84,16 @@ test('templateFor names the template a saved contest matches, else custom', () =
   assert.equal(templateFor(null), 'custom')
 })
 
-test('NO TEMPLATE IS OFFERED FOR A FEATURE THAT DOES NOT EXIST YET', () => {
-  // A "Bracket" button that silently produces an ordinary head-to-head is
-  // worse than no button. It arrives with 7b, which is what builds brackets.
-  assert.ok(!COMP_TEMPLATES.some(t => /bracket/i.test(t.key)), 'no bracket template yet')
+test('THE BRACKET TEMPLATE ARRIVED WITH THE FEATURE (7b), flag and all', () => {
+  // This guard used to assert the OPPOSITE — "a Bracket button that silently
+  // produces an ordinary head-to-head is worse than no button". 7b built
+  // brackets, so the slot it was holding is now filled, and what it pins
+  // instead is that the template actually turns the bracket ON. A template
+  // that set the dropdowns and left `bracket.on` false is precisely the
+  // silent-no-op the original guard existed to prevent.
+  const t = COMP_TEMPLATES.find(x => x.key === 'bracket')
+  assert.ok(t, 'a bracket template is offered')
+  assert.equal(t.patch?.bracket?.on, true, 'and it switches the bracket on')
 })
 
 // ── The worked deal ───────────────────────────────────────────────────────

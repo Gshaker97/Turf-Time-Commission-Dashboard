@@ -273,6 +273,31 @@ export const DEMO_COMPETITIONS = (() => {
                         'u-stephen', 'u-caleb', 'u-marc', 'u-codym', 'u-tylerm'],
       manual_scores: {}, active: true, created_by: 'u-keaton',
     },
+    // A LIVE BRACKET (7b) — a knockout needs a round per stage, so this is
+    // three weeks with the first already run. Without it every assertion about
+    // the board (pairings, the path, the Out list) would pass while proving
+    // nothing: no other demo contest has `bracket.on`.
+    {
+      id: 'comp-bracket',
+      name: 'January Knockout',
+      description: 'Eight reps, one loss and you are out.',
+      rules: null, prize: 'Champion takes a day off',
+      type: 'individual', metric: 'revenue', goal_mode: 'race',
+      credit_mode: 'both', credit_split_pct: 0.5,
+      start_date: daysAgo(10), end_date: daysFrom(11),
+      participant_ids: ['u-stephen', 'u-caleb', 'u-marc', 'u-jc',
+                        'u-ricky', 'u-bryan', 'u-jeremy', 'u-codym'],
+      manual_scores: {}, sides: [], excluded_ids: [], exclusions: {}, prizes: [],
+      rounds: [
+        { id: 'bk1', name: 'Quarters', start: daysAgo(10), end: daysAgo(4), prize: null, winner_id: null },
+        { id: 'bk2', name: 'Semis', start: daysAgo(3), end: daysFrom(3), prize: null, winner_id: null },
+        { id: 'bk3', name: 'Final', start: daysFrom(4), end: daysFrom(11), prize: null, winner_id: null },
+      ],
+      bracket: { on: true },
+      kind: 'admin', callout_state: 'active',
+      callout_invites: [], callout_accepts: {}, callout_rule: null,
+      created_by: 'u-keaton',
+    },
     // TWO CALL-OUTS MID-FLOW (7a), so both new panels are exercisable without a
     // database: one waiting on Stephen's answer, one already accepted and
     // sitting in front of an admin. Without these every assertion about the

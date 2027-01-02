@@ -3864,7 +3864,107 @@ learn. The editor gains one optional **Prize** field per rung.
 - Demo seeds prizes on the top two year rungs — without them every assertion
   about the tile would have passed while proving nothing.
 
-**Still to build from Decision 7**: brackets (7b). Shipped: call-outs (7a), the
+## Brackets — knockout rounds (Decision 7b, migration 069, Jan 2027)
+
+Picked by Keaton from the Enzy / RepCard reading: seed eight, three rounds, a
+final. The spec called it "the only genuinely new engine work in Competitions"
+and that was right — every other 7x decision composed with something that
+already existed.
+
+- **A BRACKET ROUND IS A PAIRING; A 038 ROUND IS A DATE RANGE — and a bracket
+  COMPOSES the two rather than duplicating either.** The Nth knockout round is
+  scored over the Nth date round, through `roundStandings`, which is the same
+  scorer everything else on this page reads. Giving a bracket its own
+  start/end would be a second definition of a round's window and the two would
+  drift; it also inherits credit modes, exclusions, `comp_excluded`, canceled
+  deals and the appointment metrics for free. **A bracket with fewer date
+  rounds than it needs does not guess** — the later rounds read `upcoming`,
+  nobody advances, and no champion is invented.
+- **IT IS A FLAG, NOT A TYPE** (`bracket.on`), the same call the prize locker
+  made in reverse: `type` answers WHO competes and a bracket does not change
+  that. So it composes with the entrant types and needs no seventh
+  `COMP_TYPES` entry. `isBracket` is declared up beside `isLocker`, not in the
+  bracket section at the foot of the file, because `templateFor` reads it —
+  a `const` read above its own declaration builds fine and throws when that
+  line runs (the `no-use-before-define` rule caught it).
+- **THE CLASSIC SEEDING ORDER, so #1 and #2 cannot meet before the final.**
+  `seedPositions(8)` is `[1,8,4,5,2,7,3,6]`, built by the standard recursion
+  (a bracket of 2n is the bracket of n with each position followed by its
+  mirror). A naive 1v2, 3v4 pairing is the thing seeding exists to prevent,
+  and is asserted against. A field is padded to the next power of two, so six
+  entrants give the top two seeds a **bye** — which resolves without a round
+  being played.
+- **A LIVE ROUND SHOWS BOTH SCORES AND ADVANCES NOBODY.** A half-run week is
+  not a result, and the next round cannot be drawn from one. Only a round that
+  has ENDED decides — or a bye, or an admin override.
+- **A TIE ADVANCES THE HIGHER SEED, and this is the ONE place on this page
+  where a tie is resolved at all.** Everywhere else a tie is named and left to
+  a person (`raceWinner`, `prizeBoundaryTies`) because nothing forces a
+  resolution; a bracket is the exception that proves that rule. The seed is a
+  deliberate, admin-ordered fact — unlike `participant_ids` order inside a
+  standings list, which is incidental — so it is a real tiebreak, the same
+  shape as a league's regular-season record. It is still FLAGGED and the card
+  says "Level on the week — the better seed advances". **0–0 counts**: a week
+  where nobody sold still ends.
+- **ROUNDS ARE NAMED BY DISTANCE FROM THE FINAL** — Quarters · Semis · Final —
+  never "Round 3". Only a bracket of 16 needs a plain number, and only at its
+  top.
+- **`bracket.winners` is an admin override per match**, keyed `r<N>m<M>`, and
+  clicking the current winner CLEARS it so a match can be handed back to the
+  scores. The builder's payload **carries `winners` through untouched**
+  (`{ ...competition.bracket, on: true, seeds }`) — rebuilding the object from
+  the form alone would wipe every override on the next save.
+- **Surfaces.** Per the spec, **a tree does not fit a phone**, so the card
+  shows ONE ROUND AT A TIME with the path above it and the knocked-out
+  **named** below — being named after you are out is a record of having been
+  in it. It opens on the first unfinished round (`bracketFocus`). A real
+  bracket diagram needs four columns and connector lines; at 390px that is
+  either unreadable or sideways-scrolling.
+  - **THE BOARD REPLACES THE RANKED LIST.** A knockout has no standings, it
+    has pairings, and showing both would invite the question of which one
+    decides it.
+  - **The 038 round chips are SUPPRESSED on a bracket** — found in the
+    browser, not by eye: the card rendered two rows of round pills, each
+    selecting a round, and the chips switch a standings list the board
+    replaces. The rounds still date the stages; the path is what selects one.
+- **The Bracket template arrived WITH the feature**, which is the slot 7c's
+  guard was holding ("a Bracket button that silently produces an ordinary
+  head-to-head is worse than no button"). That guard was REVERSED, not
+  deleted: it now pins that the template actually sets `bracket.on`, since a
+  template that moved the dropdowns and left the flag false is exactly the
+  silent no-op the original existed to prevent. `templateFor` checks the
+  bracket FIRST — it is an individual revenue race plus a flag, so
+  `top_closer` would otherwise claim it and re-opening the contest would offer
+  to strip the bracket.
+- 16 engine assertions (`test/comp-bracket.test.mjs`), each paired with a
+  control, mutation-checked six ways: naive seeding, a tie leaving the bracket
+  stuck, a live round advancing the current leader, a bye not advancing, every
+  round scoring the whole contest window, and numbered rounds instead of named
+  ones — each fail named tests. **One guard passed its mutation and was
+  SHARPENED**: the shared-scorer test put every deal inside week one, so
+  scoring the whole contest window gave identical figures and the test passed
+  against a build that ignored the round entirely. It now carries a week-three
+  deal and asserts the two readings differ.
+- 29 browser assertions at 390/768/1280/1440 across two identities: the path,
+  the four-of-eight Out list named with its round, the board opening on the
+  round that is running, one control per stage, a decided round printing its
+  figures, the eight override controls on round one, a rep offered none, and
+  the builder's template.
+- **The payload key is pinned and the pin survives a fixture regeneration** —
+  mutation-checked BOTH ways, including regenerating the fixture from the
+  broken code, which is the path that would otherwise hide a dropped key.
+- **Demo seeds a live bracket** (`comp-bracket`, eight reps, three weekly
+  rounds with the first already run) — without it every assertion about the
+  board would have passed while proving nothing, since no other demo contest
+  has `bracket.on`.
+- **Three of the four initial browser failures were the probe's**, all
+  documented traps: `innerText` UPPERCASES css-transformed text (so the heading
+  reads `OUT`); each Out chip is an outer span wrapping an inner one, so a
+  naive count doubled; and an assertion written against round one failed
+  against a board correctly opening on the semis. The fourth was real — the
+  duplicate round chips above.
+
+**Decision 7 is complete.** Shipped: call-outs (7a), brackets (7b), the
 builder rework (7c), Exclusions (7d), the appointment metrics (7e), prizes by
 place (7f), the tiles (7g), the winning moment (7h), the milestone moment (7i)
 and clubs absorbing a prize (7j).

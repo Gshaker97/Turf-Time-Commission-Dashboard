@@ -48,6 +48,7 @@ const BLANK = {
   // EXCLUSIONS (7d) — what does not count. Every rule is OFF when unset,
   // so a contest that never visits that panel scores exactly as before.
   exclusions: {},
+  bracket: {},
   // PRIZES BY PLACE (7f) — [{ place, prize }], `place: 'last'` for the line
   // Keaton already runs ("loser buys lunch"). Empty means the contest has only
   // its headline `prize`, which is how every existing contest reads.
@@ -85,6 +86,7 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
         // seeding it with defaults would silently change a running
         // contest's rules the next time anyone opened it to fix a typo.
         exclusions: competition.exclusions ?? {},
+        bracket: competition.bracket ?? {},
         prizes: Array.isArray(competition.prizes) ? competition.prizes : [],
       })
     } else setForm({ ...BLANK, exclusions: EXCLUSION_DEFAULTS(statusLabels) })
@@ -417,6 +419,12 @@ export default function CompetitionModal({ competition, users = [], deals = [], 
       prizes: (form.prizes || [])
         .filter(r => String(r.prize ?? '').trim())
         .map(r => ({ place: r.place, prize: String(r.prize).trim() })),
+      // THE BRACKET (7b). `winners` are admin match overrides set on the card,
+      // never here, so they are carried through untouched — rebuilding the
+      // object from the form alone would wipe every override on the next save.
+      bracket: form.bracket?.on
+        ? { ...(competition?.bracket || {}), on: true, seeds: form.participant_ids || [] }
+        : {},
       // Only a locker stores a ladder, and only rungs with a real number: one
       // with no threshold can never be unlocked, so it is not a prize. Sorted
       // on the way in as well as on the way out, so the stored row reads in

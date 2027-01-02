@@ -24,7 +24,7 @@ test('the fixture really holds the payload builder', () => {
   // photo nearly shipped as a feature that threw itself away on first save.
   for (const must of ['async function handleSubmit', 'await onSave({', 'credit_split_pct',
                       'excluded_ids: isTeamAvg', 'autoWeeklyRounds', 'function changeType',
-                      'exclusions: (() =>', 'prizes: (form.prizes']) {
+                      'exclusions: (() =>', 'prizes: (form.prizes', 'bracket: form.bracket']) {
     assert.ok(fixture.includes(must), must)
   }
 })
