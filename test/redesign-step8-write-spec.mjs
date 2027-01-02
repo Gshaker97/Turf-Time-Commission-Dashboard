@@ -74,7 +74,11 @@ export const SPEC = [
       ['const LEAD_FIELDS = [', '\n  return (\n'],
       ['const LeadFeedEditor = () =>', 'function AddDisposition('],
       ['function AddDisposition({', '\n  return (\n'],
-      ['      <LogoEditor />', null],
+      // DECISION 10b regrouped the render into six GROUPS. The marker moved
+      // from the old flat `<LogoEditor />` to the array itself, which is a
+      // STRONGER guard: a section dropped, a settingKey changed or a hint
+      // edited all change this block, and so does its group placement.
+      ['const GROUPS = [', 'const WARN_WASH'],
     ],
     writers: ["save('deal_statuses'", 'save(settingKey', "save('site_logo'", "save('perf_floors'", "save('perf_default_team'",
       "save('override_rates'", "save('pay_date_rule'", "save('note_notify'", 'save(mapKey', "save('lead_status_map'",

@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { Plus, Trash2, GripVertical, Check, AlertTriangle } from 'lucide-react'
+import { useState, useEffect, useMemo } from 'react'
+import { Plus, Trash2, GripVertical, Check, AlertTriangle, Palette, FileText, DollarSign, Trophy, Radio, ChevronLeft, Search as SearchIcon } from 'lucide-react'
 
 // Local date, never UTC — toISOString() rolls to tomorrow at 5pm Arizona.
 const localDateISO = () => {
@@ -1168,47 +1168,267 @@ function ApiKeysEditor() {
   )
 }
 
+// ── DECISION 10b: SIX GROUPS, A CARD GRID TO LAND ON ──────────────────────
+// The worst page on the site by a distance: eighteen sections in one scroll,
+// 7,548px on a laptop, no grouping, no navigation and no search. To change
+// the pay date rule you scrolled past six unrelated things; to find the API
+// keys you had to know they are called "Outside Access".
+//
+// THE SHAPE WAS CHOSEN OVER TWO REJECTED ALTERNATIVES. A left rail carrying
+// the summaries cost 248px of a 690px content pane — 23% spent permanently on
+// navigation ("the side panel is given too much space in my opinion"). Groups
+// as pills after picking one was rejected too ("I don't like that"). Keaton:
+// **"I want the top pic but not toggles when you click into it"** — a grid to
+// land on, and straight into the group with a back link.
+//
+// TWO PLACEMENTS THE DECISION DID NOT SPECIFY, and they are my calls: deal-note
+// notifications sit under Deals (it is a per-deal-note setting), and Outside
+// Access sits under Feeds — both are about systems outside the site talking to
+// it, inbound and outbound. A seventh group would contradict the approved six.
+const GROUPS = [
+  {
+    key: 'branding', title: 'Branding', icon: Palette,
+    blurb: 'The logo and name shown in the header and the browser tab.',
+    consequence: 'Applies to everyone immediately — no redeploy.',
+    items: [
+      { label: 'Logo', node: <LogoEditor /> },
+      { label: 'Site Name', node: <TextSetting title="Site Name" settingKey="site_name"
+          hint="Shown in the header next to the logo and as the browser-tab title."
+          placeholder="Turf Time Dashboard" /> },
+    ],
+    summary: (st) => [st.site_name || 'Turf Time Dashboard', st.site_logo ? 'logo set' : 'no logo'],
+  },
+  {
+    key: 'deals', title: 'Deals', icon: FileText,
+    blurb: 'The lists a deal is built from, and who hears about a note on one.',
+    consequence: 'Statuses are not fixed in the database — renaming one does not re-label deals already on it.',
+    items: [
+      { label: 'Deal Statuses', node: <StatusEditor /> },
+      { label: 'Payment Methods', node: <ListEditor title="Payment Methods" settingKey="payment_methods"
+          hint="Shown on every deal and in the create/edit form."
+          placeholder="e.g. Self-Pay + Goodleap" /> },
+      { label: 'Offices', node: <ListEditor title="Offices" settingKey="offices"
+          hint="Selectable office locations on deals."
+          placeholder="e.g. Phoenix" /> },
+      { label: 'Override Exclusion Items', node: <ListEditor title="Override Exclusion Items" settingKey="override_exclusion_items"
+          hint="Subcontracted products that earn no manager/director/VP override. On a deal, pick the item and enter its price — overrides then compute off baseline minus those amounts (baseline and job price don't change)."
+          placeholder="e.g. Electrical" fallback={['Electrical', 'Gas', 'Pergolas']} /> },
+      { label: 'Deal Note Notifications', node: <NoteNotifyEditor /> },
+    ],
+    summary: (st) => [
+      `${(st.deal_statuses || []).length || 7} statuses`,
+      `${(st.payment_methods || []).length} payment methods`,
+      `${(st.offices || []).length} offices`,
+    ],
+  },
+  {
+    key: 'pay', title: 'Pay', icon: DollarSign,
+    blurb: 'The override rates each role earns, and the day a deal pays out.',
+    consequence: 'Changing a rate never re-prices a deal already sold, and existing pay dates never move.',
+    items: [
+      { label: 'Override Rates', node: <OverrideRatesEditor /> },
+      { label: 'Pay Date Rule', node: <PayDateRuleEditor /> },
+    ],
+    summary: (st) => {
+      const eras = st.override_rates || []
+      const e = eras.length ? eras[eras.length - 1] : null
+      const r = st.pay_date_rule || {}
+      const day = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][(r.day || 5) - 1] || 'Fri'
+      const tucson = e?.byOffice?.tucson
+      return [
+        e ? `Manager ${e.manager}%` : 'Manager 3%',
+        e ? `Dir/VP ${e.default}%${tucson ? `, Tucson ${tucson}%` : ''}` : 'Dir/VP 5%, Tucson 3.75%',
+        `${day}, week +${r.weeks_after ?? 1}`,
+      ]
+    },
+  },
+  {
+    key: 'recognition', title: 'Recognition', icon: Trophy,
+    blurb: 'The revenue clubs on the standings board and the floors that turn a figure red.',
+    consequence: 'Display only — no club or floor changes a dollar anywhere.',
+    items: [
+      { label: 'Clubs', node: <ClubLaddersEditor /> },
+      { label: 'Dashboard Red-Flag Floors', node: <DashboardFlagsEditor /> },
+    ],
+    summary: (st) => {
+      const l = st.standings_clubs || {}
+      const y = (l.year || []).length, q = (l.quarter || []).length, m = (l.month || []).length
+      const prized = (l.year || []).filter(r => String(r?.prize ?? '').trim()).length
+      return [
+        `${m + q + y} club rungs`,
+        prized ? `${prized} carry a prize` : 'no prizes set',
+        st.perf_floors ? 'custom floors' : 'default floors',
+      ]
+    },
+  },
+  {
+    key: 'feeds', title: 'Feeds & access', icon: Radio,
+    blurb: 'What comes in from the CRM, and what can read the site from outside.',
+    consequence: 'A feed only ever writes the columns its payload supplied, and a human correction always beats it.',
+    items: [
+      { label: 'Lead Feed (CRM Webhook)', node: <LeadFeedEditor /> },
+      { label: 'Field Activity Feed (Door Knocks)', node: <FieldFeedEditor /> },
+      { label: 'Feed: Not Field Reps', node: <ListEditor title="Feed: Not Field Reps" settingKey="feed_non_reps"
+          hint="Names the CRM sends that aren't field reps — inside sales, or someone who's left. Their appointments still count in full for whoever RAN them; the name just stops being flagged as a missing setter forever. Match is on the whole name, case-insensitive."
+          placeholder="e.g. Josh Hilton" /> },
+      { label: 'Estimates From Leads — Start Date', node: <DateSetting title="Estimates From Leads — Start Date" settingKey="estimates_from_leads_date" fallback=""
+          hint="On and after this date, a rep's estimate count comes from the Leads feed — every appointment that RAN — instead of the hand-entered weekly numbers. Earlier weeks keep their manual entries, so history stays intact. Leave blank to keep using manual entry everywhere." /> },
+      { label: 'Outside Access (API keys)', node: <ApiKeysEditor /> },
+    ],
+    summary: (st) => [
+      st.lead_field_map ? 'lead feed mapped' : 'lead feed unmapped',
+      `${(st.feed_non_reps || []).length} non-reps`,
+      st.estimates_from_leads_date ? `estimates from ${st.estimates_from_leads_date}` : 'estimates manual',
+    ],
+  },
+  {
+    key: 'data', title: 'Data & history', icon: AlertTriangle, careful: true,
+    blurb: 'The legacy cutoff and the two lists that stop a job importing at all.',
+    // "CAREFUL" IS ITS OWN BAND, WITH A REASON. A flat list of eighteen
+    // siblings cannot say that one of them silently stops a deal importing.
+    consequence: 'A wrong entry in either sync list silently stops a deal importing — and only blocks NEW imports, so anything already in the site stays.',
+    items: [
+      { label: 'Data Start Date', node: <DateSetting title="Data Start Date" settingKey="data_start_date" fallback="2026-06-01"
+          hint="Deals closed before this date are treated as legacy: they still count in historical totals, but they're left out of the Needs-review staging list, the payroll overdue nag, and the Watchdog's background alerts. You'll still be prompted as they reach their pay-date run." /> },
+      { label: 'Sync: Excluded Reps', node: <ListEditor title="Sync: Excluded Reps" settingKey="sync_excluded_reps"
+          hint="The sheet sync never imports deals for these sales reps. Matched on whole name WORDS in either direction, so 'Tanner Arnett' also catches a sheet cell reading just 'Tanner' — and 'Jack' never catches 'Jackson'. Only blocks NEW imports; a deal already in the site stays until you hide or delete it."
+          placeholder="e.g. Rhett" fallback={['rhett', 'ronnie']} /> },
+      { label: 'Sync: Skip Deal Names', node: <ListEditor title="Sync: Skip Deal Names" settingKey="sync_skip_names"
+          hint="Jobs whose customer name contains any of these are skipped as junk/test rows (case-insensitive substring)."
+          placeholder="e.g. test" fallback={['test', 'cute']} /> },
+    ],
+    summary: (st) => [
+      `data from ${st.data_start_date || '2026-06-01'}`,
+      `${(st.sync_excluded_reps || ['rhett', 'ronnie']).length} excluded reps`,
+      `${(st.sync_skip_names || ['test', 'cute']).length} skip names`,
+    ],
+  },
+]
+
+const WARN_WASH = {
+  background: 'color-mix(in srgb, var(--warn) 8%, transparent)',
+  border: '1px solid color-mix(in srgb, var(--warn) 34%, transparent)',
+}
+
+function GroupCard({ group, settings, onOpen }) {
+  const Icon = group.icon
+  // THE LANDING PAGE IS AN AUDIT: every card states what its group is
+  // currently set to, so the whole configuration of the site reads from one
+  // screen without opening anything.
+  let bits = []
+  try { bits = group.summary(settings) || [] } catch { bits = [] }
+  return (
+    <button type="button" onClick={() => onOpen(group.key)}
+      className="text-left p-4 rounded-xl w-full min-h-[44px] hover:bg-bank-raise transition-colors"
+      style={group.careful ? { ...WARN_WASH, borderRadius: 12 } : SURFACE.card}>
+      <span className="flex items-center gap-2">
+        <Icon size={15} className={group.careful ? 'text-bank-warn-tx' : 'text-bank-gold-tx'} aria-hidden="true" />
+        <span className="text-[15px] font-bold text-bank-tx">{group.title}</span>
+        <span className="text-[12px] text-bank-fa ml-auto tabular-nums">{group.items.length}</span>
+      </span>
+      <span className="block text-[13px] text-bank-mu mt-1.5">{group.blurb}</span>
+      {bits.length > 0 && (
+        <span className="block text-[13px] text-bank-fa mt-2 tabular-nums">{bits.join(' · ')}</span>
+      )}
+    </button>
+  )
+}
+
 export default function SettingsPanel() {
+  const { settings } = useSettings()
+  const [open, setOpen] = useState(null)
+  const [q, setQ] = useState('')
+
+  // SEARCH IS IN THE HEADER IN BOTH STATES. Eighteen settings means you
+  // usually know what you want, and "Outside Access (API keys)" is
+  // unfindable by browsing.
+  const hits = useMemo(() => {
+    const t = q.trim().toLowerCase()
+    if (!t) return null
+    const out = []
+    for (const g of GROUPS) for (const it of g.items) {
+      if (it.label.toLowerCase().includes(t) || g.title.toLowerCase().includes(t)) out.push({ g, it })
+    }
+    return out
+  }, [q])
+
+  const group = GROUPS.find(g => g.key === open) || null
+  const Search = (
+    <div className="relative flex-1 min-w-0 sm:max-w-xs">
+      <SearchIcon size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-bank-fa pointer-events-none" aria-hidden="true" />
+      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search settings"
+        aria-label="Search settings"
+        className="w-full pl-8 pr-2 py-2 min-h-[44px] md:min-h-0 rounded-lg text-[13px] text-bank-tx bg-transparent"
+        style={{ border: '1px solid var(--line)' }} />
+    </div>
+  )
+
+  if (hits) {
+    return (
+      <div className="space-y-3" style={{ color: 'var(--tx)' }}>
+        <div className="flex items-center gap-2 flex-wrap">{Search}
+          <span className="text-[13px] text-bank-fa">{hits.length} match{hits.length === 1 ? '' : 'es'}</span>
+        </div>
+        {hits.length === 0
+          ? <p className="text-[13px] text-bank-mu">Nothing matches “{q}”.</p>
+          : hits.map(({ g, it }, i) => (
+            <div key={g.key + i}>
+              <p className="text-[12px] font-bold uppercase tracking-wider text-bank-fa mb-1.5">{g.title}</p>
+              {it.node}
+            </div>
+          ))}
+      </div>
+    )
+  }
+
+  if (group) {
+    const Icon = group.icon
+    return (
+      <div className="space-y-4" style={{ color: 'var(--tx)' }}>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button type="button" onClick={() => setOpen(null)}
+            className="inline-flex items-center gap-1 text-[13px] text-bank-gold-tx hover:underline min-h-[44px] md:min-h-0">
+            <ChevronLeft size={14} aria-hidden="true" /> All settings
+          </button>
+          {Search}
+        </div>
+        <div className="p-3.5 rounded-xl" style={group.careful ? { ...WARN_WASH, borderRadius: 12 } : SURFACE.raise}>
+          <p className="flex items-center gap-2 text-[15px] font-bold text-bank-tx">
+            <Icon size={15} className={group.careful ? 'text-bank-warn-tx' : 'text-bank-gold-tx'} aria-hidden="true" />
+            {group.title}
+          </p>
+          {/* EACH GROUP LEADS WITH WHAT IT DOES AND WHAT THE CONSEQUENCE IS.
+              That knowledge lived in CLAUDE.md and nowhere a user could see it. */}
+          <p className="text-[13px] text-bank-mu mt-1">{group.blurb}</p>
+          <p className="text-[13px] text-bank-fa mt-1">{group.consequence}</p>
+        </div>
+        {group.items.map((it, i) => <div key={i}>{it.node}</div>)}
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-4" style={{ color: 'var(--tx)' }}>
+      <div className="flex items-center gap-2 flex-wrap">{Search}</div>
       <p className="text-[13px] text-bank-mu">
         Changes here apply across the site immediately for everyone — no redeploy needed.
       </p>
-      <LogoEditor />
-      <TextSetting title="Site Name" settingKey="site_name"
-        hint="Shown in the header next to the logo and as the browser-tab title."
-        placeholder="Turf Time Dashboard" />
-      <StatusEditor />
-      <ListEditor title="Payment Methods" settingKey="payment_methods"
-        hint="Shown on every deal and in the create/edit form."
-        placeholder="e.g. Self-Pay + Goodleap" />
-      <ListEditor title="Offices" settingKey="offices"
-        hint="Selectable office locations on deals."
-        placeholder="e.g. Phoenix" />
-      <OverrideRatesEditor />
-      <PayDateRuleEditor />
-      <NoteNotifyEditor />
-      <ApiKeysEditor />
-      <ClubLaddersEditor />
-      <LeadFeedEditor />
-      <FieldFeedEditor />
-      <ListEditor title="Feed: Not Field Reps" settingKey="feed_non_reps"
-        hint="Names the CRM sends that aren't field reps — inside sales, or someone who's left. Their appointments still count in full for whoever RAN them; the name just stops being flagged as a missing setter forever. Match is on the whole name, case-insensitive."
-        placeholder="e.g. Josh Hilton" />
-      <ListEditor title="Override Exclusion Items" settingKey="override_exclusion_items"
-        hint="Subcontracted products that earn no manager/director/VP override. On a deal, pick the item and enter its price — overrides then compute off baseline minus those amounts (baseline and job price don't change)."
-        placeholder="e.g. Electrical" fallback={['Electrical', 'Gas', 'Pergolas']} />
-      <ListEditor title="Sync: Excluded Reps" settingKey="sync_excluded_reps"
-        hint="The sheet sync never imports deals for these sales reps. Matched on whole name WORDS in either direction, so 'Tanner Arnett' also catches a sheet cell reading just 'Tanner' — and 'Jack' never catches 'Jackson'. Only blocks NEW imports; a deal already in the site stays until you hide or delete it."
-        placeholder="e.g. Rhett" fallback={['rhett', 'ronnie']} />
-      <ListEditor title="Sync: Skip Deal Names" settingKey="sync_skip_names"
-        hint="Jobs whose customer name contains any of these are skipped as junk/test rows (case-insensitive substring)."
-        placeholder="e.g. test" fallback={['test', 'cute']} />
-      <DateSetting title="Estimates From Leads — Start Date" settingKey="estimates_from_leads_date" fallback=""
-        hint="On and after this date, a rep's estimate count comes from the Leads feed — every appointment that RAN — instead of the hand-entered weekly numbers. Earlier weeks keep their manual entries, so history stays intact. Leave blank to keep using manual entry everywhere." />
-      <DashboardFlagsEditor />
-      <DateSetting title="Data Start Date" settingKey="data_start_date" fallback="2026-06-01"
-        hint="Deals closed before this date are treated as legacy: they still count in historical totals, but they're left out of the Needs-review staging list, the payroll overdue nag, and the Watchdog's background alerts. You'll still be prompted as they reach their pay-date run." />
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+        {GROUPS.filter(g => !g.careful).map(g => (
+          <GroupCard key={g.key} group={g} settings={settings} onOpen={setOpen} />
+        ))}
+      </div>
+      {/* The careful band sits apart, bordered, with its reason stated. */}
+      <div>
+        <p className="text-[12px] font-bold uppercase tracking-wider text-bank-fa mb-2">
+          Careful — these change what the whole site counts
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+          {GROUPS.filter(g => g.careful).map(g => (
+            <GroupCard key={g.key} group={g} settings={settings} onOpen={setOpen} />
+          ))}
+        </div>
+      </div>
     </div>
   )
 }

@@ -385,41 +385,123 @@ function AddDisposition({ onAdd, existing }) {
   const [v, setV] = useState('')
   const add = () => { const t = v.trim(); if (t && !existing.includes(t)) { onAdd(t); setV('') } }
 // ──── next block ────
-      <LogoEditor />
-      <TextSetting title="Site Name" settingKey="site_name"
-        hint="Shown in the header next to the logo and as the browser-tab title."
-        placeholder="Turf Time Dashboard" />
-      <StatusEditor />
-      <ListEditor title="Payment Methods" settingKey="payment_methods"
-        hint="Shown on every deal and in the create/edit form."
-        placeholder="e.g. Self-Pay + Goodleap" />
-      <ListEditor title="Offices" settingKey="offices"
-        hint="Selectable office locations on deals."
-        placeholder="e.g. Phoenix" />
-      <OverrideRatesEditor />
-      <PayDateRuleEditor />
-      <NoteNotifyEditor />
-      <ApiKeysEditor />
-      <ClubLaddersEditor />
-      <LeadFeedEditor />
-      <FieldFeedEditor />
-      <ListEditor title="Feed: Not Field Reps" settingKey="feed_non_reps"
-        hint="Names the CRM sends that aren't field reps — inside sales, or someone who's left. Their appointments still count in full for whoever RAN them; the name just stops being flagged as a missing setter forever. Match is on the whole name, case-insensitive."
-        placeholder="e.g. Josh Hilton" />
-      <ListEditor title="Override Exclusion Items" settingKey="override_exclusion_items"
-        hint="Subcontracted products that earn no manager/director/VP override. On a deal, pick the item and enter its price — overrides then compute off baseline minus those amounts (baseline and job price don't change)."
-        placeholder="e.g. Electrical" fallback={['Electrical', 'Gas', 'Pergolas']} />
-      <ListEditor title="Sync: Excluded Reps" settingKey="sync_excluded_reps"
-        hint="The sheet sync never imports deals for these sales reps. Matched on whole name WORDS in either direction, so 'Tanner Arnett' also catches a sheet cell reading just 'Tanner' — and 'Jack' never catches 'Jackson'. Only blocks NEW imports; a deal already in the site stays until you hide or delete it."
-        placeholder="e.g. Rhett" fallback={['rhett', 'ronnie']} />
-      <ListEditor title="Sync: Skip Deal Names" settingKey="sync_skip_names"
-        hint="Jobs whose customer name contains any of these are skipped as junk/test rows (case-insensitive substring)."
-        placeholder="e.g. test" fallback={['test', 'cute']} />
-      <DateSetting title="Estimates From Leads — Start Date" settingKey="estimates_from_leads_date" fallback=""
-        hint="On and after this date, a rep's estimate count comes from the Leads feed — every appointment that RAN — instead of the hand-entered weekly numbers. Earlier weeks keep their manual entries, so history stays intact. Leave blank to keep using manual entry everywhere." />
-      <DashboardFlagsEditor />
-      <DateSetting title="Data Start Date" settingKey="data_start_date" fallback="2026-06-01"
-        hint="Deals closed before this date are treated as legacy: they still count in historical totals, but they're left out of the Needs-review staging list, the payroll overdue nag, and the Watchdog's background alerts. You'll still be prompted as they reach their pay-date run." />
-    </div>
-  )
-}
+const GROUPS = [
+  {
+    key: 'branding', title: 'Branding', icon: Palette,
+    blurb: 'The logo and name shown in the header and the browser tab.',
+    consequence: 'Applies to everyone immediately — no redeploy.',
+    items: [
+      { label: 'Logo', node: <LogoEditor /> },
+      { label: 'Site Name', node: <TextSetting title="Site Name" settingKey="site_name"
+          hint="Shown in the header next to the logo and as the browser-tab title."
+          placeholder="Turf Time Dashboard" /> },
+    ],
+    summary: (st) => [st.site_name || 'Turf Time Dashboard', st.site_logo ? 'logo set' : 'no logo'],
+  },
+  {
+    key: 'deals', title: 'Deals', icon: FileText,
+    blurb: 'The lists a deal is built from, and who hears about a note on one.',
+    consequence: 'Statuses are not fixed in the database — renaming one does not re-label deals already on it.',
+    items: [
+      { label: 'Deal Statuses', node: <StatusEditor /> },
+      { label: 'Payment Methods', node: <ListEditor title="Payment Methods" settingKey="payment_methods"
+          hint="Shown on every deal and in the create/edit form."
+          placeholder="e.g. Self-Pay + Goodleap" /> },
+      { label: 'Offices', node: <ListEditor title="Offices" settingKey="offices"
+          hint="Selectable office locations on deals."
+          placeholder="e.g. Phoenix" /> },
+      { label: 'Override Exclusion Items', node: <ListEditor title="Override Exclusion Items" settingKey="override_exclusion_items"
+          hint="Subcontracted products that earn no manager/director/VP override. On a deal, pick the item and enter its price — overrides then compute off baseline minus those amounts (baseline and job price don't change)."
+          placeholder="e.g. Electrical" fallback={['Electrical', 'Gas', 'Pergolas']} /> },
+      { label: 'Deal Note Notifications', node: <NoteNotifyEditor /> },
+    ],
+    summary: (st) => [
+      `${(st.deal_statuses || []).length || 7} statuses`,
+      `${(st.payment_methods || []).length} payment methods`,
+      `${(st.offices || []).length} offices`,
+    ],
+  },
+  {
+    key: 'pay', title: 'Pay', icon: DollarSign,
+    blurb: 'The override rates each role earns, and the day a deal pays out.',
+    consequence: 'Changing a rate never re-prices a deal already sold, and existing pay dates never move.',
+    items: [
+      { label: 'Override Rates', node: <OverrideRatesEditor /> },
+      { label: 'Pay Date Rule', node: <PayDateRuleEditor /> },
+    ],
+    summary: (st) => {
+      const eras = st.override_rates || []
+      const e = eras.length ? eras[eras.length - 1] : null
+      const r = st.pay_date_rule || {}
+      const day = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][(r.day || 5) - 1] || 'Fri'
+      const tucson = e?.byOffice?.tucson
+      return [
+        e ? `Manager ${e.manager}%` : 'Manager 3%',
+        e ? `Dir/VP ${e.default}%${tucson ? `, Tucson ${tucson}%` : ''}` : 'Dir/VP 5%, Tucson 3.75%',
+        `${day}, week +${r.weeks_after ?? 1}`,
+      ]
+    },
+  },
+  {
+    key: 'recognition', title: 'Recognition', icon: Trophy,
+    blurb: 'The revenue clubs on the standings board and the floors that turn a figure red.',
+    consequence: 'Display only — no club or floor changes a dollar anywhere.',
+    items: [
+      { label: 'Clubs', node: <ClubLaddersEditor /> },
+      { label: 'Dashboard Red-Flag Floors', node: <DashboardFlagsEditor /> },
+    ],
+    summary: (st) => {
+      const l = st.standings_clubs || {}
+      const y = (l.year || []).length, q = (l.quarter || []).length, m = (l.month || []).length
+      const prized = (l.year || []).filter(r => String(r?.prize ?? '').trim()).length
+      return [
+        `${m + q + y} club rungs`,
+        prized ? `${prized} carry a prize` : 'no prizes set',
+        st.perf_floors ? 'custom floors' : 'default floors',
+      ]
+    },
+  },
+  {
+    key: 'feeds', title: 'Feeds & access', icon: Radio,
+    blurb: 'What comes in from the CRM, and what can read the site from outside.',
+    consequence: 'A feed only ever writes the columns its payload supplied, and a human correction always beats it.',
+    items: [
+      { label: 'Lead Feed (CRM Webhook)', node: <LeadFeedEditor /> },
+      { label: 'Field Activity Feed (Door Knocks)', node: <FieldFeedEditor /> },
+      { label: 'Feed: Not Field Reps', node: <ListEditor title="Feed: Not Field Reps" settingKey="feed_non_reps"
+          hint="Names the CRM sends that aren't field reps — inside sales, or someone who's left. Their appointments still count in full for whoever RAN them; the name just stops being flagged as a missing setter forever. Match is on the whole name, case-insensitive."
+          placeholder="e.g. Josh Hilton" /> },
+      { label: 'Estimates From Leads — Start Date', node: <DateSetting title="Estimates From Leads — Start Date" settingKey="estimates_from_leads_date" fallback=""
+          hint="On and after this date, a rep's estimate count comes from the Leads feed — every appointment that RAN — instead of the hand-entered weekly numbers. Earlier weeks keep their manual entries, so history stays intact. Leave blank to keep using manual entry everywhere." /> },
+      { label: 'Outside Access (API keys)', node: <ApiKeysEditor /> },
+    ],
+    summary: (st) => [
+      st.lead_field_map ? 'lead feed mapped' : 'lead feed unmapped',
+      `${(st.feed_non_reps || []).length} non-reps`,
+      st.estimates_from_leads_date ? `estimates from ${st.estimates_from_leads_date}` : 'estimates manual',
+    ],
+  },
+  {
+    key: 'data', title: 'Data & history', icon: AlertTriangle, careful: true,
+    blurb: 'The legacy cutoff and the two lists that stop a job importing at all.',
+    // "CAREFUL" IS ITS OWN BAND, WITH A REASON. A flat list of eighteen
+    // siblings cannot say that one of them silently stops a deal importing.
+    consequence: 'A wrong entry in either sync list silently stops a deal importing — and only blocks NEW imports, so anything already in the site stays.',
+    items: [
+      { label: 'Data Start Date', node: <DateSetting title="Data Start Date" settingKey="data_start_date" fallback="2026-06-01"
+          hint="Deals closed before this date are treated as legacy: they still count in historical totals, but they're left out of the Needs-review staging list, the payroll overdue nag, and the Watchdog's background alerts. You'll still be prompted as they reach their pay-date run." /> },
+      { label: 'Sync: Excluded Reps', node: <ListEditor title="Sync: Excluded Reps" settingKey="sync_excluded_reps"
+          hint="The sheet sync never imports deals for these sales reps. Matched on whole name WORDS in either direction, so 'Tanner Arnett' also catches a sheet cell reading just 'Tanner' — and 'Jack' never catches 'Jackson'. Only blocks NEW imports; a deal already in the site stays until you hide or delete it."
+          placeholder="e.g. Rhett" fallback={['rhett', 'ronnie']} /> },
+      { label: 'Sync: Skip Deal Names', node: <ListEditor title="Sync: Skip Deal Names" settingKey="sync_skip_names"
+          hint="Jobs whose customer name contains any of these are skipped as junk/test rows (case-insensitive substring)."
+          placeholder="e.g. test" fallback={['test', 'cute']} /> },
+    ],
+    summary: (st) => [
+      `data from ${st.data_start_date || '2026-06-01'}`,
+      `${(st.sync_excluded_reps || ['rhett', 'ronnie']).length} excluded reps`,
+      `${(st.sync_skip_names || ['test', 'cute']).length} skip names`,
+    ],
+  },
+]
+

@@ -589,6 +589,99 @@ db.js); the Joseph Burgos row is a seeded PLACEHOLDER profile pending a real
 email + login. `sales_teams.name` is the POD's name, not an org-chart team's
 — see `teamLabel` for those.
 
+## Admin → Settings: six groups, a card grid (Decision 10b, Jan 2027)
+
+Keaton: *"admin page needs an overhaul."* Measured first — **Admin → Settings
+was the worst page on the site by a distance: 10,482px on a phone, 7,548px on a
+laptop, 12.4 screens.** Eighteen sections in one scroll, no grouping, no
+navigation, no search. To change the pay date rule you scrolled past six
+unrelated things; to find the API keys you had to know they are called
+"Outside Access".
+
+**THE SHAPE WAS CHOSEN OVER TWO REJECTED ALTERNATIVES, and both rejections are
+worth keeping.** A left rail carrying the summaries cost **248px of a 690px
+content pane — 23% spent permanently on navigation** (*"the side panel is given
+too much space in my opinion"*). Groups as pills after picking one, the
+Advanced-stats doors pattern, was also rejected (*"I don't like that"*).
+Keaton: **"I want the top pic but not toggles when you click into it"** — a
+card grid to land on, and straight into the group with a back link.
+
+**Measured after: 885px at 1400, 905 at 1280, 1,594 on a phone** — an 88% cut,
+nothing clipped and no sideways scroll at 390 / 768 / 1280 / 1400 / 1920.
+(Those figures are `main`, so they include the Admin page's own header and
+tabs; the design doc's 433px target was the panel alone in a mockup.)
+
+**The six groups — the membership is the decision:**
+
+| Group | Holds |
+|---|---|
+| **Branding** | Logo · Site Name |
+| **Deals** | Deal Statuses · Payment Methods · Offices · Override Exclusion Items · Deal Note Notifications |
+| **Pay** | Override Rates · Pay Date Rule |
+| **Recognition** | Clubs · Dashboard Red-Flag Floors |
+| **Feeds & access** | Lead Feed · Field Activity Feed · Feed: Not Field Reps · Estimates From Leads · Outside Access (API keys) |
+| **Data & history** ⚠ | Data Start Date · Sync: Excluded Reps · Sync: Skip Deal Names |
+
+- **THE SYNC SKIP LISTS LIVE UNDER DATA & HISTORY, NOT FEEDS.** A wrong entry
+  there silently stops a deal importing — that is the "careful" category, not
+  a feed setting. The first mockup counted them in BOTH groups; caught then,
+  and pinned now by a test that a genuine group MOVE fails (the first version
+  of that mutation only renamed the key and tripped a different guard — assert
+  a mutation does what you meant).
+- **TWO PLACEMENTS THE DECISION DID NOT SPECIFY, and they are my calls, stated
+  rather than slipped in**: deal-note notifications under **Deals** (it is a
+  per-deal-note setting) and Outside Access under **Feeds & access** (both are
+  systems outside the site talking to it, inbound and outbound). A seventh
+  group would have contradicted the approved six.
+- **THE LANDING PAGE IS AN AUDIT.** Every card states what its group is
+  currently set to — "Manager 3% · Dir/VP 5%, Tucson 3.75% · Friday, week +1" —
+  so the whole configuration of the site reads from one screen without opening
+  anything. Before, you had to scroll to the override rates to learn what they
+  were. **A summary that throws cannot take the page down**: it is try/caught
+  to an empty list, the same rule `AuditStrip` had to learn, because the
+  settings object is whatever the database holds including shapes a migration
+  has not reached.
+- **"CAREFUL" IS ITS OWN BAND, with a border and a reason** ("these change what
+  the whole site counts"). A flat list of eighteen siblings cannot say that one
+  of them silently stops a deal importing.
+- **EACH GROUP LEADS WITH WHAT IT DOES AND WHAT THE CONSEQUENCE IS** —
+  "Changing a rate never re-prices a deal already sold", "Existing pay dates
+  never move", "A feed only ever writes the columns its payload supplied". That
+  knowledge lived in this file and nowhere a user could see it.
+- **Search is in the header in BOTH states.** Eighteen settings means you
+  usually know what you want, and "Outside Access (API keys)" is unfindable by
+  browsing. A miss says "Nothing matches …" rather than rendering empty.
+- **NOT ONE EDITOR WAS REWRITTEN.** Every section is the same self-contained
+  component it was; only its placement changed. Proved mechanically before the
+  step-8 fixture was regenerated: all 13 section components, all 9
+  `settingKey`s, all 9 long hints and all 13 named writers survive, and no
+  section is duplicated.
+- **The step-8 guard's render marker MOVED rather than being dropped.** It was
+  `['      <LogoEditor />', null]` — the old flat render, whose marker no longer
+  exists. It is now `['const GROUPS = [', 'const WARN_WASH']`, which is a
+  STRONGER guard: a section dropped, a settingKey changed, a hint edited or a
+  group re-assigned all change that block.
+- 9 assertions (`test/settings-groups.test.mjs`), mutation-checked six ways:
+  moving a sync list into Feeds, un-marking the careful group, dropping the API
+  keys section, removing the try/catch around a summary, making search ignore
+  section labels, and a group that stops stating its consequence each fail
+  named tests.
+- 27 browser assertions: the six cards, the careful band and its reason, the
+  current rates and cutoff printed on the landing page, into a group and back,
+  that nothing from another group renders inside one, search finding Outside
+  Access, a miss saying so, **all 19 sections still reachable**, and no
+  clipping at five widths.
+
+**10a — the Pay pages needed nothing, and none was made.** Payroll is dense but
+it is the admin workspace and was rebuilt from a review Keaton approved;
+Commissions and Bonus are about one screen each. Measured before answering.
+
+**Decision 11 was already satisfied.** The revenue caption reads
+`$152,800 total job price` with no `Baseline ·` prefix — `valueLabel` on
+`KpiFigure` has no caller anywhere. The prefix announced the figure that never
+varies (revenue is ALWAYS baseline, convention #1) in order to introduce the
+one that does. The prop stays as the mechanism; it is simply unused.
+
 ## Dialogs — never `window.confirm` / `prompt` / `alert`
 
 **`src/lib/dialog.js` + `src/components/DialogHost.jsx` (mounted once in
@@ -5759,7 +5852,11 @@ to a number; everything else was checked and deliberately left alone.
   one `$0k` label measures pure black but sits at `top: -20000px`, which is
   Recharts' off-screen text-measuring node and is not a bug. The 9–29px
   sideways scroll at 360px is the shared layout's top-bar user menu (`w-48` in
-  `Layout.jsx`), present on untouched pages too.
+  `Layout.jsx`), present on untouched pages too. **FIXED SINCE, and measured:
+  0px at 360 / 390 / 430.** The top bar's two side blocks are `w-28 sm:w-48`
+  in `NavBar.jsx` — 112px each on a phone, which fits — so the responsive class
+  is the fix and Decision 10c's "let that menu shrink below 192px on a phone"
+  was already done. Do not go looking for it.
 - Verified: 545 tests pass, build clean, and a sweep of Deals + Dashboard at
   **360 / 390 / 430 / 768 / 820 / 1024 / 1280 / 1440 / 1920** with zero page
   errors, zero overflow from 768 up and **no money figure clipped at any
